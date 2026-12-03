@@ -1,0 +1,44 @@
+# Windows 11 compatibility and performance baseline
+
+This document records the validation gates for changes to the Start menu and Explorer integration. It does not claim that any Windows build has been tested.
+
+## Supported-build detection
+
+- Identify Windows by the actual NT build number, not a version returned through an unmanifested compatibility shim.
+- Detect the availability of optional shell interfaces before using them.
+- Never assume that private Explorer or Start menu implementation details remain stable across Windows updates.
+- If an optional integration is unavailable, disable only that integration and keep the default Windows shell operational.
+- Avoid patching Windows system files or replacing Windows DLLs.
+
+## Regression matrix
+
+Validate each supported Windows 11 release and architecture on a disposable VM, including after cumulative updates.
+
+1. Start menu opens using the Start button and keyboard; closes cleanly.
+2. Search, pinned items, recent items and context menus work.
+3. Explorer restarts without entering a crash loop.
+4. Multiple displays, mixed DPI, auto-hide and taskbar alignment work.
+5. Light/dark themes, accessibility settings and keyboard navigation work.
+6. Install, upgrade, uninstall and recovery preserve Windows shell operation.
+7. Optional integration with other shell-customisation tools fails gracefully.
+
+## Performance measurement
+
+Collect **before and after** results from the same Windows build, VM/hardware and settings:
+
+- Cold and warm Start menu open latency (median and p95).
+- Idle CPU consumption and wakeups over five minutes.
+- Private bytes, working set and GDI/USER object counts after repeated open/close cycles.
+- Search and program-list refresh latency with small and large shortcut collections.
+- Explorer startup and restart times.
+- Allocation and handle growth after 1,000 menu open/close cycles.
+
+Only describe an optimisation as a win when measurements show improvement without functionality or stability regressions. Avoid unbounded caches and synchronous filesystem enumeration on the UI thread.
+
+## Build baseline
+
+See `Src/BUILDME.txt` and `.github/workflows/build.yml` for the current build process. Validate the existing Visual Studio 2022 and Windows SDK toolchain before changing compiler or linker settings. Build failures must be distinguished from runtime compatibility failures.
+
+## Release gate
+
+Do not merge a Windows 11 compatibility change until CI passes and Windows VM smoke tests are recorded. Keep a rollback path for any code that runs inside Explorer.
