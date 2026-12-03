@@ -329,7 +329,9 @@ public:
 		MESSAGE_HANDLER( WM_SYSCOLORCHANGE, OnColorChange )
 		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnSettingChange )
 		MESSAGE_HANDLER( WM_DISPLAYCHANGE, OnDisplayChange )
+		MESSAGE_HANDLER( WM_DESTROY, OnDestroy )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
+		MESSAGE_RANGE_HANDLER( 0xC000, 0xFFFF, OnShellBroadcast )
 	END_MSG_MAP()
 
 protected:
@@ -375,11 +377,43 @@ protected:
 
 	// Wait for Explorer to finish recreating secondary taskbars after hot-plug.
 	static const UINT_PTR TIMER_RESCAN_TASKBARS=0x534D;
+	static const UINT RESCAN_DELAY_MS=250;
+	static const int RESCAN_ATTEMPTS=4;
+	int m_rescanAttempts=0;
+
+	void ScheduleTaskbarRescan( void )
+	{
+		m_rescanAttempts=RESCAN_ATTEMPTS;
+		SetTimer(TIMER_RESCAN_TASKBARS,RESCAN_DELAY_MS);
+	}
+
+	// Explorer broadcasts TaskbarCreated when it reconstructs its taskbar.
+	// This message is registered dynamically, so it cannot use MESSAGE_HANDLER.
+	LRESULT OnShellBroadcast( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+	{
+		static const UINT taskbarCreated=RegisterWindowMessage(L"TaskbarCreated");
+		if (taskbarCreated && uMsg==taskbarCreated)
+		{
+			ScheduleTaskbarRescan();
+			return 0;
+		}
+		bHandled=FALSE;
+		return 0;
+	}
+
+	LRESULT OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+	{
+		KillTimer(TIMER_RESCAN_TASKBARS);
+		m_rescanAttempts=0;
+		bHandled=FALSE;
+		return 0;
+	}
+
 	LRESULT OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 	{
 		if (!CMenuContainer::s_Menus.empty())
 			CMenuContainer::s_Menus[0]->NotifyDisplayChange();
-		SetTimer(TIMER_RESCAN_TASKBARS,250);
+		ScheduleTaskbarRescan();
 		return 0;
 	}
 
@@ -404,6 +438,10 @@ protected:
 					::PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rc.right-rc.left,rc.bottom-rc.top));
 			}
 		}
+		// Explorer may create secondary taskbars after the first broadcast.
+		// Retry for a bounded period, without leaving a permanent polling timer.
+		if (--m_rescanAttempts>0)
+			SetTimer(TIMER_RESCAN_TASKBARS,RESCAN_DELAY_MS);
 		return 0;
 	}
 };
