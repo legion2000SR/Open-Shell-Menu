@@ -44,6 +44,7 @@ public:
 		MESSAGE_HANDLER( WM_ERASEBKGND, OnEraseBkgnd )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
 		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnSettingChange )
+		MESSAGE_HANDLER( WM_DPICHANGED, OnDpiChanged )
 		MESSAGE_HANDLER( WM_THEMECHANGED, OnThemeChanged )
 		MESSAGE_HANDLER( WM_POINTERDOWN, OnPointer )
 		MESSAGE_HANDLER( WM_POINTERUPDATE, OnPointer )
@@ -66,6 +67,7 @@ protected:
 	LRESULT OnMouseMove( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnSettingChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	LRESULT OnDpiChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnPointer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 
@@ -83,6 +85,7 @@ private:
 	bool m_bClassic;
 	bool m_bRTL;
 	bool m_bSmallIcons;
+	int m_LastDpi;
 	int m_HotBlend; // 0..BLEND_PRECISION
 	CWindow m_Tooltip;
 	HTHEME m_Theme;
@@ -117,6 +120,7 @@ CStartButton::CStartButton( void )
 	m_bClassic=m_bSmallIcons=false;
 	m_bRTL=false;
 	m_HotBlend=0;
+	m_LastDpi=0;
 	m_Theme=NULL;
 }
 
@@ -143,7 +147,8 @@ LRESULT CStartButton::OnCreate( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 		if (!m_Icon)
 			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_APPICON),IMAGE_ICON,START_ICON_SIZE,START_ICON_SIZE,LR_DEFAULTCOLOR);
 	}
-	int dpi=CItemManager::GetDPI(false);
+	int dpi=GetDpi(GetParent());
+	m_LastDpi=dpi;
 	m_Font=CreateFont(MulDiv(10,dpi,72),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Tahoma");
 	int val=1;
 	DwmSetWindowAttribute(m_hWnd,DWMWA_EXCLUDED_FROM_PEEK,&val,sizeof(val));
@@ -366,6 +371,23 @@ LRESULT CStartButton::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bH
 	}
 	else
 		bHandled=FALSE;
+	return 0;
+}
+
+LRESULT CStartButton::OnDpiChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+{
+	int dpi=HIWORD(wParam);
+	if (dpi<=0 || dpi==m_LastDpi)
+		return 0;
+	m_LastDpi=dpi;
+	if (m_Font) DeleteObject(m_Font);
+	m_Font=CreateFont(MulDiv(10,dpi,72),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Tahoma");
+	LoadBitmap();
+	if (m_Size.cx>0 && m_Size.cy>0)
+	{
+		ResizeClient(m_Size.cx,m_Size.cy);
+		UpdateButton();
+	}
 	return 0;
 }
 
