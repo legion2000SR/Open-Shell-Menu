@@ -61,26 +61,29 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 		return true;
 	DWORD process=0;
 	DWORD thread=GetWindowThreadProcessId(progWin,&process);
-	HANDLE hProcess=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ,FALSE,process);
-	if (hProcess)
+	// Query the executable path without requesting VM_READ access to Explorer.
+	// Never inject into a process whose identity we could not verify.
+	HANDLE hProcess=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,process);
+	if (!hProcess)
 	{
-		bool success=false;
-		wchar_t path[MAX_PATH];
-		if (GetModuleFileNameEx(hProcess,NULL,path,_countof(path)))
-		{
-			if (_wcsicmp(PathFindFileName(path),L"explorer.exe")==0)
-				success=true;
-			else
-				DllLogToFile(STARTUP_LOG,L"StartMenu: found wrong process %s",path);
-		}
+		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to open process %d",process);
+		return false;
+	}
+	wchar_t path[32768];
+	DWORD pathLen=_countof(path);
+	bool success=false;
+	if (QueryFullProcessImageName(hProcess,0,path,&pathLen))
+	{
+		if (_wcsicmp(PathFindFileName(path),L"explorer.exe")==0)
+			success=true;
 		else
-			DllLogToFile(STARTUP_LOG,L"StartMenu: failed to get process name");
-		CloseHandle(hProcess);
-		if (!success)
-			return false;
+			DllLogToFile(STARTUP_LOG,L"StartMenu: found wrong process %s",path);
 	}
 	else
-		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to open process %d",process);
+		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to get process name");
+	CloseHandle(hProcess);
+	if (!success)
+		return false;
 
 	for (int i=0;i<10;i++) // retry for 5 sec
 	{
@@ -656,12 +659,30 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	// the assumption is that multiple desktops for the same user will have different name (but may repeat across users)
 	wchar_t userName[256];
 	DWORD len=_countof(userName);
-	GetUserName(userName,&len);
+	if (!GetUserName(userName,&len))
+	{
+		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to query user name");
+		return 1;
+	}
 	len=0;
 	HANDLE desktop=GetThreadDesktop(GetCurrentThreadId());
-	GetUserObjectInformation(desktop,UOI_NAME,NULL,0,&len);
+	if (!desktop || (GetUserObjectInformation(desktop,UOI_NAME,NULL,0,&len) || GetLastError()!=ERROR_INSUFFICIENT_BUFFER) || len<sizeof(wchar_t))
+	{
+		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to query desktop name size");
+		return 1;
+	}
 	wchar_t *deskName=(wchar_t*)malloc(len);
-	GetUserObjectInformation(desktop,UOI_NAME,deskName,len,&len);
+	if (!deskName)
+	{
+		DllLogToFile(STARTUP_LOG,L"StartMenu: out of memory querying desktop name");
+		return 1;
+	}
+	if (!GetUserObjectInformation(desktop,UOI_NAME,deskName,len,&len))
+	{
+		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to query desktop name");
+		free(deskName);
+		return 1;
+	}
 	bool bDefaultDesktop=(_wcsicmp(deskName,L"Default")==0);
 
 	wchar_t mutexName[1024];
