@@ -4,6 +4,13 @@ permissions:
   contents: read # Default to secure
 
 on:
+  push:
+    branches:
+      - 'fix/windows11-mixed-dpi-positioning-20261203'
+    paths:
+      - 'Src/**'
+      - 'Localization/**'
+      - '.github/workflows/build.yml'
   pull_request:
     branches:
       - master
@@ -29,17 +36,20 @@ jobs:
         id: versioning
         shell: pwsh
         run: |
-          # Fetch latest tag
-          $latestTag = git describe --tags --abbrev=0 2>$null
-
-          if ($latestTag -notmatch '^v\d+\.\d+\.\d+$') {
-            Write-Error "Error: Could not find a valid vX.Y.Z tag in history. Found: '$latestTag'"
-            exit 1
+          # Prefer the highest reachable release tag; forks may have none.
+          $tags = @(git tag --merged HEAD --list 'v[0-9]*' | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' })
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to enumerate Git tags"
           }
-          
-          # Parse and Increment
-          $version = [version]$latestTag.Substring(1)
-          $baseVersion = "$($version.Major).$($version.Minor).$($version.Build + 1)"
+
+          if ($tags.Count -gt 0) {
+            $latestTag = $tags | Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
+            $version = [version]$latestTag.Substring(1)
+            $baseVersion = "$($version.Major).$($version.Minor).$($version.Build + 1)"
+          } else {
+            $baseVersion = '0.0.1'
+            Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
+          }
 
           # Handle PR Suffix
           if ("${{ github.event_name }}" -eq "pull_request") {

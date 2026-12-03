@@ -397,11 +397,11 @@ protected:
 		for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 		{
 			const TaskbarInfo &taskBar=it->second;
-			if (IsWindow(taskBar.taskBar))
+			if (::IsWindow(taskBar.taskBar))
 			{
 				RECT rc;
-				if (GetWindowRect(taskBar.taskBar,&rc))
-					PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rc.right-rc.left,rc.bottom-rc.top));
+				if (::GetWindowRect(taskBar.taskBar,&rc))
+					::PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rc.right-rc.left,rc.bottom-rc.top));
 			}
 		}
 		return 0;
