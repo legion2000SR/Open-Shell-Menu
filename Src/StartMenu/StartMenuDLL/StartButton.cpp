@@ -513,7 +513,7 @@ void CStartButton::LoadBitmap( void )
 	m_Bits=m_BlendBits=NULL;
 	TStartButtonType buttonType=GetStartButtonType();
 	m_bClassic=(buttonType==START_BUTTON_CLASSIC);
-	wchar_t path[_MAX_PATH];
+	wchar_t path[_MAX_PATH]={0};
 	SIZE size={0,0};
 	if (buttonType==START_BUTTON_CUSTOM)
 	{
@@ -569,8 +569,16 @@ void CStartButton::LoadBitmap( void )
 			m_Bitmap=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
 			bResource=true;
 		}
-		BITMAP info;
-		GetObject(m_Bitmap,sizeof(info),&info);
+		// Custom assets may be missing or invalid. Do not dereference a failed load.
+		BITMAP info={0};
+		if (!m_Bitmap || GetObject(m_Bitmap,sizeof(info),&info)!=sizeof(info) ||
+			info.bmWidth<=0 || info.bmHeight<=0 || !info.bmBits)
+		{
+			if (m_Bitmap) DeleteObject(m_Bitmap);
+			m_Bitmap=NULL;
+			m_Size.cx=m_Size.cy=0;
+			return;
+		}
 		m_Size.cx=info.bmWidth;
 		m_Size.cy=info.bmHeight;
 		m_Bits=(unsigned int*)info.bmBits;
@@ -587,7 +595,8 @@ void CStartButton::LoadBitmap( void )
 				m_Size.cy=info.bmHeight-m_YOffset;
 			}
 		}
-		if (!buttonAnim.empty())
+		// The animation header contains six mandatory entries.
+		if (buttonAnim.size()>=6 && info.bmHeight>1)
 		{
 			int total=buttonAnim[2]&255;
 			if (total<1) total=1;
@@ -611,7 +620,7 @@ void CStartButton::LoadBitmap( void )
 			m_Size.cy/=3;
 		}
 	}
-	if (m_Size.cx>0)
+	if (m_Size.cx>0 && m_Size.cy>0)
 	{
 		BITMAPINFO bi={0};
 		bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
