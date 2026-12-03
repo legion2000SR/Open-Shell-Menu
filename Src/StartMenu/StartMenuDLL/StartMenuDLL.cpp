@@ -290,6 +290,34 @@ static bool CreateImmersiveShell( CComPtr<IUnknown> &ptr )
 // stuff can be created long after InvokeCommand returns and the menu may be deleted by then.
 static BOOL CALLBACK HookAllTaskbarsEnum( HWND hwnd, LPARAM lParam );
 
+// A disconnected monitor may leave a secondary taskbar record behind if
+// Explorer has already destroyed its window before the display rescan.
+static void PruneDestroyedSecondaryTaskbars( void )
+{
+	for (id_taskbar_map::iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();)
+	{
+		TaskbarInfo &taskBar=it->second;
+		if (taskBar.taskbarId==MAIN_TASK_BAR)
+		{
+			++it;
+			continue;
+		}
+		wchar_t className[64]={0};
+		bool valid=IsWindow(taskBar.taskBar) &&
+			GetWindowThreadProcessId(taskBar.taskBar,NULL)==GetCurrentThreadId() &&
+			GetClassName(taskBar.taskBar,className,_countof(className)) &&
+			_wcsicmp(className,L"Shell_SecondaryTrayWnd")==0;
+		if (valid)
+		{
+			++it;
+			continue;
+		}
+		if (taskBar.bReplaceButton)
+			DestroyStartButton(taskBar.taskbarId);
+		it=g_TaskbarInfos.erase(it);
+	}
+}
+
 class COwnerWindow: public CWindowImpl<COwnerWindow>
 {
 public:
@@ -363,6 +391,7 @@ protected:
 			return 0;
 		}
 		KillTimer(TIMER_RESCAN_TASKBARS);
+		PruneDestroyedSecondaryTaskbars();
 		EnumWindows(HookAllTaskbarsEnum,0);
 		return 0;
 	}
