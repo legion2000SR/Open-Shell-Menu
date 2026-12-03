@@ -36,7 +36,8 @@
     <ResourceCompile Include="LegionSkin.rc" />
   </ItemGroup>
   <ItemGroup>
-
+    <Image Include="legion_background.bmp" />
+    <Image Include="legion_selection.bmp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
