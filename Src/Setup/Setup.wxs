@@ -86,6 +86,7 @@
 				<ComponentRef Id="StartScreenLink" />
 				<ComponentRef Id="StartMenuHelperL10N.ini" />
 				<ComponentRef Id="ClassicSkin.skin" />
+			<ComponentRef Id="LegionSkin.skin" />
 				<ComponentRef Id="FullGlass.skin" />
 				<ComponentRef Id="SmokedGlass.skin" />
 				<ComponentRef Id="WindowsAero.skin" />
@@ -522,6 +523,9 @@
 		<DirectoryRef Id="Skins">
 			<Component Id="ClassicSkin.skin" Guid="301CA0BC-1DD4-4A25-8E1E-FA1A0134A814" Win64="$(var.CS_WIN64)">
 				<File Id="ClassicSkin.skin" KeyPath="yes" Checksum="yes" Source="Output\Classic Skin.skin" Vital="yes" />
+			</Component>
+			<Component Id="LegionSkin.skin" Guid="{43F8F8F2-8A8B-47C8-B13A-C6CC9D7CB22F}" Win64="$(var.CS_WIN64)">
+				<File Id="LegionSkin.skin" KeyPath="yes" Checksum="yes" Source="Output\LegionSkin.skin" Vital="yes" />
 			</Component>
 			<Component Id="FullGlass.skin" Guid="B71131E1-ED7C-4EED-9289-528B50E2C8EE" Win64="$(var.CS_WIN64)">
 				<File Id="FullGlass.skin" KeyPath="yes" Checksum="yes" Source="Output\Full Glass.skin" Vital="yes" />
