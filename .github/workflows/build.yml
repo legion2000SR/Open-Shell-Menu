@@ -69,6 +69,14 @@ jobs:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\BuildBinaries.bat
 
+      - name: Upload LegionSkin standalone skin
+        uses: actions/upload-artifact@v7
+        with:
+          name: LegionSkin-standalone
+          path: Src/Setup/Output/LegionSkin.skin
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload binaries
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
         id: upload-binaries
