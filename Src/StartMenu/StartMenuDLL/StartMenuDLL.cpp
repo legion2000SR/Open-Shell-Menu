@@ -2280,6 +2280,17 @@ static void HandleTaskbarParts( TaskbarInfo &taskBar, bool bPrimary )
 
 static void HandleSecondaryTaskbar( HWND hwnd )
 {
+	if (!IsWindow(hwnd) || GetWindowThreadProcessId(hwnd,NULL)!=GetCurrentThreadId())
+		return;
+
+	// Display reconfiguration can report the same secondary taskbar more than once.
+	// Avoid installing duplicate subclasses and drag/drop targets on one HWND.
+	for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
+	{
+		if (it->second.taskBar==hwnd)
+			return;
+	}
+
 	int taskbarId=g_NextTaskbar++;
 	TaskbarInfo &taskBar=g_TaskbarInfos[taskbarId];
 	taskBar.taskBar=hwnd;
