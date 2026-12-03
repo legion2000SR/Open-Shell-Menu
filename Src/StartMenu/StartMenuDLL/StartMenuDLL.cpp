@@ -393,6 +393,17 @@ protected:
 		KillTimer(TIMER_RESCAN_TASKBARS);
 		PruneDestroyedSecondaryTaskbars();
 		EnumWindows(HookAllTaskbarsEnum,0);
+		// Recalculate placement using each taskbar's monitor geometry.
+		for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
+		{
+			const TaskbarInfo &taskBar=it->second;
+			if (IsWindow(taskBar.taskBar))
+			{
+				RECT rc;
+				if (GetWindowRect(taskBar.taskBar,&rc))
+					PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rc.right-rc.left,rc.bottom-rc.top));
+			}
+		}
 		return 0;
 	}
 };
@@ -1281,6 +1292,8 @@ bool IsTouchTaskbar(void)
 
 static void UpdateStartButtonPosition(const TaskbarInfo* taskBar, const WINDOWPOS* pPos)
 {
+	if (!taskBar || !IsWindow(taskBar->taskBar) || !IsWindow(taskBar->startButton))
+		return;
 	if (IsStartButtonSmallIcons(taskBar->taskbarId) != IsTaskbarSmallIcons())
 		RecreateStartButton(taskBar->taskbarId);
 
@@ -1294,8 +1307,13 @@ static void UpdateStartButtonPosition(const TaskbarInfo* taskBar, const WINDOWPO
 			rcTask = rc;
 		}
 	}
-	MONITORINFO info;
-	UINT uEdge = GetTaskbarPosition(taskBar->taskBar, &info, NULL, NULL);
+	MONITORINFO info={sizeof(info)};
+	HMONITOR monitor=MonitorFromWindow(taskBar->taskBar,MONITOR_DEFAULTTONEAREST);
+	if (!monitor || !GetMonitorInfo(monitor,&info))
+		return;
+	UINT uEdge = GetTaskbarPosition(taskBar->taskBar, NULL, NULL, NULL);
+	if (uEdge==0xFFFFFFFF)
+		return;
 	DWORD buttonFlags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSIZE;
 	if (IsWindowVisible(taskBar->taskBar))
 		buttonFlags |= SWP_SHOWWINDOW;
@@ -1362,33 +1380,35 @@ static void UpdateStartButtonPosition(const TaskbarInfo* taskBar, const WINDOWPO
 		}
 	}
 
-	RECT rcOldButton;
-	if (taskBar->oldButton)
-		GetWindowRect(taskBar->oldButton, &rcOldButton);
+	RECT rcOldButton={0};
+	bool hasOldButton=taskBar->oldButton && IsWindow(taskBar->oldButton) && GetWindowRect(taskBar->oldButton,&rcOldButton);
+	SIZE buttonSize=GetStartButtonSize(taskBar->taskbarId);
+	if (buttonSize.cx<=0 || buttonSize.cy<=0)
+		return;
 
 	int x, y;
 	if (uEdge == ABE_LEFT || uEdge == ABE_RIGHT)
 	{
 		if (GetSettingInt(L"StartButtonType") != START_BUTTON_CUSTOM || !GetSettingBool(L"StartButtonAlign"))
-			x = (rcTask.left + rcTask.right - taskBar->startButtonSize.cx) / 2;
+			x = (rcTask.left + rcTask.right - buttonSize.cx) / 2;
 		else if (uEdge == ABE_LEFT)
 			x = rcTask.left;
 		else
-			x = rcTask.right - taskBar->startButtonSize.cx;
-		y = taskBar->oldButton ? rcOldButton.top : rcTask.top;
+			x = rcTask.right - buttonSize.cx;
+		y = hasOldButton ? rcOldButton.top : rcTask.top;
 	}
 	else
 	{
 		if (GetWindowLongPtr(taskBar->rebar, GWL_EXSTYLE) & WS_EX_LAYOUTRTL)
-			x = (taskBar->oldButton ? rcOldButton.right : rcTask.right) - taskBar->startButtonSize.cx;
+			x = (hasOldButton ? rcOldButton.right : rcTask.right) - buttonSize.cx;
 		else
-			x = taskBar->oldButton ? rcOldButton.left : rcTask.left;
+			x = hasOldButton ? rcOldButton.left : rcTask.left;
 		if (GetSettingInt(L"StartButtonType") != START_BUTTON_CUSTOM || !GetSettingBool(L"StartButtonAlign"))
-			y = (rcTask.top + rcTask.bottom - taskBar->startButtonSize.cy) / 2;
+			y = (rcTask.top + rcTask.bottom - buttonSize.cy) / 2;
 		else if (uEdge == ABE_TOP)
 			y = rcTask.top;
 		else
-			y = rcTask.bottom - taskBar->startButtonSize.cy;
+			y = rcTask.bottom - buttonSize.cy;
 
 		// Start button on Win11 is a bit shifted to the right
 		// We will shift our Aero button to cover original button
@@ -1399,7 +1419,7 @@ static void UpdateStartButtonPosition(const TaskbarInfo* taskBar, const WINDOWPO
 			x += ScaleForDpi(taskBar->taskBar, GetSettingInt(L"StartButtonOffset"));
 	}
 
-	RECT rcButton = { x, y, x + taskBar->startButtonSize.cx, y + taskBar->startButtonSize.cy };
+	RECT rcButton = { x, y, x + buttonSize.cx, y + buttonSize.cy };
 	RECT rc;
 	IntersectRect(&rc, &rcButton, &info.rcMonitor);
 	HRGN rgn = CreateRectRgn(rc.left - x, rc.top - y, rc.right - x, rc.bottom - y);
