@@ -4,6 +4,13 @@ permissions:
   contents: read # Default to secure
 
 on:
+  push:
+    branches:
+      - 'fix/windows11-mixed-dpi-positioning-20261203'
+    paths:
+      - 'Src/**'
+      - 'Localization/**'
+      - '.github/workflows/build.yml'
   pull_request:
     branches:
       - master
