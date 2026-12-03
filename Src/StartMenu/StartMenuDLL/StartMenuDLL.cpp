@@ -512,8 +512,15 @@ STARTMENUAPI HWND FindTaskBar( DWORD process )
 	// find the taskbar
 	EnumWindows(FindTaskBarEnum,process);
 	if (!g_TaskBar)
-		g_TaskBar=FindWindowEx(GetDesktopWindow(),NULL,L"Shell_TrayWnd",NULL);
-	if (g_TaskBar)
+	{
+		// Explorer can recreate the taskbar during display and shell changes.
+		// Do not attach to a similarly named window owned by another process.
+		HWND fallback=FindWindowEx(GetDesktopWindow(),NULL,L"Shell_TrayWnd",NULL);
+		DWORD owner=0;
+		if (fallback && GetWindowThreadProcessId(fallback,&owner) && owner==process)
+			g_TaskBar=fallback;
+	}
+	if (g_TaskBar && IsWindow(g_TaskBar))
 	{
 		// find start button
 		if (GetWinVersion()==WIN_VER_WIN7)
