@@ -288,6 +288,8 @@ static bool CreateImmersiveShell( CComPtr<IUnknown> &ptr )
 // COwnerWindow - a special window used as owner for some UI elements, like the ones created by IContextMenu::InvokeCommand.
 // A menu window cannot be used because it may disappear immediately after InvokeCommand. Some UI elements, like the UAC-related
 // stuff can be created long after InvokeCommand returns and the menu may be deleted by then.
+static BOOL CALLBACK HookAllTaskbarsEnum( HWND hwnd, LPARAM lParam );
+
 class COwnerWindow: public CWindowImpl<COwnerWindow>
 {
 public:
@@ -299,6 +301,7 @@ public:
 		MESSAGE_HANDLER( WM_SYSCOLORCHANGE, OnColorChange )
 		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnSettingChange )
 		MESSAGE_HANDLER( WM_DISPLAYCHANGE, OnDisplayChange )
+		MESSAGE_HANDLER( WM_TIMER, OnTimer )
 	END_MSG_MAP()
 
 protected:
@@ -342,10 +345,25 @@ protected:
 	}
 
 
+	// Wait for Explorer to finish recreating secondary taskbars after hot-plug.
+	static const UINT_PTR TIMER_RESCAN_TASKBARS=0x534D;
 	LRESULT OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 	{
 		if (!CMenuContainer::s_Menus.empty())
 			CMenuContainer::s_Menus[0]->NotifyDisplayChange();
+		SetTimer(TIMER_RESCAN_TASKBARS,250);
+		return 0;
+	}
+
+	LRESULT OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+	{
+		if (wParam!=TIMER_RESCAN_TASKBARS)
+		{
+			bHandled=FALSE;
+			return 0;
+		}
+		KillTimer(TIMER_RESCAN_TASKBARS);
+		EnumWindows(HookAllTaskbarsEnum,0);
 		return 0;
 	}
 };
