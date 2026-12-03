@@ -72,6 +72,8 @@ copy /B ..\..\build\bin\Setup64\StartMenuDLL.dll Output\x64 > nul
 copy /B ..\..\build\bin\Setup64\StartMenuHelper64.dll Output\x64 > nul
 
 copy /B "..\..\build\bin\Skins\Classic Skin.skin" Output > nul
+copy /B "..\..\build\bin\Skins\LegionSkin.skin" Output > nul
+@if ERRORLEVEL 1 exit /b 1
 copy /B "..\..\build\bin\Skins\Full Glass.skin" Output > nul
 copy /B "..\..\build\bin\Skins\Smoked Glass.skin" Output > nul
 copy /B "..\..\build\bin\Skins\Windows Aero.skin" Output > nul
