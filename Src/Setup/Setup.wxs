@@ -524,7 +524,7 @@
 			<Component Id="ClassicSkin.skin" Guid="301CA0BC-1DD4-4A25-8E1E-FA1A0134A814" Win64="$(var.CS_WIN64)">
 				<File Id="ClassicSkin.skin" KeyPath="yes" Checksum="yes" Source="Output\Classic Skin.skin" Vital="yes" />
 			</Component>
-			<Component Id="LegionSkin.skin" Guid="{43F8F8F2-8A8B-47C8-B13A-C6CC9D7CB22F}" Win64="$(var.CS_WIN64)">
+			<Component Id="LegionSkin.skin" Guid="43F8F8F2-8A8B-47C8-B13A-C6CC9D7CB22F" Win64="$(var.CS_WIN64)">
 				<File Id="LegionSkin.skin" KeyPath="yes" Checksum="yes" Source="Output\LegionSkin.skin" Vital="yes" />
 			</Component>
 			<Component Id="FullGlass.skin" Guid="B71131E1-ED7C-4EED-9289-528B50E2C8EE" Win64="$(var.CS_WIN64)">
