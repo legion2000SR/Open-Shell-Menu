@@ -1,6 +1,0 @@
-#include "winres.h"
-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
-#pragma code_page(1252)
-10 BITMAP "legion_background.bmp"
-11 BITMAP "legion_selection.bmp"
-1 SKIN "SkinDescription.txt"

@@ -51,12 +51,6 @@ jobs:
             Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
           }
 
-          # LegionSkin integration test uses a newer MSI version than installed 4.x releases.
-          # Keep this override scoped to the LegionSkin branch; normal releases are unchanged.
-          if ("${{ github.head_ref }}" -eq "feature/legionskin-dark-red-20261203") {
-            $baseVersion = '5.0.0'
-          }
-
           # Handle PR Suffix
           if ("${{ github.event_name }}" -eq "pull_request") {
             $shortSha = "${{ github.event.pull_request.head.sha }}".Substring(0, 7)
@@ -74,14 +68,6 @@ jobs:
         env:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\BuildBinaries.bat
-
-      - name: Upload LegionSkin standalone skin
-        uses: actions/upload-artifact@v7
-        with:
-          name: LegionSkin-standalone
-          path: Src/Setup/Output/LegionSkin.skin
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Upload binaries
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
