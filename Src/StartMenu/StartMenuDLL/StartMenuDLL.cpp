@@ -3170,8 +3170,14 @@ static void InitStartMenuDLL( void )
 	}
 	FindTaskBar();
 	g_ProgWin=FindWindowEx(NULL,NULL,L"Progman",NULL);
-	DWORD progThread=GetWindowThreadProcessId(g_ProgWin,NULL);
-	g_ProgHook=SetWindowsHookEx(WH_GETMESSAGE,HookProgManThread,NULL,progThread);
+	DWORD progProcess=0;
+	DWORD progThread=g_ProgWin?GetWindowThreadProcessId(g_ProgWin,&progProcess):0;
+	// A zero thread ID installs a global hook. Never do that if Explorer's
+	// Progman window is unavailable or belongs to another process.
+	if (progThread && progProcess==GetCurrentProcessId())
+		g_ProgHook=SetWindowsHookEx(WH_GETMESSAGE,HookProgManThread,NULL,progThread);
+	else
+		LogToFile(STARTUP_LOG,L"Skipping Progman hook: Explorer desktop window unavailable");
 	g_StartHook=SetWindowsHookEx(WH_GETMESSAGE,HookDesktopThread,NULL,GetCurrentThreadId());
 	if (IsWin11())
 	{

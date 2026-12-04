@@ -74,8 +74,16 @@ static DWORD CALLBACK DllInitThread( void* )
 
 STARTMENUAPI void WaitDllInitThread( void )
 {
-	ATLASSERT(g_DllInitThread);
-	WaitForSingleObject(g_DllInitThread,INFINITE);
+	if (!g_DllInitThread)
+	{
+		// Thread creation can fail under resource pressure. Avoid waiting on
+		// an invalid handle and keep Explorer responsive.
+		LogToFile(STARTUP_LOG,L"StartMenu DLL: initialization thread unavailable");
+		return;
+	}
+	DWORD result=WaitForSingleObject(g_DllInitThread,INFINITE);
+	if (result==WAIT_FAILED)
+		LogToFile(STARTUP_LOG,L"StartMenu DLL: initialization wait failed");
 }
 
 extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserved )
