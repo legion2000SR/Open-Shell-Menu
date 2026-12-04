@@ -1,5 +1,6 @@
 @echo off
-cd %~dp0
+cd /d "%~dp0"
+if errorlevel 1 exit /b 1
 
 call _Version.bat
 
@@ -7,13 +8,24 @@ if exist Output rd /Q /S Output
 md Output
 md Output\x64
 md Output\ARM64
+if errorlevel 1 exit /b 1
 
 echo -- Compiling
 
 for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.Component.MSBuild -property installationPath`) do set MSBuildDir=%%i\MSBuild\Current\Bin\
 
+if not defined MSBuildDir (
+  echo ERROR: MSBuild was not found via vswhere.exe.
+  exit /b 1
+)
+if not exist "%MSBuildDir%MSBuild.exe" (
+  echo ERROR: MSBuild.exe does not exist at "%MSBuildDir%MSBuild.exe".
+  exit /b 1
+)
+
 REM Restore NuGet packages
 "%MSBuildDir%MSBuild.exe" ..\OpenShell.sln /m /t:Restore -p:RestorePackagesConfig=true /verbosity:quiet /nologo
+if errorlevel 1 exit /b 1
 
 REM ********* Build x64 solution
 echo --- x64
@@ -88,6 +100,18 @@ copy /B "..\..\build\bin\Skins\Metro.skin7" Output > nul
 copy /B "..\..\build\bin\Skins\Metallic.skin7" Output > nul
 copy /B "..\..\build\bin\Skins\Immersive.skin" Output > nul
 copy /B "..\..\build\bin\Skins\Immersive.skin7" Output > nul
+
+REM Validate required installer payloads before packaging.
+for %%F in ("Output\StartMenu.exe" "Output\StartMenuDLL.dll" "Output\x64\StartMenu.exe" "Output\x64\StartMenuDLL.dll" "Output\ARM64\StartMenu.exe" "Output\ARM64\StartMenuDLL.dll" "Output\Classic Skin.skin" "Output\Windows XP Luna.skin") do (
+  if not exist %%F (
+    echo ERROR: Missing installer payload: %%F
+    exit /b 1
+  )
+  if %%~zF EQU 0 (
+    echo ERROR: Empty installer payload: %%F
+    exit /b 1
+  )
+)
 
 REM ********* Build ADMX
 echo --- ADMX
