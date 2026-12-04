@@ -44,6 +44,7 @@ public:
 		MESSAGE_HANDLER( WM_ERASEBKGND, OnEraseBkgnd )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
 		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnSettingChange )
+		MESSAGE_HANDLER( WM_DISPLAYCHANGE, OnDisplayChange )
 		MESSAGE_HANDLER( WM_DPICHANGED, OnDpiChanged )
 		MESSAGE_HANDLER( WM_THEMECHANGED, OnThemeChanged )
 		MESSAGE_HANDLER( WM_POINTERDOWN, OnPointer )
@@ -67,6 +68,7 @@ protected:
 	LRESULT OnMouseMove( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnSettingChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	LRESULT OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnDpiChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnPointer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
@@ -398,6 +400,15 @@ LRESULT CStartButton::OnSettingChange( UINT uMsg, WPARAM wParam, LPARAM lParam, 
 	return 0;
 }
 
+LRESULT CStartButton::OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+{
+	// Explorer may rearrange taskbars after a monitor is attached or removed.
+	// Refresh our button without consuming the display notification.
+	UpdateButton();
+	bHandled=FALSE;
+	return 0;
+}
+
 LRESULT CStartButton::OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (m_Theme) CloseThemeData(m_Theme);
@@ -407,8 +418,9 @@ LRESULT CStartButton::OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, B
 	{
 		// only use themes on Win8 with high contrast
 		m_Theme=OpenThemeData(m_hWnd,L"button");
-		UpdateButton();
 	}
+	// Repaint for both high-contrast and ordinary light/dark theme changes.
+	UpdateButton();
 	return 0;
 }
 
