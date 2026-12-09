@@ -1,3 +1,4 @@
+#include "stdafx.h"
 #include "TemperatureSensors.h"
 #include <cstdlib>
 #include <cwchar>
