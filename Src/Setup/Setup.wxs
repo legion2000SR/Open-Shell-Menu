@@ -77,6 +77,9 @@
 			<Feature Id="StartMenu" Level="1" Title="!(loc.StartMenuTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Description="!(loc.StartMenuDesc)">
 				<ComponentRef Id="StartMenu.exe" />
 				<ComponentRef Id="StartMenuDLL.dll" />
+				<?if $(var.x64)=1 ?>
+				<ComponentRef Id="NativeSensorHost.exe" />
+				<?endif ?>
 				<ComponentRef Id="StartMenuL10N.ini" />
 				<ComponentRef Id="StartMenuHelper32.dll" />
 				<?if $(var.x64)=1 Or $(var.ARM64)=1 ?>
@@ -441,6 +444,9 @@
 			</Component>
 			<Component Id="ClassicIE_64.exe" Guid="89BDF7B9-D8F4-46BE-9F29-344B384D753C" Win64="yes" DiskId="2">
 				<File Id="ClassicIE_64.exe" KeyPath="yes" Source="Output\x64\ClassicIE_64.exe" Checksum="yes" Vital="yes" />
+			</Component>
+			<Component Id="NativeSensorHost.exe" Guid="C14263F4-0EC0-4972-8C64-DF20715DB8AC" Win64="yes" DiskId="2">
+				<File Id="NativeSensorHost.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\NativeSensorHost.exe" Vital="yes" />
 			</Component>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="yes" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\StartMenu.exe" Vital="yes" />
