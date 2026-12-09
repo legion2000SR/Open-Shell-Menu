@@ -96,6 +96,21 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: 'Src/Setup/Output/'
 
+      - name: Set up .NET for bundled sensor monitor
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish x64 temperature sensor host into installer payload
+        shell: pwsh
+        run: |
+          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostExecutable = "sensor-publish/NativeSensorHost.exe"
+          if (-not (Test-Path $hostExecutable)) { throw "Sensor executable missing from publish output" }
+          Copy-Item $hostExecutable "Src/Setup/Output/x64/NativeSensorHost.exe" -Force
+          if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
+
       - name: Build installers
         shell: cmd
         env:
