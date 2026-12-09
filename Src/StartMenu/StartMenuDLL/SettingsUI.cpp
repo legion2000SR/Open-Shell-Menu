@@ -4492,6 +4492,16 @@ CSetting g_Settings[]={
 		{L"Stretch",CSetting::TYPE_RADIO,IDS_TASK_STRETCH,IDS_TASK_STRETCH_TIP},
 		{L"TaskbarBordersV",CSetting::TYPE_STRING,IDS_TASK_BORDERS,IDS_TASK_BORDERS_TIP,L"0,0",CSetting::FLAG_CALLBACK,L"#TaskbarTileV=1",L"TaskbarTileV"},
 
+{L"TemperatureMonitor",CSetting::TYPE_GROUP,IDS_TEMP_MONITOR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+    {L"EnableTemperatureMonitor",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_ENABLE,IDS_TEMP_MONITOR_ENABLE_TIP,1,CSetting::FLAG_BASIC},
+    {L"TempShowCpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_CPU,IDS_TEMP_MONITOR_CPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowGpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_GPU,IDS_TEMP_MONITOR_GPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempRefreshSeconds",CSetting::TYPE_INT,IDS_TEMP_MONITOR_REFRESH,IDS_TEMP_MONITOR_REFRESH_TIP,2,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempWarningThreshold",CSetting::TYPE_INT,IDS_TEMP_MONITOR_WARNING,IDS_TEMP_MONITOR_WARNING_TIP,85,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempTextColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_TEXT,IDS_TEMP_MONITOR_TEXT_TIP,0xFFFFFF,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempWarningColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_ALERT,IDS_TEMP_MONITOR_ALERT_TIP,0x6060FF,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowTooltip",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_TOOLTIP,IDS_TEMP_MONITOR_TOOLTIP_TIP,1,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+
 {L"Metro",CSetting::TYPE_GROUP,IDS_METRO_SETTINGS},
 	{L"SkipMetro",CSetting::TYPE_BOOL,IDS_SKIP_METRO,IDS_SKIP_METRO_TIP,1,CSetting::FLAG_BASIC},
 	{L"SkipMetroCount",CSetting::TYPE_INT,0,0,10,CSetting::FLAG_HIDDEN|CSetting::FLAG_NOSAVE},
