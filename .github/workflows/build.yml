@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - 'fix/windows11-mixed-dpi-positioning-20261203'
+      - 'feature/native-temperature-monitor'
     paths:
       - 'Src/**'
       - 'Localization/**'
