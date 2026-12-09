@@ -18,14 +18,16 @@ try
         while (Console.ReadLine() is { } request)
         {
             if (request != "read") { Console.WriteLine("{}"); continue; }
-            var (cpu, gpu) = ReadSensors(computer);
+            var (cpu, gpu) = SensorReader.ReadSensors(computer);
             Console.WriteLine(JsonSerializer.Serialize(new { cpuCelsius = cpu, gpuCelsius = gpu }));
         }
     }
 }
 finally { computer.Close(); }
 
-static (float? cpu, float? gpu) ReadSensors(Computer computer)
+static class SensorReader
+{
+public static (float? cpu, float? gpu) ReadSensors(Computer computer)
 {
     float? cpu = null, gpu = null;
     foreach (var hardware in computer.Hardware)
@@ -40,7 +42,7 @@ static (float? cpu, float? gpu) ReadSensors(Computer computer)
     return (cpu, gpu);
 }
 
-static float? SelectTemperature(IHardware hardware, params string[] names)
+private static float? SelectTemperature(IHardware hardware, params string[] names)
 {
     foreach (var name in names)
         foreach (var sensor in hardware.Sensors)
@@ -50,6 +52,8 @@ static float? SelectTemperature(IHardware hardware, params string[] names)
                 value >= -20 && value <= 150)
                 return value;
     return null;
+}
+
 }
 
 sealed class TemperatureWidget : Form
@@ -130,7 +134,7 @@ sealed class TemperatureWidget : Form
     {
         try
         {
-            var (cpu, gpu) = ReadSensors(computer);
+            var (cpu, gpu) = SensorReader.ReadSensors(computer);
             var parts = new List<string>();
             if (showCpu) parts.Add($"CPU {Format(cpu)}");
             if (showGpu) parts.Add($"GPU {Format(gpu)}");
