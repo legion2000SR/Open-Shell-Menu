@@ -18,6 +18,26 @@
 #include "StartMenuDLL\resource.h"
 #include "StartMenuDLL\LogManager.h"
 
+// The temperature UI is a companion process. Never load a .NET runtime into Explorer.
+static void LaunchTemperatureMonitor( void )
+{
+	wchar_t exe[_MAX_PATH];
+	DWORD len=GetModuleFileName(NULL,exe,_countof(exe));
+	if (!len || len>=_countof(exe)) return;
+	PathRemoveFileSpec(exe);
+	if (!PathAppend(exe,L"NativeSensorHost.exe")) return;
+	if (GetFileAttributes(exe)==INVALID_FILE_ATTRIBUTES) return; // optional on non-x64 installs
+
+	wchar_t args[80];
+	Sprintf(args,_countof(args),L"--parent %u",GetCurrentProcessId());
+	SHELLEXECUTEINFO execute={sizeof(execute)};
+	execute.lpFile=exe;
+	execute.lpParameters=args;
+	execute.nShow=SW_SHOWNOACTIVATE;
+	if (!ShellExecuteEx(&execute))
+		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to launch temperature monitor: 0x%08X",GetLastError());
+}
+
 static HHOOK g_StartHook;
 
 static void UnhookStartMenu( void )
@@ -776,6 +796,8 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	{
 		if (bHookExplorer && open>=0)
 			window.PostMessage(WM_OPEN,open,MSG_OPEN);
+		if (bHookExplorer && open==CMD_NONE)
+			LaunchTemperatureMonitor();
 		DllLogToFile(STARTUP_LOG,L"StartMenu: start message loop");
 		while ((bHookExplorer || IsWindow(menu)) && GetMessage(&msg,0,0,0))
 		{
