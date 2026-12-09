@@ -5,7 +5,7 @@ using LibreHardwareMonitor.Hardware;
 
 Application.EnableVisualStyles();
 Application.SetCompatibleTextRenderingDefault(false);
-using var computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
+var computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
 computer.Open();
 try
 {
