@@ -1,151 +1,99 @@
-using System.Drawing;
-using System.Text.Json;
 using System.Windows.Forms;
 using LibreHardwareMonitor.Hardware;
 
+// Open-Shell owns this helper. Nothing is injected into Explorer.
 Application.EnableVisualStyles();
 Application.SetCompatibleTextRenderingDefault(false);
+
+using var instance = new Mutex(true, @"Local\OpenShellTemperatureMonitor", out var firstInstance);
+if (!firstInstance)
+    return;
+
+int parentPid = 0;
+for (int i = 0; i + 1 < args.Length; i++)
+{
+    if (args[i].Equals("--parent", StringComparison.OrdinalIgnoreCase))
+        int.TryParse(args[i + 1], out parentPid);
+}
+
 var computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
-computer.Open();
+bool opened = false;
 try
 {
-    if (args.Contains("--widget", StringComparer.OrdinalIgnoreCase))
+    try
     {
-        Application.Run(new TemperatureWidget(computer));
+        computer.Open();
+        opened = true;
     }
-    else
+    catch
     {
-        while (Console.ReadLine() is { } request)
-        {
-            if (request != "read") { Console.WriteLine("{}"); continue; }
-            var (cpu, gpu) = SensorReader.ReadSensors(computer);
-            Console.WriteLine(JsonSerializer.Serialize(new { cpuCelsius = cpu, gpuCelsius = gpu }));
-        }
+        // Unsupported or inaccessible sensors are displayed as N/A.
     }
-}
-finally { computer.Close(); }
 
-static class SensorReader
+    Application.Run(new TemperatureWidget(opened ? computer : null, parentPid));
+}
+finally
 {
-public static (float? cpu, float? gpu) ReadSensors(Computer computer)
-{
-    float? cpu = null, gpu = null;
-    foreach (var hardware in computer.Hardware)
-    {
-        hardware.Update();
-        foreach (var sub in hardware.SubHardware) sub.Update();
-        if (hardware.HardwareType == HardwareType.Cpu)
-            cpu ??= SelectTemperature(hardware, "CPU Package", "CPU (Tctl/Tdie)", "Core (Tctl/Tdie)", "CPU Tctl/Tdie");
-        else if (hardware.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
-            gpu ??= SelectTemperature(hardware, "GPU Core", "GPU Temperature");
-    }
-    return (cpu, gpu);
+    if (opened)
+        computer.Close();
 }
 
-private static float? SelectTemperature(IHardware hardware, params string[] names)
+internal sealed record SensorSnapshot(float? Cpu, float? Gpu, string CpuName, string GpuName)
 {
-    foreach (var name in names)
-        foreach (var sensor in hardware.Sensors)
-            if (sensor.SensorType == SensorType.Temperature &&
-                sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-                sensor.Value is float value && float.IsFinite(value) &&
-                value >= -20 && value <= 150)
-                return value;
-    return null;
+    public static readonly SensorSnapshot Unavailable = new(null, null, "CPU", "GPU");
 }
 
-}
-
-sealed class TemperatureWidget : Form
+internal static class SensorReader
 {
-    private readonly Computer computer;
-    private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 2000 };
-    private readonly Label display = new()
+    public static SensorSnapshot Read(Computer computer)
     {
-        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-        ForeColor = Color.FromArgb(245, 245, 245), BackColor = Color.FromArgb(25, 25, 29)
-    };
-    private readonly ContextMenuStrip menu = new();
-    private bool showCpu = true, showGpu = true;
-    private int warningThreshold = 85;
+        float? cpu = null;
+        float? gpu = null;
+        string cpuName = "CPU", gpuName = "GPU";
+        int gpuPriority = -1;
 
-    public TemperatureWidget(Computer computer)
-    {
-        this.computer = computer;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        TopMost = true;
-        BackColor = Color.FromArgb(25, 25, 29);
-        Size = new Size(196, 32);
-        Controls.Add(display);
-        var cpuItem = new ToolStripMenuItem("Show CPU") { Checked = true, CheckOnClick = true };
-        cpuItem.CheckedChanged += (_, _) => { showCpu = cpuItem.Checked; RefreshTemperatures(); };
-        var gpuItem = new ToolStripMenuItem("Show GPU") { Checked = true, CheckOnClick = true };
-        gpuItem.CheckedChanged += (_, _) => { showGpu = gpuItem.Checked; RefreshTemperatures(); };
-        menu.Items.Add(cpuItem);
-        menu.Items.Add(gpuItem);
-        var interval = new ToolStripMenuItem("Refresh interval");
-        foreach (var seconds in new[] { 1, 2, 5 })
+        foreach (var hardware in computer.Hardware)
         {
-            var item = new ToolStripMenuItem($"{seconds} seconds");
-            item.Click += (_, _) => refreshTimer.Interval = seconds * 1000;
-            interval.DropDownItems.Add(item);
+            hardware.Update();
+            foreach (var sub in hardware.SubHardware)
+                sub.Update();
+
+            if (hardware.HardwareType == HardwareType.Cpu)
+            {
+                var reading = Select(hardware, "CPU Package", "CPU (Tctl/Tdie)",
+                    "Core (Tctl/Tdie)", "CPU Tctl/Tdie", "Tdie");
+                if (reading.HasValue && !cpu.HasValue)
+                {
+                    cpu = reading;
+                    cpuName = hardware.Name;
+                }
+            }
+            else if (hardware.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
+            {
+                var reading = Select(hardware, "GPU Core", "GPU Temperature", "GPU Package");
+                int priority = hardware.HardwareType == HardwareType.GpuIntel ? 1 : 2;
+                if (reading.HasValue && priority > gpuPriority)
+                {
+                    gpu = reading;
+                    gpuPriority = priority;
+                    gpuName = hardware.Name;
+                }
+            }
         }
-        menu.Items.Add(interval);
-        var threshold = new ToolStripMenuItem("Warning threshold");
-        foreach (var degrees in new[] { 75, 85, 95 })
-        {
-            var item = new ToolStripMenuItem($"{degrees} °C");
-            item.Click += (_, _) => { warningThreshold = degrees; RefreshTemperatures(); };
-            threshold.DropDownItems.Add(item);
-        }
-        menu.Items.Add(threshold);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => Close());
-        display.ContextMenuStrip = menu;
-        ContextMenuStrip = menu;
-        refreshTimer.Tick += (_, _) => RefreshTemperatures();
-        Shown += (_, _) => { Reposition(); RefreshTemperatures(); refreshTimer.Start(); };
-        SystemEventsHook();
+
+        return new SensorSnapshot(cpu, gpu, cpuName, gpuName);
     }
 
-    private void SystemEventsHook()
+    private static float? Select(IHardware hardware, params string[] names)
     {
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
-        FormClosed += (_, _) =>
-        {
-            refreshTimer.Stop();
-            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
-        };
+        foreach (var name in names)
+            foreach (var sensor in hardware.Sensors)
+                if (sensor.SensorType == SensorType.Temperature &&
+                    sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                    sensor.Value is float value && float.IsFinite(value) &&
+                    value >= -20 && value <= 150)
+                    return value;
+
+        return null; // Never substitute an unrelated motherboard/ACPI thermal zone.
     }
-
-    private void OnDisplayChanged(object? sender, EventArgs e) => Reposition();
-
-    private void Reposition()
-    {
-        var screen = Screen.FromPoint(Cursor.Position);
-        var area = screen.WorkingArea;
-        // Taskbar-adjacent floating window; not an embedded Windows 11 taskbar control.
-        Location = new Point(area.Right - Width - 8, area.Bottom - Height - 4);
-    }
-
-    private void RefreshTemperatures()
-    {
-        try
-        {
-            var (cpu, gpu) = SensorReader.ReadSensors(computer);
-            var parts = new List<string>();
-            if (showCpu) parts.Add($"CPU {Format(cpu)}");
-            if (showGpu) parts.Add($"GPU {Format(gpu)}");
-            display.Text = parts.Count > 0 ? string.Join("   ", parts) : "Sensors hidden";
-            display.ForeColor = (showCpu && cpu >= warningThreshold) ||
-                                (showGpu && gpu >= warningThreshold)
-                ? Color.FromArgb(255, 91, 91) : Color.White;
-        }
-        catch { display.Text = "CPU N/A   GPU N/A"; display.ForeColor = Color.White; }
-    }
-
-    private static string Format(float? value) => value.HasValue
-        ? $"{Math.Round(value.Value):0}°C" : "N/A";
 }
