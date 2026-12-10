@@ -18,7 +18,7 @@ on:
       - 'Localization/**'
       - '.github/workflows/build.yml'
 
-  workflow_dispatch:  # allows manual trigger for main/master
+  workflow_dispatch:  # manual validation builds can use the native-temperature-monitor branch
 
 jobs:
   build:
