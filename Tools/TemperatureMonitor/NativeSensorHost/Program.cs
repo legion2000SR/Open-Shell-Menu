@@ -30,7 +30,10 @@ try
         // Unsupported or inaccessible sensors are displayed as N/A.
     }
 
-    Application.Run(new TemperatureWidget(opened ? computer : null, parentPid));
+    if (args.Contains("--native", StringComparer.OrdinalIgnoreCase))
+        NativeTaskbarPublisher.Run(opened ? computer : null, parentPid);
+    else
+        Application.Run(new TemperatureWidget(opened ? computer : null, parentPid));
 }
 finally
 {
