@@ -182,8 +182,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $audit | Out-Null
           Push-Location $audit
           try {
-            & $setup[0].Path extract64
-            if ($LASTEXITCODE -ne 0) { throw "Setup bootstrapper failed to extract x64 MSI: $LASTEXITCODE" }
+            # Setup.exe is a Windows GUI-subsystem executable. Direct invocation
+            # from PowerShell can leave $LASTEXITCODE unset and return before
+            # extraction finishes. Wait for the real process and use ExitCode.
+            $process = Start-Process -FilePath $setup[0].Path -ArgumentList @('extract64', '/qn') -WorkingDirectory $audit -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Setup bootstrapper failed to extract x64 MSI (exit $($process.ExitCode))" }
             $extractedMsi = @(Get-ChildItem $audit -Filter '*.msi' -File)
             if ($extractedMsi.Count -lt 1) { throw "Bootstrapper did not emit x64 MSI" }
             $validMsi = @($extractedMsi | Where-Object { $_.Length -gt 100000 })
