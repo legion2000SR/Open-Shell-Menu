@@ -234,11 +234,21 @@ internal sealed class TemperatureWidget : Form
         TemperatureDiagnostics.Log(state);
     }
 
-    private SensorSnapshot ReadSensors()
+    private SensorSnapshot ReadSensors(bool enabled)
     {
-        // Only called from the background sensor worker. This also means
-        // blocking sensor discovery can never prevent the UI from appearing.
+        // Only called from the background worker. Disable closes hardware
+        // rather than leaving LibreHardwareMonitor active in the background.
         if (stopped.IsCancellationRequested) return SensorSnapshot.Unavailable;
+        if (!enabled)
+        {
+            if (computer != null)
+            {
+                try { computer.Close(); } catch { }
+                computer = null;
+            }
+            nextSensorRetryTick = 0;
+            return SensorSnapshot.Unavailable;
+        }
         if (computer == null)
         {
             if (Environment.TickCount64 < nextSensorRetryTick)
@@ -282,21 +292,15 @@ internal sealed class TemperatureWidget : Form
                 Close();
                 return;
             }
-            if (!options.Enabled || (!options.ShowCpu && !options.ShowGpu))
+            // Never block the UI on driver initialisation, sensor reads or
+            // closing sensors when monitoring is disabled.
+            bool sample = options.Enabled && (options.ShowCpu || options.ShowGpu);
+            if (!await sensorGate.WaitAsync(0)) return;
+            try
             {
-                snapshot = SensorSnapshot.Unavailable;
+                snapshot = await Task.Run(() => ReadSensors(sample), stopped.Token);
             }
-            else
-            {
-                // Never block the WinForms UI thread on hardware discovery,
-                // driver initialisation, or sensor refresh.
-                if (!await sensorGate.WaitAsync(0)) return;
-                try
-                {
-                    snapshot = await Task.Run(ReadSensors, stopped.Token);
-                }
-                finally { sensorGate.Release(); }
-            }
+            finally { sensorGate.Release(); }
 
             if (!IsDisposed && !stopped.IsCancellationRequested)
             {
