@@ -68,7 +68,7 @@ internal static class NativeTaskbarPublisher
     {
         if (value is not float v || !float.IsFinite(v) || v < 0 || v >= 150)
             return -1;
-        return (int)Math.Round(v);
+        return Math.Min((int)Math.Round(v), 149);
     }
 
     private static bool ParentAlive(int parentPid)
