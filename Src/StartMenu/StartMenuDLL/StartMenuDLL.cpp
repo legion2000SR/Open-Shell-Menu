@@ -4236,6 +4236,7 @@ if (!g_bTrimHooks)
 						CMD_OPEN_PINNED,
 						CMD_RELOAD,
 						CMD_WINX,
+						CMD_TOGGLE_TEMPERATURE,
 					};
 
 					// right-click on the start button - open the context menu (Settings, Help, Exit)
@@ -4272,6 +4273,12 @@ if (!g_bTrimHooks)
 						AppendMenu(menu,MF_SEPARATOR,0,0);
 					if (GetSettingBool(L"EnableSettings"))
 						AppendMenu(menu,MF_STRING,CMD_SETTINGS,FindTranslation(L"Menu.MenuSettings",L"Settings"));
+					if (IsWin11())
+					{
+						UINT flags=MF_STRING|(GetSettingBool(L"EnableTemperatureMonitor")?MF_CHECKED:MF_UNCHECKED);
+						if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
+						AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+					}
 					if (HasHelp())
 						AppendMenu(menu,MF_STRING,CMD_HELP,FindTranslation(L"Menu.MenuHelp",L"Help"));
 					if (GetSettingBool(L"EnableExit"))
@@ -4305,6 +4312,18 @@ if (!g_bTrimHooks)
 						if (res==CMD_SETTINGS)
 						{
 							EditSettings(false,0);
+						}
+						if (res==CMD_TOGGLE_TEMPERATURE && !IsSettingLocked(L"EnableTemperatureMonitor"))
+						{
+							// Persist the same setting used by Open-Shell Settings and the sensor host.
+							CRegKey registry;
+							const wchar_t *path=L"Software\\OpenShell\\StartMenu\\Settings";
+							LONG result=registry.Open(HKEY_CURRENT_USER,path,KEY_SET_VALUE);
+							if (result!=ERROR_SUCCESS)
+								result=registry.Create(HKEY_CURRENT_USER,path);
+							if (result==ERROR_SUCCESS && registry.SetDWORDValue(L"EnableTemperatureMonitor",
+								GetSettingBool(L"EnableTemperatureMonitor")?0:1)==ERROR_SUCCESS)
+								PostMessage(g_TaskBar,g_StartMenuMsg,MSG_RELOADSETTINGS,0);
 						}
 						if (res==CMD_HELP)
 						{
