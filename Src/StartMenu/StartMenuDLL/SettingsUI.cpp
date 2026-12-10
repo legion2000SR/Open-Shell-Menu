@@ -5248,6 +5248,14 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 	UpdateButtons(false);
 	ResetHotCorners();
 	RedrawTaskbars();
+	if (command==IDOK)
+	{
+		// The settings dialog can run in StartMenu.exe; reload the values
+		// inside Explorer once they have been committed to the registry.
+		HWND taskbar=FindWindowEx(NULL,NULL,L"Shell_TrayWnd",NULL);
+		if (taskbar)
+			PostMessage(taskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),MSG_RELOADSETTINGS,0);
+	}
 }
 
 void SettingChangedCallback( const CSetting *pSetting )
