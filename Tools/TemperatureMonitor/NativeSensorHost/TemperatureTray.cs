@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -44,6 +45,15 @@ internal sealed class TemperatureTray : ApplicationContext
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr icon);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     internal TemperatureTray(int parentPid)
     {
@@ -457,18 +467,16 @@ internal sealed class TemperatureTray : ApplicationContext
         elevateReaderItem.Enabled = !elevationPromptOpen;
 
         var reading = Volatile.Read(ref latest);
-        // Disable hides both icons completely. Settings and the Start-button
-        // context menu remain the two ways to re-enable monitoring.
+        // Sensor access and icon rendering are separate: missing readings
+        // display "--", never cause icons to disappear.
         UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState,
-            "CPU", reading.Cpu, reading.CpuName, Color.FromArgb(37, 44, 54),
-            settings.Enabled && settings.ShowCpu);
+            "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu);
         UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState,
-            "GPU", reading.Gpu, reading.GpuName, Color.FromArgb(55, 37, 44),
-            settings.Enabled && settings.ShowGpu);
+            "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu);
     }
 
     private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref string previous,
-        string kind, float? value, string sensorName, Color background, bool visible)
+        string kind, float? value, string sensorName, bool visible)
     {
         if (!visible)
         {
@@ -480,18 +488,28 @@ internal sealed class TemperatureTray : ApplicationContext
             temperature >= 0 && temperature <= 150
                 ? (int)Math.Round(temperature) : -1;
         string digits = degrees < 0 ? "--" : degrees.ToString();
+
+        // Match the unobtrusive Tray-Temps appearance: transparent icons
+        // with bold, outlined digits, rather than coloured boxed tiles.
+        // Use Tray-Temps' familiar aqua CPU / gold GPU defaults while
+        // preserving custom Open-Shell text colours and warning thresholds.
+        Color baseColor = settings.TextColor.ToArgb() == Color.White.ToArgb()
+            ? (kind == "CPU" ? Color.Aqua : Color.Gold)
+            : settings.TextColor;
         Color textColor = degrees >= settings.WarningThreshold
-            ? settings.WarningColor : settings.TextColor;
-        string state = digits + "/" + background.ToArgb() + "/" + textColor.ToArgb();
+            ? settings.WarningColor : baseColor;
+        int pixelSize = GetSmallIconSize();
+        string state = digits + "/" + textColor.ToArgb() + "/" + pixelSize;
         if (state != previous)
         {
-            Icon created = MakeIcon(digits, textColor, background);
+            Icon created = MakeIcon(digits, textColor, pixelSize);
             icon.Icon = created;
             var old = ownedIcon;
             ownedIcon = created;
             previous = state;
             old?.Dispose();
         }
+
         var description = degrees < 0 ? "N/A" : degrees + "°C";
         string tip = settings.ShowTooltip
             ? kind + ": " + description + " (" + sensorName + ")"
@@ -501,35 +519,75 @@ internal sealed class TemperatureTray : ApplicationContext
             icon.Visible = true;
     }
 
-    private static Icon MakeIcon(string digits, Color foreground, Color background)
+    private static int GetSmallIconSize()
     {
-        using var bitmap = new Bitmap(32, 32);
+        // The Windows tray's small-icon pixel size changes with DPI.
+        // Drawing at the actual size keeps numerals sharp at 100%-200% DPI.
+        try
+        {
+            int size = GetSystemMetricsForDpi(49, GetDpiForSystem());
+            if (size > 0)
+                return Math.Clamp(size, 16, 64);
+        }
+        catch (EntryPointNotFoundException) { }
+
+        int fallback = GetSystemMetrics(49);
+        return fallback > 0 ? Math.Clamp(fallback, 16, 64) : 16;
+    }
+
+    private static Icon MakeIcon(string digits, Color foreground, int size)
+    {
+        // GDI+ renders alpha-transparent text only: no square, bezel or
+        // background. Stroke the glyphs so aqua/gold remains legible on
+        // both light and dark Windows taskbars.
+        using var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(bitmap))
+        using (var font = new Font("Consolas", 24f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
+        using (var glyphs = new GraphicsPath())
+        using (var ink = new SolidBrush(foreground))
         {
             graphics.Clear(Color.Transparent);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using var fill = new SolidBrush(background);
-            using var ink = new SolidBrush(foreground);
-            using var border = new Pen(Color.FromArgb(100, 125, 130), 1);
-            using var font = new Font("Segoe UI", digits.Length > 2 ? 15 : 20,
-                FontStyle.Bold, GraphicsUnit.Pixel);
-            using var center = new StringFormat
+            graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.CompositingQuality = CompositingQuality.HighQuality;
+            format.FormatFlags |= StringFormatFlags.NoWrap;
+
+            glyphs.AddString(digits, font.FontFamily, (int)font.Style,
+                font.Size, new PointF(0, 0), format);
+            RectangleF bounds = glyphs.GetBounds();
+            if (bounds.Width > 0 && bounds.Height > 0)
             {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center
-            };
-            graphics.FillRectangle(fill, 0, 0, 32, 32);
-            graphics.DrawRectangle(border, 0, 0, 31, 31);
-            graphics.DrawString(digits, font, ink,
-                new RectangleF(0, -1, 32, 32), center);
+                // Keep a shared "00" reference size for stable 1/2 digit
+                // temperatures; scale down naturally for 100+ Celsius.
+                using var reference = new GraphicsPath();
+                reference.AddString(digits.Length <= 2 ? "00" : "000",
+                    font.FontFamily, (int)font.Style, font.Size,
+                    new PointF(0, 0), format);
+                RectangleF referenceBounds = reference.GetBounds();
+
+                float padding = Math.Max(0.5f, size * 0.035f);
+                float scale = Math.Min(
+                    (size - 2 * padding) / Math.Max(bounds.Width, referenceBounds.Width),
+                    (size - 2 * padding) / Math.Max(bounds.Height, referenceBounds.Height));
+                float x = (size - bounds.Width * scale) / 2f - bounds.X * scale;
+                float y = (size - bounds.Height * scale) / 2f - bounds.Y * scale;
+
+                graphics.TranslateTransform(x, y);
+                graphics.ScaleTransform(scale, scale);
+                using var outline = new Pen(Color.FromArgb(220, 0, 0, 0),
+                    0.75f / Math.Max(scale, 0.01f)) { LineJoin = LineJoin.Round };
+                graphics.DrawPath(outline, glyphs);
+                graphics.FillPath(ink, glyphs);
+            }
         }
 
         IntPtr nativeIcon = bitmap.GetHicon();
         try
         {
-            using var reference = Icon.FromHandle(nativeIcon);
-            return (Icon)reference.Clone();
+            using var handle = Icon.FromHandle(nativeIcon);
+            return (Icon)handle.Clone();
         }
         finally { DestroyIcon(nativeIcon); }
     }
