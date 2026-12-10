@@ -4,6 +4,10 @@ The Windows 11 integration now uses real **notification-area icons** rather
 than a taskbar overlay or a custom Explorer child window. Two small icons
 show live CPU and GPU temperatures (or "--" if the reading is unavailable).
 Hover to see the full temperature in Celsius and the hardware sensor name.
+The glyphs are rendered on fully transparent backgrounds, using legible,
+outlined aqua CPU and gold GPU numerals similar to Tray-Temps rather than
+coloured square tiles. The renderer uses the Windows DPI-aware small-icon
+size, and the existing warning-colour threshold still applies.
 
 ## Usage
 
@@ -30,6 +34,15 @@ Hover to see the full temperature in Celsius and the hardware sensor name.
   still choose **Set up CPU sensor access (PawnIO)...** when right-clicking
   either temperature tray icon to retry. This is a system driver, not a
   second desktop monitoring program. The working GPU reader is unchanged.
+
+- If PawnIO is already installed but CPU readings are N/A until you run
+  the monitor as administrator, choose **Run temperature monitor as
+  administrator...** from the icon menu. This starts only the bundled
+  temperature helper with Windows UAC consent; StartMenu.exe and Explorer
+  stay non-administrator. On first confirmed missing CPU reads, Open-Shell
+  may offer this once, and declining silences the automatic offer. A new
+  elevation approval is necessary after signing in again; we never change
+  system-wide PawnIO device permissions or create a privileged auto-start.
 
 ## Architecture
 
