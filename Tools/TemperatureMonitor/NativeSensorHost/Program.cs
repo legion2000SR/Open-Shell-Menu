@@ -167,6 +167,28 @@ internal static class SensorReader
         return null;
     }
 
+    // Diagnostic output for the installed GPU backend. This records names and
+    // sensor availability without requiring an external monitoring program.
+    internal static string DescribeMissingGpu(Computer computer)
+    {
+        var devices = computer.Hardware.Where(h => h.HardwareType is
+            HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
+            .ToArray();
+        if (devices.Length == 0)
+            return "No GPU device enumerated by the sensor backend.";
+
+        return string.Join(" | ", devices.Select(device =>
+        {
+            var readings = EnumerateSensors(device, 0)
+                .Where(s => s.SensorType == SensorType.Temperature)
+                .Take(16)
+                .Select(s => s.Name + "=" +
+                    (s.Value.HasValue ? s.Value.Value.ToString("0.0") : "null"));
+            return device.Name + ": " +
+                string.Join("; ", readings.DefaultIfEmpty("(no temperature sensors)"));
+        }));
+    }
+
     // Called once per minute only when CPU reading is missing.
     // Keep it local to the user's PC; never upload sensor or machine details.
     internal static string DescribeMissingCpu(Computer computer)
