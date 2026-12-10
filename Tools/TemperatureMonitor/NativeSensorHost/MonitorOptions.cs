@@ -9,6 +9,7 @@ internal sealed class MonitorOptions
     public bool ShowCpu { get; private set; } = true;
     public bool ShowGpu { get; private set; } = true;
     public bool ShowTooltip { get; private set; } = true;
+    public bool PawnIoAutoOfferDismissed { get; private set; }
     public int RefreshSeconds { get; private set; } = 2;
     public int WarningThreshold { get; private set; } = 85;
     public Color TextColor { get; private set; } = Color.White;
@@ -24,6 +25,7 @@ internal sealed class MonitorOptions
             result.ShowCpu = Value(key, "TempShowCpu", 1) != 0;
             result.ShowGpu = Value(key, "TempShowGpu", 1) != 0;
             result.ShowTooltip = Value(key, "TempShowTooltip", 1) != 0;
+            result.PawnIoAutoOfferDismissed = Value(key, "TempPawnIoAutoOfferDismissed", 0) != 0;
             result.RefreshSeconds = Math.Clamp(Value(key, "TempRefreshSeconds", 2), 1, 30);
             result.WarningThreshold = Math.Clamp(Value(key, "TempWarningThreshold", 85), 30, 115);
             result.TextColor = FromColorRef(Value(key, "TempTextColor", 0xFFFFFF));
