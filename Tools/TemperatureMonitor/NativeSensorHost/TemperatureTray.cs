@@ -502,7 +502,20 @@ internal sealed class TemperatureTray : ApplicationContext
         string state = digits + "/" + textColor.ToArgb() + "/" + pixelSize;
         if (state != previous)
         {
-            Icon created = MakeIcon(digits, textColor, pixelSize);
+            Icon created;
+            try
+            {
+                created = MakeIcon(digits, textColor, pixelSize);
+            }
+            catch (Exception error)
+            {
+                // A bad font or GDI+ failure must not crash the sensor
+                // helper or make both tray icons vanish after an upgrade.
+                TemperatureDiagnostics.Log(
+                    "Numeric tray icon render failed: " + error);
+                created = (Icon)SystemIcons.Application.Clone();
+            }
+
             icon.Icon = created;
             var old = ownedIcon;
             ownedIcon = created;
