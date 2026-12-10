@@ -127,6 +127,80 @@ internal sealed class TemperatureTray : ApplicationContext
         UpdateDisplay();
     }
 
+    private async Task OfferPawnIoSetupAsync(bool manual)
+    {
+        if (exiting || driverSetupRunning)
+            return;
+        driverPromptOffered = true;
+
+        if (PawnIoDriverSetup.IsCompatibleInstalled())
+        {
+            if (manual)
+                MessageBox.Show(
+                    "PawnIO is already installed. If CPU temperature is still N/A, " +
+                    "Windows may be restricting low-level sensor access. " +
+                    "The GPU monitor will continue working.",
+                    "Open-Shell CPU sensor access",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
+        {
+            TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
+            if (manual)
+                MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        string explanation =
+            "Open-Shell detects your CPU, but it cannot read its temperature sensors.\n\n" +
+            "Install the official PawnIO 2.2.0 Windows hardware-access driver? " +
+            "The driver is bundled in your Open-Shell installation, so no " +
+            "additional monitoring application is needed.\n\n" +
+            "This installs a system-wide driver. Windows will request administrator " +
+            "approval. Choosing No keeps the existing GPU monitoring unchanged.";
+
+        var answer = MessageBox.Show(explanation, "Open-Shell CPU sensor access",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes)
+        {
+            if (!manual)
+                MonitorOptions.Save("TempPawnIoPromptDismissed", 1);
+            return;
+        }
+
+        MonitorOptions.Save("TempPawnIoPromptDismissed", 0);
+        driverSetupRunning = true;
+        pawnIoItem.Enabled = false;
+        try
+        {
+            DriverInstallResult result = await PawnIoDriverSetup.InstallWithConsentAsync();
+            TemperatureDiagnostics.Log("PawnIO setup result: " + result.Message);
+            if (!exiting)
+                MessageBox.Show(result.Message +
+                    (result.Success && !result.RebootRequired
+                        ? "\n\nIf CPU still shows N/A, the sensor may need administrator access."
+                        : ""),
+                    "Open-Shell CPU sensor access", MessageBoxButtons.OK,
+                    result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            if (result.Success && !result.RebootRequired && !exiting)
+            {
+                // Only a deliberate driver installation can reopen the
+                // complete hardware backend, never ordinary CPU N/A samples.
+                Interlocked.Exchange(ref resetBackendRequested, 1);
+                settingsChanged.Set();
+            }
+        }
+        finally
+        {
+            driverSetupRunning = false;
+            if (!exiting)
+                pawnIoItem.Enabled = true;
+        }
+    }
+
     private void ReadSensors()
     {
         Computer? computer = null;
