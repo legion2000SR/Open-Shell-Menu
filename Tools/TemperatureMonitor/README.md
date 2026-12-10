@@ -39,11 +39,9 @@ the reader tries documented CPU core names, then uses the highest actual
 temperature reported by the CPU hardware object. It never substitutes
 motherboard/ACPI thermal-zone temperatures or invents readings.
 
-If direct CPU hardware access fails, the tray helper also looks for a genuine
-CPU temperature published over WMI by an **already running official Libre
-Hardware Monitor** instance with its WMI interface enabled. It accepts only
-CPU-associated temperature sensors, never arbitrary motherboard thermal
-zones. This is optional and never starts or installs an external application.
+Missing CPU values are logged, but they no longer cause the entire sensor
+backend to reopen repeatedly and interrupt working GPU readings. There is
+no dependency on another monitoring program or WMI publisher.
 
 For genuine missing CPU readings, local diagnostics include available CPU
 temperature sensor names at:
