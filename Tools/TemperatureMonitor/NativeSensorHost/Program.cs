@@ -1,6 +1,17 @@
 using System.Windows.Forms;
 using LibreHardwareMonitor.Hardware;
 
+// An installer smoke check: validates the staged official driver payload
+// without touching any device, launching a driver or requesting elevation.
+if (args.Contains("--verify-pawnio-payload", StringComparer.OrdinalIgnoreCase))
+{
+    bool verified = PawnIoDriverSetup.VerifyPackagedInstaller(out string detail);
+    if (!verified)
+        TemperatureDiagnostics.Log("Bundled driver verification failed: " + detail);
+    Environment.ExitCode = verified ? 0 : 1;
+    return;
+}
+
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
 bool taskbarMode = args.Contains("--taskbar", StringComparer.OrdinalIgnoreCase);
