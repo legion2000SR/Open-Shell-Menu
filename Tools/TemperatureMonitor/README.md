@@ -22,12 +22,14 @@ Hover to see the full temperature in Celsius and the hardware sensor name.
 - Re-enable monitoring through Open-Shell Settings -> Temperature Monitor,
   or right-click the Open-Shell Start button and check
   "Show CPU/GPU temperatures". Both controls read the same saved setting.
-- If CPU sensors remain unavailable, you can optionally install the
-  **official PawnIO 2.2.0 driver**. Right-click either temperature tray icon
-  and choose **Set up CPU sensor access (PawnIO)...**. You must explicitly
-  approve the in-app confirmation and Windows administrator prompt.
-  The driver setup never runs automatically or on Open-Shell startup.
-  It does not install another temperature-monitoring program.
+- After three successful hardware polls with CPU temperature still N/A,
+  Open-Shell offers to install the **official PawnIO 2.2.0 driver** once.
+  The prompt appears only after tray icons and monitoring have started;
+  it does not install anything unless you choose Yes and approve Windows UAC.
+- If you decline, the prompt is not repeated on subsequent logins. You can
+  still choose **Set up CPU sensor access (PawnIO)...** when right-clicking
+  either temperature tray icon to retry. This is a system driver, not a
+  second desktop monitoring program. The working GPU reader is unchanged.
 
 ## Architecture
 
@@ -76,7 +78,10 @@ If GPU temperature works but CPU shows N/A, the CPU may be detected
 without permission to read its hardware temperature registers. Choose the
 optional **Set up CPU sensor access (PawnIO)...** command in the tray menu
 to install the verified bundled driver after explicit consent and Windows UAC.
-There is no automatic startup prompt. If you decline, GPU monitoring continues.
+If enabled, the one-time offer occurs only after three successful CPU sensor
+polls return no temperature. It is never triggered just because the backend
+failed to start, and it never starts the driver installer without approval.
+Declining silences the automatic offer on later logins; GPU monitoring continues.
 After success, Open-Shell reopens sensors once. If the driver installer asks
 for a reboot, restart Windows before trying again.
 
