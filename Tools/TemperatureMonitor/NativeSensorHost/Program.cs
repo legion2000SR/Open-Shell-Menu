@@ -28,26 +28,20 @@ else
 {
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
-
-    var computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
-    bool opened = false;
+    // Create the window before touching the sensor driver. Opening hardware
+    // synchronously here could block the only UI thread indefinitely.
+    TemperatureDiagnostics.Log($"Starting UI: taskbar={taskbarMode}, parent={parentPid}, pid={Environment.ProcessId}");
+    Application.ThreadException += (_, error) =>
+        TemperatureDiagnostics.Log("UI thread exception: " + error.Exception);
+    AppDomain.CurrentDomain.UnhandledException += (_, error) =>
+        TemperatureDiagnostics.Log("Unhandled exception: " + error.ExceptionObject);
     try
     {
-        try
-        {
-            computer.Open();
-            opened = true;
-        }
-        catch
-        {
-            // Unsupported or inaccessible sensors are displayed as N/A.
-        }
-        Application.Run(new TemperatureWidget(opened ? computer : null, parentPid, taskbarMode));
+        Application.Run(new TemperatureWidget(null, parentPid, taskbarMode));
     }
-    finally
+    catch (Exception error)
     {
-        if (opened)
-            computer.Close();
+        TemperatureDiagnostics.Log("Application.Run failed: " + error);
     }
 }
 
