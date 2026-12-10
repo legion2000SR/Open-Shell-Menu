@@ -5,6 +5,8 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using System.Security.Principal;
+using System.ComponentModel;
 using LibreHardwareMonitor.Hardware;
 
 // Actual Windows notification-area icons; no overlay, and no CLR in Explorer.
@@ -18,6 +20,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem cpuItem;
     private readonly ToolStripMenuItem gpuItem;
     private readonly ToolStripMenuItem pawnIoItem;
+    private readonly ToolStripMenuItem elevateReaderItem;
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
     private readonly CancellationTokenSource stop = new();
     private readonly AutoResetEvent settingsChanged = new(false);
@@ -32,6 +35,11 @@ internal sealed class TemperatureTray : ApplicationContext
     private bool autoPromptAttempted;
     private int missingCpuReadings;
     private int resetBackendRequested;
+    private bool elevationOfferAttempted;
+    private bool elevationPromptOpen;
+    private readonly bool isElevated =
+        new WindowsPrincipal(WindowsIdentity.GetCurrent())
+            .IsInRole(WindowsBuiltInRole.Administrator);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -44,12 +52,14 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
         pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
+        elevateReaderItem = new ToolStripMenuItem("Run temperature monitor as administrator...");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
+        elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
         menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
-            new ToolStripSeparator(), pawnIoItem,
+            new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
             new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
                 null, (_, _) => OpenSettings()) });
 
@@ -91,15 +101,25 @@ internal sealed class TemperatureTray : ApplicationContext
             // genuinely missing CPU temperatures. Never prompt at launch,
             // never prompt for a failed hardware backend, and never restart
             // GPU sensing just because CPU is missing.
-            if (!autoPromptAttempted && !driverPromptOpen &&
-                settings.Enabled && settings.ShowCpu &&
-                !settings.PawnIoAutoOfferDismissed &&
+            if (settings.Enabled && settings.ShowCpu &&
                 Volatile.Read(ref missingCpuReadings) >= 3)
             {
-                autoPromptAttempted = true;
-                TemperatureDiagnostics.Log("CPU remained N/A after three sensor reads; checking optional PawnIO setup.");
-                if (!PawnIoDriverSetup.IsCompatibleInstalled())
+                if (!autoPromptAttempted && !driverPromptOpen &&
+                    !settings.PawnIoAutoOfferDismissed &&
+                    !PawnIoDriverSetup.IsCompatibleInstalled())
+                {
+                    autoPromptAttempted = true;
+                    TemperatureDiagnostics.Log("CPU remained N/A; offering optional PawnIO setup.");
                     _ = OfferPawnIoSetupAsync(automatic: true);
+                }
+                else if (!elevationOfferAttempted && !elevationPromptOpen &&
+                    !isElevated && !settings.ElevationAutoOfferDismissed &&
+                    PawnIoDriverSetup.IsCompatibleInstalled())
+                {
+                    elevationOfferAttempted = true;
+                    TemperatureDiagnostics.Log("CPU N/A with PawnIO present: offering isolated sensor elevation.");
+                    OfferElevatedSensorAccess(automatic: true);
+                }
             }
         };
         displayTimer.Start();
@@ -220,6 +240,86 @@ internal sealed class TemperatureTray : ApplicationContext
             driverPromptOpen = false;
             if (!exiting)
                 pawnIoItem.Enabled = true;
+        }
+    }
+
+    private void OfferElevatedSensorAccess(bool automatic)
+    {
+        // Only elevate the standalone sensor helper, never StartMenu.exe or
+        // Explorer. Windows UAC handles the explicit privilege grant.
+        if (exiting || isElevated || elevationPromptOpen)
+            return;
+
+        elevationPromptOpen = true;
+        elevateReaderItem.Enabled = false;
+        try
+        {
+            var choice = MessageBox.Show(
+                "The PawnIO driver is installed, but the CPU temperature is not " +
+                "available to the normal Open-Shell sensor process.\n\n" +
+                "Run only the temperature monitor as administrator? Windows " +
+                "will request UAC approval. Open-Shell and Explorer remain " +
+                "non-administrator processes.\n\n" +
+                "You will need to approve this again after signing in. " +
+                "Choosing No keeps GPU monitoring running.",
+                "Open-Shell CPU temperature permissions",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (automatic)
+            {
+                // Never nag on subsequent sign-ins. The manual tray command
+                // remains available if the user changes their mind.
+                MonitorOptions.Save("TempElevationAutoOfferDismissed", 1);
+            }
+
+            if (choice != DialogResult.Yes || exiting)
+                return;
+
+            string helperPath = Environment.ProcessPath ??
+                Path.Combine(AppContext.BaseDirectory, "NativeSensorHost.exe");
+            if (!File.Exists(helperPath))
+                throw new FileNotFoundException("Temperature sensor helper was not found.", helperPath);
+
+            // The existing single-instance mutex intentionally forces the
+            // elevated helper to wait until this normal helper has exited.
+            // Do not close the current icons until Windows has approved UAC
+            // and a replacement process has actually been created.
+            using Process? replacement = Process.Start(new ProcessStartInfo
+            {
+                FileName = helperPath,
+                Arguments = "--tray --parent " + parentPid,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            if (replacement == null)
+                throw new InvalidOperationException("Windows did not start the elevated monitor.");
+
+            TemperatureDiagnostics.Log(
+                "Elevated sensor helper launched; handing over tray monitoring.");
+            ExitThread();
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            TemperatureDiagnostics.Log("Elevation was cancelled; normal GPU monitoring continues.");
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Elevated sensor startup failed: " + error);
+            if (!exiting)
+                MessageBox.Show(
+                    "Could not start the temperature monitor as administrator. " +
+                    "Normal monitoring will continue.\n\n" + error.Message,
+                    "Open-Shell CPU temperature permissions",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            elevationPromptOpen = false;
+            if (!exiting)
+                elevateReaderItem.Enabled = true;
         }
     }
 
@@ -353,6 +453,8 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuItem.Enabled = settings.Enabled;
         gpuItem.Enabled = settings.Enabled;
         pawnIoItem.Enabled = !driverSetupRunning;
+        elevateReaderItem.Visible = !isElevated;
+        elevateReaderItem.Enabled = !elevationPromptOpen;
 
         var reading = Volatile.Read(ref latest);
         // Disable hides both icons completely. Settings and the Start-button
