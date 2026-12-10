@@ -9,7 +9,9 @@ using LibreHardwareMonitor.Hardware;
 // Separate, taskbar-adjacent UI process. It never injects CLR code into Explorer.
 internal sealed class TemperatureWidget : Form
 {
-    private readonly Computer? computer;
+    private Computer? computer;
+    private long nextSensorRetryTick;
+    private string lastPositionState = "";
     private readonly int parentPid;
     private readonly bool onTaskbar;
     private bool taskbarPositionAvailable = true;
@@ -97,6 +99,7 @@ internal sealed class TemperatureWidget : Form
         };
         Shown += async (_, _) =>
         {
+            TemperatureDiagnostics.Log($"Display initialised; taskbar={onTaskbar}, enabled={options.Enabled}");
             Reposition();
             await RefreshAsync();
             refreshTimer.Start();
@@ -167,6 +170,7 @@ internal sealed class TemperatureWidget : Form
         IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
         if (taskbar == IntPtr.Zero || !GetWindowRect(taskbar, out NativeRect bar))
         {
+            NotePosition("Taskbar unavailable (Shell_TrayWnd not found)");
             taskbarPositionAvailable = false;
             Visible = false;
             return;
@@ -176,11 +180,22 @@ internal sealed class TemperatureWidget : Form
         int barHeight = bar.Bottom - bar.Top;
         Rectangle screen = Screen.FromHandle(taskbar).Bounds;
 
-        // The taskbar must be horizontal, large enough, and actually on-screen.
-        // Auto-hidden taskbars may move a few pixels outside the monitor.
-        if (barWidth < 850 || barHeight < Height || bar.Top < screen.Top ||
-            bar.Bottom > screen.Bottom || bar.Right > screen.Right)
+        // Modern Windows 11 can return a short or DPI-virtualised taskbar.
+        // Don't require an 850px width or hide just because its bounds
+        // extend a little past the physical monitor.
+        if (barWidth < Width + 24 || barHeight < 24 || barWidth < barHeight * 3)
         {
+            NotePosition($"Taskbar too small or vertical: {barWidth}x{barHeight}");
+            taskbarPositionAvailable = false;
+            Visible = false;
+            return;
+        }
+
+        // Hide during auto-hide, rather than placing the readout above
+        // the taskbar when it is retracted to the screen edge.
+        if (bar.Top >= screen.Bottom - 8 || bar.Bottom <= screen.Top + 8)
+        {
+            NotePosition("Taskbar retracted (auto-hide)");
             taskbarPositionAvailable = false;
             Visible = false;
             return;
@@ -193,25 +208,64 @@ internal sealed class TemperatureWidget : Form
             trayRect.Left > bar.Left && trayRect.Left < bar.Right)
             x = trayRect.Left - Width - gap;
         else
-            // Windows 11 may not expose TrayNotifyWnd. Leave the rightmost
-            // section free for its clock, notifications, and tray icons.
-            x = bar.Right - Math.Max(250, DeviceDpi * 250 / 96) - Width;
+            x = bar.Right - Math.Max(240, DeviceDpi * 240 / 96) - Width;
 
-        int minX = bar.Left + Math.Max(125, barWidth / 7);
-        if (x < minX)
-        {
-            taskbarPositionAvailable = false;
-            Visible = false;
-            return;
-        }
-
+        // Never move beyond the taskbar bounds. XAML does not reserve a
+        // slot for third-party labels, so visual verification is required.
+        x = Math.Clamp(x, bar.Left + 8, bar.Right - Width - 8);
         int y = bar.Top + (barHeight - Height) / 2;
+        y = Math.Clamp(y, screen.Top, Math.Max(screen.Top, screen.Bottom - Height));
+
         if (Location.X != x || Location.Y != y)
             Location = new Point(x, y);
 
         taskbarPositionAvailable = true;
+        NotePosition($"Positioned at ({x},{y}) in {barWidth}x{barHeight} taskbar, tray anchor {(tray == IntPtr.Zero ? "absent" : "found")}");
         if (options.Enabled && !Visible)
             Show();
+    }
+
+    private void NotePosition(string state)
+    {
+        if (state == lastPositionState) return;
+        lastPositionState = state;
+        TemperatureDiagnostics.Log(state);
+    }
+
+    private SensorSnapshot ReadSensors()
+    {
+        // Only called from the background sensor worker. This also means
+        // blocking sensor discovery can never prevent the UI from appearing.
+        if (stopped.IsCancellationRequested) return SensorSnapshot.Unavailable;
+        if (computer == null)
+        {
+            if (Environment.TickCount64 < nextSensorRetryTick)
+                return SensorSnapshot.Unavailable;
+            var newComputer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
+            try
+            {
+                newComputer.Open();
+                computer = newComputer;
+                TemperatureDiagnostics.Log("Sensor backend opened");
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("Sensor backend failed: " + error.GetType().Name);
+                try { newComputer.Close(); } catch { }
+                nextSensorRetryTick = Environment.TickCount64 + 30000;
+                return SensorSnapshot.Unavailable;
+            }
+        }
+
+        try { return SensorReader.Read(computer); }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
+            try { computer.Close(); } catch { }
+            computer = null;
+            nextSensorRetryTick = Environment.TickCount64 + 30000;
+            return SensorSnapshot.Unavailable;
+        }
     }
 
     private async Task RefreshAsync()
@@ -226,21 +280,18 @@ internal sealed class TemperatureWidget : Form
                 Close();
                 return;
             }
-            if (!options.Enabled || computer == null)
+            if (!options.Enabled || (!options.ShowCpu && !options.ShowGpu))
             {
                 snapshot = SensorSnapshot.Unavailable;
             }
             else
             {
-                // Sensor refresh can block on the driver. Keep it off the UI thread.
+                // Never block the WinForms UI thread on hardware discovery,
+                // driver initialisation, or sensor refresh.
                 if (!await sensorGate.WaitAsync(0)) return;
                 try
                 {
-                    snapshot = await Task.Run(() =>
-                    {
-                        try { return SensorReader.Read(computer); }
-                        catch { return SensorSnapshot.Unavailable; }
-                    }, stopped.Token);
+                    snapshot = await Task.Run(ReadSensors, stopped.Token);
                 }
                 finally { sensorGate.Release(); }
             }
@@ -335,6 +386,7 @@ internal sealed class TemperatureWidget : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        TemperatureDiagnostics.Log("Display closed");
         stopped.Cancel();
         refreshTimer.Stop();
         refreshTimer.Dispose();
@@ -345,5 +397,28 @@ internal sealed class TemperatureWidget : Form
         menu.Dispose();
         labelFont.Dispose();
         base.OnFormClosed(e);
+    }
+}
+
+
+internal static class TemperatureDiagnostics
+{
+    private static readonly object Sync = new();
+    private static readonly string LogFile = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "OpenShell", "TemperatureMonitor.log");
+
+    internal static void Log(string message)
+    {
+        try
+        {
+            lock (Sync)
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(LogFile)!);
+                File.AppendAllText(LogFile,
+                    $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {message}{Environment.NewLine}");
+            }
+        }
+        catch { /* Diagnostics must not prevent the monitor from running. */ }
     }
 }
