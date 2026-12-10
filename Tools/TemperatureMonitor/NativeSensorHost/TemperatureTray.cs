@@ -38,9 +38,25 @@ internal sealed class TemperatureTray : ApplicationContext
     private int resetBackendRequested;
     private bool elevationOfferAttempted;
     private bool elevationPromptOpen;
-    private readonly bool isElevated =
-        new WindowsPrincipal(WindowsIdentity.GetCurrent())
-            .IsInRole(WindowsBuiltInRole.Administrator);
+    private readonly bool isElevated = IsProcessElevated();
+
+    private static bool IsProcessElevated()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity)
+                .IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception error)
+        {
+            // Restricted user tokens must not prevent the tray UI from
+            // starting. Treat unknown privilege state as unprivileged.
+            TemperatureDiagnostics.Log(
+                "Could not determine sensor helper elevation: " + error.GetType().Name);
+            return false;
+        }
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
