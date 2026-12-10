@@ -74,7 +74,7 @@
 				<ComponentRef Id="ClassicExplorerSettings.exe" />
 				<ComponentRef Id="ExplorerSettingsLink" />
 			</Feature>
-			<Feature Id="StartMenu" Level="1" Title="!(loc.StartMenuTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Description="!(loc.StartMenuDesc)">
+			<Feature Id="StartMenu" Level="1" Title="!(loc.StartMenuTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Absent="disallow" Description="!(loc.StartMenuDesc)">
 				<ComponentRef Id="StartMenu.exe" />
 				<ComponentRef Id="StartMenuDLL.dll" />
 				<?if $(var.x64)=1 ?>
@@ -689,8 +689,8 @@
 		<WixVariable Id="WixUIBannerBmp" Value="..\Setup\banner.jpg" />
 		<WixVariable Id="WixUIDialogBmp" Value="..\Setup\dialog.jpg" />
 		<Upgrade Id="$(var.CS_UPGRADE)">
-			<!-- Development builds may replace any installed version, including equal or newer versions. -->
-			<UpgradeVersion Property="PREVIOUSVERSIONSINSTALLED" Minimum="0.0.0" IncludeMinimum="yes" MigrateFeatures="yes" />
+			<!-- Dev install: do not inherit a disabled StartMenu feature from an older installation. -->
+			<UpgradeVersion Property="PREVIOUSVERSIONSINSTALLED" Minimum="0.0.0" IncludeMinimum="yes" MigrateFeatures="no" />
 		</Upgrade>
 		<InstallExecuteSequence>
 			<RemoveExistingProducts After="InstallInitialize" />
