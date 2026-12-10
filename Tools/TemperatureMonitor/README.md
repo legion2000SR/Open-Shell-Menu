@@ -22,13 +22,12 @@ Hover to see the full temperature in Celsius and the hardware sensor name.
 - Re-enable monitoring through Open-Shell Settings -> Temperature Monitor,
   or right-click the Open-Shell Start button and check
   "Show CPU/GPU temperatures". Both controls read the same saved setting.
-- If CPU sensors remain unavailable, Open-Shell can offer to install the
-  **official PawnIO 2.2.0 driver**. This is optional, requires explicit
-  confirmation and Windows administrator approval, and does not install
-  another temperature-monitoring program.
-- You can also choose **Set up CPU sensor access (PawnIO)...** by
-  right-clicking either active temperature tray icon. Declining the automatic
-  prompt suppresses it on later starts; the manual option remains available.
+- If CPU sensors remain unavailable, you can optionally install the
+  **official PawnIO 2.2.0 driver**. Right-click either temperature tray icon
+  and choose **Set up CPU sensor access (PawnIO)...**. You must explicitly
+  approve the in-app confirmation and Windows administrator prompt.
+  The driver setup never runs automatically or on Open-Shell startup.
+  It does not install another temperature-monitoring program.
 
 ## Architecture
 
@@ -74,11 +73,20 @@ Keep this feature branch unmerged until verified on Windows 11.
 ## Troubleshooting CPU N/A
 
 If GPU temperature works but CPU shows N/A, the CPU may be detected
-without permission to read its hardware temperature registers. The first
-time this happens, Open-Shell offers the bundled PawnIO driver setup
-with explicit Yes/No consent and Windows UAC. You can decline without
-losing GPU monitoring. After success, Open-Shell reopens its sensors once.
-If the installer asks for a reboot, reboot Windows before retrying.
+without permission to read its hardware temperature registers. Choose the
+optional **Set up CPU sensor access (PawnIO)...** command in the tray menu
+to install the verified bundled driver after explicit consent and Windows UAC.
+There is no automatic startup prompt. If you decline, GPU monitoring continues.
+After success, Open-Shell reopens sensors once. If the driver installer asks
+for a reboot, restart Windows before trying again.
+
+If neither tray icon is visible immediately after an Open-Shell upgrade,
+check that temperature monitoring is enabled in Settings or via the
+Open-Shell Start-button context menu, and look under Windows 11's hidden tray
+icons. A previous Open-Shell sensor helper may briefly outlive the old Start
+Menu process during installation; the current helper waits for it to exit
+instead of silently giving up its only launch attempt. The log file below
+records startup, mutex handoff, effective settings and UI errors.
 
 If CPU still shows N/A after PawnIO is installed, low-level access may
 require an elevated sensor process or CPU-specific support. The driver is
