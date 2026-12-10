@@ -29,7 +29,7 @@ static void LaunchTemperatureMonitor( void )
 	if (GetFileAttributes(exe)==INVALID_FILE_ATTRIBUTES) return; // optional on non-x64 installs
 
 	wchar_t args[80];
-	Sprintf(args,_countof(args),L"--native --parent %u",GetCurrentProcessId());
+	Sprintf(args,_countof(args),L"--tray --parent %u",GetCurrentProcessId());
 	SHELLEXECUTEINFO execute={sizeof(execute)};
 	execute.lpFile=exe;
 	execute.lpParameters=args;
