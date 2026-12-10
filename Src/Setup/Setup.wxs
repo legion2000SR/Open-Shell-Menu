@@ -452,7 +452,7 @@
 			<!-- Official PawnIO driver setup is only a staged payload.
 			     The program asks for permission before any driver installation. -->
 			<Component Id="PawnIoSetup" Guid="A3D0E10B-7788-4A9B-943F-64391BCE72F1" Win64="yes" DiskId="2">
-				<File Id="PawnIoSetupFile" Name="PawnIO_setup.exe" KeyPath="yes" Checksum="yes" Source="Output\\x64\\PawnIO_setup.exe" Vital="yes" />
+				<File Id="PawnIoSetupFile" Name="PawnIO_setup.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\PawnIO_setup.exe" Vital="yes" />
 			</Component>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="yes" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\StartMenu.exe" Vital="yes" />
