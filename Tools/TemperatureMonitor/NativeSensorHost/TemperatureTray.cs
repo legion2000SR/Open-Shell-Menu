@@ -17,6 +17,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem enabledItem;
     private readonly ToolStripMenuItem cpuItem;
     private readonly ToolStripMenuItem gpuItem;
+    private readonly ToolStripMenuItem pawnIoItem;
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
     private readonly CancellationTokenSource stop = new();
     private readonly AutoResetEvent settingsChanged = new(false);
@@ -26,6 +27,10 @@ internal sealed class TemperatureTray : ApplicationContext
     private Icon? ownedCpuIcon, ownedGpuIcon;
     private string cpuState = "", gpuState = "";
     private bool exiting;
+    private bool driverPromptOffered;
+    private bool driverSetupRunning;
+    private int cpuUnavailableSamples;
+    private int resetBackendRequested;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -37,10 +42,13 @@ internal sealed class TemperatureTray : ApplicationContext
         enabledItem = new ToolStripMenuItem("Enable temperature monitor");
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
+        pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
+        pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync(manual: true);
         menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
+            new ToolStripSeparator(), pawnIoItem,
             new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
                 null, (_, _) => OpenSettings()) });
 
@@ -74,6 +82,17 @@ internal sealed class TemperatureTray : ApplicationContext
                 return;
             }
             UpdateDisplay();
+            // Offer once on actual missing CPU readings. No separate app is
+            // installed or launched and declining suppresses future popups.
+            if (!driverPromptOffered && !driverSetupRunning &&
+                settings.Enabled && settings.ShowCpu &&
+                !settings.PawnIoPromptDismissed &&
+                Volatile.Read(ref cpuUnavailableSamples) >= 3 &&
+                !PawnIoDriverSetup.IsCompatibleInstalled())
+            {
+                driverPromptOffered = true;
+                _ = OfferPawnIoSetupAsync(manual: false);
+            }
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
@@ -115,12 +134,21 @@ internal sealed class TemperatureTray : ApplicationContext
         long retryAfter = 0;
         long nextCpuDiagnostic = 0;
         long nextGpuDiagnostic = 0;
+        int missingCpuSamples = 0;
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
             while (!stop.IsCancellationRequested)
             {
                 var options = MonitorOptions.Load();
+                if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
+                {
+                    if (computer != null)
+                        try { computer.Close(); } catch { }
+                    computer = null;
+                    activeMask = 0;
+                    retryAfter = 0;
+                }
                 int requestedMask = options.Enabled
                     ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0)
                     : 0;
@@ -162,6 +190,11 @@ internal sealed class TemperatureTray : ApplicationContext
                         try
                         {
                             next = SensorReader.Read(computer);
+                            if (options.ShowCpu && !next.Cpu.HasValue)
+                                missingCpuSamples = Math.Min(missingCpuSamples + 1, 10);
+                            else
+                                missingCpuSamples = 0;
+                            Volatile.Write(ref cpuUnavailableSamples, missingCpuSamples);
                             // Missing CPU sensors must never tear down a GPU
                             // that is successfully reporting temperatures.
                             // Continue polling until Windows grants sensor access.
@@ -193,6 +226,8 @@ internal sealed class TemperatureTray : ApplicationContext
                 else
                 {
                     retryAfter = 0;
+                    missingCpuSamples = 0;
+                    Volatile.Write(ref cpuUnavailableSamples, 0);
                 }
 
                 Volatile.Write(ref latest, next);
@@ -221,6 +256,7 @@ internal sealed class TemperatureTray : ApplicationContext
         gpuItem.Checked = settings.ShowGpu;
         cpuItem.Enabled = settings.Enabled;
         gpuItem.Enabled = settings.Enabled;
+        pawnIoItem.Enabled = !driverSetupRunning;
 
         var reading = Volatile.Read(ref latest);
         // Disable hides both icons completely. Settings and the Start-button
