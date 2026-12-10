@@ -167,9 +167,9 @@ internal sealed class TemperatureTray : ApplicationContext
             }
 
             const string explanation =
-                "Open-Shell cannot read the CPU temperature sensors.\\n\\n" +
+                "Open-Shell cannot read the CPU temperature sensors.\n\n" +
                 "Would you like to install the official PawnIO 2.2.0 Windows " +
-                "hardware-access driver bundled with Open-Shell?\\n\\n" +
+                "hardware-access driver bundled with Open-Shell?\n\n" +
                 "This installs a system-wide driver, not another temperature " +
                 "monitoring application. Windows will ask for administrator " +
                 "permission. You can decline and GPU monitoring will continue.";
@@ -193,7 +193,7 @@ internal sealed class TemperatureTray : ApplicationContext
             if (!exiting)
                 MessageBox.Show(result.Message +
                     (result.Success && !result.RebootRequired
-                        ? "\\n\\nIf CPU remains N/A, further sensor permissions may be needed."
+                        ? "\n\nIf CPU remains N/A, further sensor permissions may be needed."
                         : ""),
                     "Open-Shell CPU sensor access", MessageBoxButtons.OK,
                     result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
