@@ -50,6 +50,21 @@ jobs:
             Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
           }
 
+          # Every experimental build needs a monotonically increasing MSI
+          # ProductVersion. Reusing 0.0.1 makes Windows Installer treat the new
+          # sensor/taskbar binaries like the old test build during upgrades.
+          # 4.9.x also upgrades supported 4.4.x Open-Shell installations.
+          $isNativeBranch = "${{ github.ref }}" -eq "refs/heads/feature/native-temperature-monitor" -or
+            ("${{ github.event_name }}" -eq "pull_request" -and
+             "${{ github.event.pull_request.head.ref }}" -eq "feature/native-temperature-monitor")
+          if ($isNativeBranch) {
+            $sequence = [int]"${{ github.run_number }}"
+            if ($sequence -lt 1 -or $sequence -gt 65535) {
+              throw "Native test version sequence is outside the MSI version range"
+            }
+            $baseVersion = "4.9.$sequence"
+          }
+
           # Handle PR Suffix
           if ("${{ github.event_name }}" -eq "pull_request") {
             $shortSha = "${{ github.event.pull_request.head.sha }}".Substring(0, 7)
