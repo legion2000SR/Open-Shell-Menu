@@ -118,6 +118,7 @@ internal sealed class TemperatureTray : ApplicationContext
         long nextCpuRecoveryAt = 0;
         long nextWmiCpuCheckAt = 0;
         bool wmiCpuAvailable = false;
+        bool loggedWmiSource = false;
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -181,8 +182,11 @@ internal sealed class TemperatureTray : ApplicationContext
                                         Cpu = published.Value,
                                         CpuName = "LibreHardwareMonitor WMI - " + published.SensorName
                                     };
-                                    if (nextCpuDiagnostic == 0)
+                                    if (!loggedWmiSource)
+                                    {
                                         TemperatureDiagnostics.Log("CPU sensor source: LibreHardwareMonitor WMI");
+                                        loggedWmiSource = true;
+                                    }
                                 }
                                 else
                                 {
@@ -193,6 +197,7 @@ internal sealed class TemperatureTray : ApplicationContext
                             {
                                 wmiCpuAvailable = false;
                                 nextWmiCpuCheckAt = 0;
+                                loggedWmiSource = false;
                             }
                             if (options.ShowCpu && !next.Cpu.HasValue)
                             {
@@ -244,6 +249,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     missingCpuSamples = 0;
                     wmiCpuAvailable = false;
                     nextWmiCpuCheckAt = 0;
+                    loggedWmiSource = false;
                 }
 
                 Volatile.Write(ref latest, next);
