@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
 #include "MenuContainer.h"
 #include "SettingsParser.h"
@@ -1827,6 +1828,10 @@ static LRESULT CALLBACK SubclassTrayButtonProc( HWND hWnd, UINT uMsg, WPARAM wPa
 
 static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )
 {
+	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
+		NativeTemperatureTaskbar::Detach();
+	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_WINDOWPOSCHANGED || uMsg==WM_DISPLAYCHANGE))
+		NativeTemperatureTaskbar::Reposition();
 	if (uMsg==WM_MOUSEACTIVATE && (HIWORD(lParam)==WM_MBUTTONDOWN || GetWinVersion()>=WIN_VER_WIN10))
 	{
 		if (GetWinVersion()>=WIN_VER_WIN10 && CMenuContainer::IsMenuOpened() && CMenuContainer::HasInputHandler() && GetFocus())
@@ -3283,6 +3288,9 @@ static void InitStartMenuDLL( void )
 	HandleTaskbarParts(taskBar,true);
 if (!g_bTrimHooks)
 	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
+	// This is a native Win32 child of Explorer's taskbar, not a floating .NET window.
+	if (IsWin11() && !g_bTrimHooks)
+		NativeTemperatureTaskbar::Attach(taskBar.taskBar);
 	taskBar.startButton=g_WinStartButton;
 
 #ifdef HOOK_DROPTARGET
@@ -3418,6 +3426,7 @@ static void CleanStartMenuDLL( void )
 
 	// close the menu and the settings before the managers. an open menu calls g_SearchManager.CloseMenu() when it is destroyed,
 	// and after CloseManagers that would use the search manager's deleted lock and crash Explorer (exiting with the menu open)
+	NativeTemperatureTaskbar::Detach();
 	if (g_Owner.m_hWnd) g_Owner.DestroyWindow();
 	CloseSettings();
 	CMenuContainer::CloseStartMenu();
@@ -3885,6 +3894,7 @@ if (!g_bTrimHooks)
 				else if (msg->wParam==MSG_RELOADSETTINGS)
 				{
 					LoadSettings();
+					NativeTemperatureTaskbar::ReloadSettings();
 					UpdateTaskBars(TASKBAR_RECREATE_BUTTONS);
 					UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
 					ResetHotCorners();
