@@ -2,6 +2,7 @@ using System.Windows.Forms;
 using System.Management;
 using System.Globalization;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.KernelDriver;
 
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
@@ -15,6 +16,12 @@ string mutexName = trayMode
 using var instance = new Mutex(true, mutexName, out var firstInstance);
 if (!firstInstance)
     return;
+
+// The bundled HAWK backend uses a portable hardware-access driver. It does
+// not depend on a separately installed LibreHardwareMonitor GUI or PawnIO.
+// Select it before opening any Computer session. Windows may still restrict
+// privileged CPU registers; do not bypass its security protections.
+HardwareDriver.Kind = HardwareDriverKind.Hawk;
 
 int parentPid = 0;
 for (int i = 0; i + 1 < args.Length; i++)
