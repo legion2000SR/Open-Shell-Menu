@@ -1,6 +1,4 @@
 using System.Windows.Forms;
-using System.Management;
-using System.Globalization;
 using LibreHardwareMonitor.Hardware;
 
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
@@ -167,78 +165,6 @@ internal static class SensorReader
                 if (sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                     return sensor.Value;
         return null;
-    }
-
-    // Optional fallback for an already running official LibreHardwareMonitor
-    // desktop instance with WMI publishing enabled. Only accept temperature
-    // sensors belonging to CPU hardware; ACPI/motherboard zones are not CPU.
-    // Never start another monitor, install a driver or elevate privileges.
-    internal static (float? Value, string SensorName) ReadCpuFromPublishedWmi()
-    {
-        try
-        {
-            using var search = new ManagementObjectSearcher(
-                @"root\LibreHardwareMonitor",
-                "SELECT Identifier, Name, SensorType, Value FROM Sensor");
-            search.Options.Timeout = TimeSpan.FromSeconds(2);
-            using var results = search.Get();
-            float? hottest = null;
-            string hottestName = "CPU";
-            float? preferredValue = null;
-            string preferredName = "CPU";
-            int preferredRank = int.MaxValue;
-
-            foreach (ManagementBaseObject sensor in results)
-            {
-                using (sensor)
-                {
-                    if (!string.Equals(Convert.ToString(sensor["SensorType"]),
-                        "Temperature", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    string id = Convert.ToString(sensor["Identifier"]) ?? "";
-                    if (!id.Contains("/intelcpu/", StringComparison.OrdinalIgnoreCase) &&
-                        !id.Contains("/amdcpu/", StringComparison.OrdinalIgnoreCase) &&
-                        !id.Contains("/cpu/", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    string name = Convert.ToString(sensor["Name"]) ?? "";
-                    if (name.Contains("Distance", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Delta", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Offset", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (sensor["Value"] is not object raw)
-                        continue;
-                    float value = Convert.ToSingle(raw, CultureInfo.InvariantCulture);
-                    if (!float.IsFinite(value) || value < 0 || value > 150)
-                        continue;
-
-                    int rank = Array.FindIndex(CpuPreferredNames,
-                        n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
-                    if (rank >= 0 && rank < preferredRank)
-                    {
-                        preferredRank = rank;
-                        preferredValue = value;
-                        preferredName = name;
-                    }
-                    if (!hottest.HasValue || value > hottest.Value)
-                    {
-                        hottest = value;
-                        hottestName = name;
-                    }
-                }
-            }
-            return preferredValue.HasValue
-                ? (preferredValue, preferredName)
-                : (hottest, hottestName);
-        }
-        catch
-        {
-            // WMI namespace may not be published; this is not a required
-            // dependency and must not impact GPU monitoring.
-            return (null, "CPU");
-        }
     }
 
     // Called once per minute only when CPU reading is missing.
