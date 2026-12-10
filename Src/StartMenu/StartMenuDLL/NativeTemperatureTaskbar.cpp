@@ -142,7 +142,13 @@ namespace
         case WM_TIMER:
             if (wParam==TIMER_ID)
             {
-                if (s_updated && GetTickCount64()-s_updated>15000)
+                // Avoid marking a healthy slow poll (up to 30 seconds) stale.
+                int interval=GetSettingInt(L"TempRefreshSeconds");
+                if (interval<1) interval=1;
+                if (interval>30) interval=30;
+                ULONGLONG staleAfter=static_cast<ULONGLONG>(interval)*2000ULL+5000ULL;
+                if (staleAfter<15000ULL) staleAfter=15000ULL;
+                if (s_updated && GetTickCount64()-s_updated>staleAfter)
                 {
                     s_cpu=s_gpu=UNKNOWN_TEMPERATURE;
                     s_updated=0;
@@ -278,6 +284,12 @@ void Reposition()
 void ReloadSettings()
 {
     if (!s_view) return;
+    if (!GetSettingBool(L"EnableTemperatureMonitor"))
+    {
+        // Never show a previous session's last reading when re-enabled.
+        s_cpu=s_gpu=UNKNOWN_TEMPERATURE;
+        s_updated=0;
+    }
     Reposition();
     UpdateTip();
     InvalidateRect(s_view,NULL,FALSE);

@@ -40,31 +40,81 @@ internal static class NativeTaskbarPublisher
         nint hwnd, uint message, nint wParam, ref CopyDataStruct data,
         uint flags, uint timeoutMs, out nuint result);
 
-    internal static void Run(Computer? computer, int parentPid)
+    internal static void Run(int parentPid)
     {
-        while (ParentAlive(parentPid))
+        Computer? computer = null;
+        long retrySensorOpenAt = 0;
+        try
         {
-            MonitorOptions options = MonitorOptions.Load();
-            int seconds = Math.Clamp(options.RefreshSeconds, 1, 30);
-            if (options.Enabled)
+            while (ParentAlive(parentPid))
             {
-                SensorSnapshot snapshot = SensorSnapshot.Unavailable;
-                if (computer != null)
+                MonitorOptions options = MonitorOptions.Load();
+                int seconds = Math.Clamp(options.RefreshSeconds, 1, 30);
+                if (options.Enabled && (options.ShowCpu || options.ShowGpu))
                 {
-                    try { snapshot = SensorReader.Read(computer); }
-                    catch (Exception) { /* Treat unavailable hardware as N/A. */ }
+                    // Do not load hardware drivers or poll sensors when disabled.
+                    if (computer == null && Environment.TickCount64 >= retrySensorOpenAt)
+                    {
+                        computer = TryOpenComputer();
+                        retrySensorOpenAt = computer == null
+                            ? Environment.TickCount64 + 30000
+                            : 0;
+                    }
+                    SensorSnapshot snapshot = SensorSnapshot.Unavailable;
+                    if (computer != null)
+                    {
+                        try { snapshot = SensorReader.Read(computer); }
+                        catch
+                        {
+                            // The sensor backend can fail across sleep/resume or device removal.
+                            CloseComputer(ref computer);
+                            retrySensorOpenAt = Environment.TickCount64 + 30000;
+                        }
+                    }
+                    Publish(new TemperaturePacket
+                    {
+                        Magic = PacketMagic,
+                        CpuCelsius = ToInteger(snapshot.Cpu),
+                        GpuCelsius = ToInteger(snapshot.Gpu)
+                    });
                 }
-                var packet = new TemperaturePacket
+                else
                 {
-                    Magic = PacketMagic,
-                    CpuCelsius = ToInteger(snapshot.Cpu),
-                    GpuCelsius = ToInteger(snapshot.Gpu)
-                };
-                Publish(packet);
+                    CloseComputer(ref computer);
+                    retrySensorOpenAt = 0;
+                }
+
+                for (int elapsed = 0; elapsed < seconds * 2 && ParentAlive(parentPid); elapsed++)
+                    Thread.Sleep(500);
             }
-            for (int elapsed = 0; elapsed < seconds * 2 && ParentAlive(parentPid); elapsed++)
-                Thread.Sleep(500);
         }
+        finally
+        {
+            CloseComputer(ref computer);
+        }
+    }
+
+    private static Computer? TryOpenComputer()
+    {
+        var candidate = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
+        try
+        {
+            candidate.Open();
+            return candidate;
+        }
+        catch
+        {
+            try { candidate.Close(); } catch { }
+            return null;
+        }
+    }
+
+    private static void CloseComputer(ref Computer? computer)
+    {
+        Computer? previous = computer;
+        computer = null;
+        if (previous == null) return;
+        try { previous.Close(); } catch { }
     }
 
     private static int ToInteger(float? value)

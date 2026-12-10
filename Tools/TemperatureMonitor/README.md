@@ -13,13 +13,16 @@ Windows 11 desktop.** Do not mistake a successful compile for a working installa
 - `Tools/TemperatureMonitor/NativeSensorHost` uses bundled
   `LibreHardwareMonitorLib` to read CPU and GPU temperatures in a separate,
   non-elevated process. Open-Shell launches it with `--native --parent <pid>`.
+  It opens sensors only while monitoring is enabled, closes them when disabled,
+  and retries failed hardware initialization after a 30-second backoff.
 - The helper finds the Explorer-owned `OpenShell.NativeTemperature` window
   and submits only a validated 12-byte temperature packet over `WM_COPYDATA`
   with a 150 ms timeout. Missing data appears as `N/A`.
-- The native window positions itself just before `TrayNotifyWnd`. On an
-  unfamiliar layout without a valid tray anchor it hides rather than cover
-  notification icons. Updates, screen changes and high-DPI scaling are handled
-  by periodically rechecking the layout.
+- The native window positions itself just before `TrayNotifyWnd` when it is
+  present. On modern Windows 11 layouts without that anchor, it tries a
+  conservative right-edge inset, hiding on narrow taskbars. The fallback cannot
+  guarantee it will not overlap notification icons. Updates, screen changes and
+  high-DPI scaling are handled by periodically rechecking the layout.
 - The UI is destroyed and its window class unregistered when Open-Shell exits.
   On a new Explorer process, Open-Shell re-initializes its taskbar hook.
 
@@ -35,7 +38,8 @@ Open **Open-Shell Menu Settings → Temperature Monitor**:
 
 - Enable or disable the temperature display.
 - Show CPU, GPU, or both.
-- Set refresh interval (1–30 seconds; default: 2 seconds).
+- Set refresh interval (1–30 seconds; default: 2 seconds). Stale-value
+  detection accounts for this interval, including 30-second polling.
 - Set the warning temperature (default: 85°C).
 - Choose normal text and high-temperature colours, and toggle the tooltip.
 

@@ -1,10 +1,7 @@
 using System.Windows.Forms;
 using LibreHardwareMonitor.Hardware;
 
-// Open-Shell owns this helper. Nothing is injected into Explorer.
-Application.EnableVisualStyles();
-Application.SetCompatibleTextRenderingDefault(false);
-
+// Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
 string mutexName = nativeMode
     ? @"Local\OpenShellTemperaturePublisher"
@@ -20,29 +17,36 @@ for (int i = 0; i + 1 < args.Length; i++)
         int.TryParse(args[i + 1], out parentPid);
 }
 
-var computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
-bool opened = false;
-try
+if (nativeMode)
 {
+    // The native publisher opens hardware lazily, only when monitoring is enabled.
+    NativeTaskbarPublisher.Run(parentPid);
+}
+else
+{
+    Application.EnableVisualStyles();
+    Application.SetCompatibleTextRenderingDefault(false);
+
+    var computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
+    bool opened = false;
     try
     {
-        computer.Open();
-        opened = true;
-    }
-    catch
-    {
-        // Unsupported or inaccessible sensors are displayed as N/A.
-    }
-
-    if (nativeMode)
-        NativeTaskbarPublisher.Run(opened ? computer : null, parentPid);
-    else
+        try
+        {
+            computer.Open();
+            opened = true;
+        }
+        catch
+        {
+            // Unsupported or inaccessible sensors are displayed as N/A.
+        }
         Application.Run(new TemperatureWidget(opened ? computer : null, parentPid));
-}
-finally
-{
-    if (opened)
-        computer.Close();
+    }
+    finally
+    {
+        if (opened)
+            computer.Close();
+    }
 }
 
 internal sealed record SensorSnapshot(float? Cpu, float? Gpu, string CpuName, string GpuName)
