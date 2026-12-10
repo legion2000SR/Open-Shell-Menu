@@ -3,6 +3,8 @@
 #include "Settings.h"
 
 #include <commctrl.h>
+#include <shellapi.h>
+#include <cwchar>
 #include <cstdio>
 
 namespace NativeTemperatureTaskbar
@@ -96,7 +98,7 @@ namespace
                       int threshold)
     {
         wchar_t value[32];
-        if (IsValidReading(temp)) swprintf_s(value,L"%d\x00B0C",temp);
+        if (IsValidReading(temp)) swprintf_s(value,L"%d\u00B0C",temp);
         else wcscpy_s(value,L"N/A");
         wchar_t text[64];
         swprintf_s(text,L"%s %s",label,value);
