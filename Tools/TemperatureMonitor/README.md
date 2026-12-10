@@ -17,8 +17,11 @@ Hover to see the full temperature in Celsius and the hardware sensor name.
   the visible tray, or use the taskbar's system-tray icon settings.
 - Open-Shell launches NativeSensorHost.exe with --tray, not --taskbar.
   There is no floating window, taskbar overlay or Explorer UI injection.
-- The Start-button right-click toggle still works. If monitoring is off,
-  enable it again through Open-Shell Settings or the Start-button menu.
+- Turning monitoring off removes **both** tray icons completely and stops
+  hardware polling. No placeholder or OFF icon remains.
+- Re-enable monitoring through Open-Shell Settings -> Temperature Monitor,
+  or right-click the Open-Shell Start button and check
+  "Show CPU/GPU temperatures". Both controls read the same saved setting.
 
 ## Architecture
 
