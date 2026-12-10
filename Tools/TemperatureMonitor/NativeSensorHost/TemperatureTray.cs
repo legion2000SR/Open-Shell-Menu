@@ -164,13 +164,8 @@ internal sealed class TemperatureTray : ApplicationContext
                             if (options.ShowCpu && !next.Cpu.HasValue &&
                                 Environment.TickCount64 >= nextCpuDiagnostic)
                             {
-                                var cpuHardware = computer.Hardware
-                                    .Where(h => h.HardwareType == HardwareType.Cpu).ToArray();
-                                var detected = cpuHardware.SelectMany(h => h.Sensors)
-                                    .Where(s => s.SensorType == SensorType.Temperature)
-                                    .Take(12).Select(s => s.Name);
-                                TemperatureDiagnostics.Log("CPU N/A; CPU temperature sensors: " +
-                                    string.Join(", ", detected.DefaultIfEmpty("(none)")));
+                                TemperatureDiagnostics.Log(
+                                    "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
                                 nextCpuDiagnostic = Environment.TickCount64 + 60000;
                             }
                         }

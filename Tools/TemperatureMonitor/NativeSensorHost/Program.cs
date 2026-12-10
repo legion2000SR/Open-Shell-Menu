@@ -61,74 +61,139 @@ internal sealed record SensorSnapshot(float? Cpu, float? Gpu, string CpuName, st
 
 internal static class SensorReader
 {
+    private static readonly string[] CpuPreferredNames =
+    {
+        "CPU Package", "CPU (Tctl/Tdie)", "Core (Tctl/Tdie)",
+        "CPU Tctl/Tdie", "Tdie", "CPU Core", "Core Max",
+        "Core Average", "Package"
+    };
+
     public static SensorSnapshot Read(Computer computer)
     {
-        float? cpu = null;
-        float? gpu = null;
+        float? cpu = null, gpu = null;
         string cpuName = "CPU", gpuName = "GPU";
         int gpuPriority = -1;
 
         foreach (var hardware in computer.Hardware)
         {
             hardware.Update();
-            foreach (var sub in hardware.SubHardware)
-                sub.Update();
+            UpdateSubHardware(hardware);
 
             if (hardware.HardwareType == HardwareType.Cpu)
             {
-                var reading = Select(hardware, "CPU Package", "CPU (Tctl/Tdie)",
-                    "Core (Tctl/Tdie)", "CPU Tctl/Tdie", "Tdie",
-                    "CPU Core", "Core Max", "Core Average", "Package");
-                // Some LibreHardwareMonitor CPU backends expose only
-                // per-core sensors, not a package sensor. Use a real CPU
-                // temperature rather than reporting N/A in that case.
-                reading ??= SelectAnyCpuTemperature(hardware);
-                if (reading.HasValue && !cpu.HasValue)
+                // Search both root CPU sensors and nested CPU hardware objects.
+                // Some backends expose package temperature only in SubHardware.
+                var candidate = SelectCpu(hardware);
+                if (candidate.Value.HasValue && !cpu.HasValue)
                 {
-                    cpu = reading;
-                    cpuName = hardware.Name;
+                    cpu = candidate.Value;
+                    cpuName = hardware.Name + " - " + candidate.SensorName;
                 }
             }
-            else if (hardware.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
+            else if (hardware.HardwareType is HardwareType.GpuNvidia or
+                HardwareType.GpuAmd or HardwareType.GpuIntel)
             {
-                var reading = Select(hardware, "GPU Core", "GPU Temperature", "GPU Package");
+                var candidate = Select(EnumerateSensors(hardware, 0),
+                    "GPU Core", "GPU Temperature", "GPU Package");
                 int priority = hardware.HardwareType == HardwareType.GpuIntel ? 1 : 2;
-                if (reading.HasValue && priority > gpuPriority)
+                if (candidate.HasValue && priority > gpuPriority)
                 {
-                    gpu = reading;
+                    gpu = candidate;
                     gpuPriority = priority;
                     gpuName = hardware.Name;
                 }
             }
         }
-
         return new SensorSnapshot(cpu, gpu, cpuName, gpuName);
     }
 
-    private static float? SelectAnyCpuTemperature(IHardware hardware)
+    private static void UpdateSubHardware(IHardware hardware)
     {
-        float? hottest = null;
-        foreach (var sensor in hardware.Sensors)
+        foreach (var child in hardware.SubHardware)
         {
-            if (sensor.SensorType != SensorType.Temperature ||
-                sensor.Value is not float value || !float.IsFinite(value) ||
-                value < 0 || value > 150)
-                continue;
-            hottest = hottest.HasValue ? Math.Max(hottest.Value, value) : value;
+            child.Update();
+            UpdateSubHardware(child);
         }
-        return hottest;
     }
 
-    private static float? Select(IHardware hardware, params string[] names)
+    private static IEnumerable<ISensor> EnumerateSensors(IHardware hardware, int depth)
     {
-        foreach (var name in names)
-            foreach (var sensor in hardware.Sensors)
-                if (sensor.SensorType == SensorType.Temperature &&
-                    sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-                    sensor.Value is float value && float.IsFinite(value) &&
-                    value >= -20 && value <= 150)
-                    return value;
+        foreach (var sensor in hardware.Sensors)
+            yield return sensor;
 
-        return null; // Never substitute an unrelated motherboard/ACPI thermal zone.
+        // Limit recursion defensively. Hardware sensor hierarchies are shallow.
+        if (depth >= 4) yield break;
+        foreach (var child in hardware.SubHardware)
+            foreach (var sensor in EnumerateSensors(child, depth + 1))
+                yield return sensor;
+    }
+
+    private static (float? Value, string SensorName) SelectCpu(IHardware hardware)
+    {
+        var all = EnumerateSensors(hardware, 0).Where(IsTemperature).ToArray();
+        foreach (string preferred in CpuPreferredNames)
+            foreach (var sensor in all)
+                if (sensor.Name.Equals(preferred, StringComparison.OrdinalIgnoreCase))
+                    return (sensor.Value, sensor.Name);
+
+        // Fall back to actual CPU core / die measurements, not a motherboard
+        // thermal zone or a "distance to TjMax" sensor (which is NOT core °C).
+        ISensor? hottest = null;
+        foreach (var sensor in all)
+        {
+            if (sensor.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase) ||
+                sensor.Name.Contains("Delta", StringComparison.OrdinalIgnoreCase) ||
+                sensor.Name.Contains("Offset", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (hottest == null || sensor.Value!.Value > hottest.Value!.Value)
+                hottest = sensor;
+        }
+        return hottest == null ? (null, "unavailable") : (hottest.Value, hottest.Name);
+    }
+
+    private static bool IsTemperature(ISensor sensor) =>
+        sensor.SensorType == SensorType.Temperature &&
+        sensor.Value is float degrees && float.IsFinite(degrees) &&
+        degrees >= 0 && degrees <= 150;
+
+    private static float? Select(IEnumerable<ISensor> sensors, params string[] names)
+    {
+        var temperatures = sensors.Where(IsTemperature).ToArray();
+        foreach (string name in names)
+            foreach (var sensor in temperatures)
+                if (sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    return sensor.Value;
+        return null;
+    }
+
+    // Called once per minute only when CPU reading is missing.
+    // Keep it local to the user's PC; never upload sensor or machine details.
+    internal static string DescribeMissingCpu(Computer computer)
+    {
+        var cpu = computer.Hardware.Where(h => h.HardwareType == HardwareType.Cpu)
+            .ToArray();
+        if (cpu.Length == 0)
+        {
+            string hardware = string.Join(", ",
+                computer.Hardware.Take(12).Select(h => h.Name + " (" + h.HardwareType + ")"));
+            return "No CPU hardware enumerated. Detected: " +
+                (hardware.Length > 0 ? hardware : "(none)") +
+                ". CPU sensors may require access to a hardware monitoring driver.";
+        }
+
+        var descriptions = new List<string>();
+        foreach (var device in cpu)
+        {
+            var readings = EnumerateSensors(device, 0)
+                .Where(s => s.SensorType == SensorType.Temperature)
+                .Take(24)
+                .Select(s => s.Name + "=" +
+                    (s.Value.HasValue ? s.Value.Value.ToString("0.0") : "null"));
+            descriptions.Add(device.Name + ": " +
+                string.Join("; ", readings.DefaultIfEmpty("(no temperature sensors)")));
+        }
+        return string.Join(" | ", descriptions) +
+            ". If no actual CPU temperature is available, check hardware driver access.";
     }
 }

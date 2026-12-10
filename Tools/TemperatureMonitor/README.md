@@ -47,3 +47,18 @@ confirm taskbar corner-overflow pinning, which needs desktop testing.
 The old overlay and native taskbar child implementation are retained
 for manual diagnostics only; neither is launched during normal operation.
 Keep this feature branch unmerged until verified on Windows 11.
+
+## Troubleshooting CPU N/A
+
+If the GPU reports temperature but CPU shows N/A, expand the CPU item in
+Libre Hardware Monitor's official desktop app to confirm that it can read a
+CPU package or core temperature. Some CPU sensors need a supported low-level
+hardware driver and appropriate privileges; GPU monitoring alone does not
+establish CPU sensor access. Do not disable Windows memory integrity or install
+untrusted drivers to work around this.
+
+The helper now searches nested CPU hardware sensors and logs detected CPU
+hardware, sensor names, and values to
+`%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` (no network telemetry).
+Only actual CPU temperature values are accepted; we do not substitute
+motherboard thermal-zone readings or distance-to-limit values.
