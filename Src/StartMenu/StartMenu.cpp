@@ -796,7 +796,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	{
 		if (bHookExplorer && open>=0)
 			window.PostMessage(WM_OPEN,open,MSG_OPEN);
-		if (bHookExplorer && open==CMD_NONE)
+		if (bHookExplorer && open==CMD_NONE && IsWin11())
 			LaunchTemperatureMonitor();
 		DllLogToFile(STARTUP_LOG,L"StartMenu: start message loop");
 		while ((bHookExplorer || IsWindow(menu)) && GetMessage(&msg,0,0,0))
