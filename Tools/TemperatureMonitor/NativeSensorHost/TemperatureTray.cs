@@ -27,9 +27,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private Icon? ownedCpuIcon, ownedGpuIcon;
     private string cpuState = "", gpuState = "";
     private bool exiting;
-    private bool driverPromptOffered;
     private bool driverSetupRunning;
-    private int cpuUnavailableSamples;
     private int resetBackendRequested;
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -67,6 +65,10 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuIcon.DoubleClick += (_, _) => OpenSettings();
         gpuIcon.DoubleClick += (_, _) => OpenSettings();
 
+        // The icon state is set before hardware polling begins. Even if
+        // hardware access fails, enabled icons must remain visible with "--".
+        TemperatureDiagnostics.Log(
+            $"Tray starting with Enabled={settings.Enabled}, ShowCpu={settings.ShowCpu}, ShowGpu={settings.ShowGpu}, parent={parentPid}");
         UpdateDisplay();
         sensorThread = new Thread(ReadSensors)
         {
@@ -82,17 +84,6 @@ internal sealed class TemperatureTray : ApplicationContext
                 return;
             }
             UpdateDisplay();
-            // Offer once on actual missing CPU readings. No separate app is
-            // installed or launched and declining suppresses future popups.
-            if (!driverPromptOffered && !driverSetupRunning &&
-                settings.Enabled && settings.ShowCpu &&
-                !settings.PawnIoPromptDismissed &&
-                Volatile.Read(ref cpuUnavailableSamples) >= 3 &&
-                !PawnIoDriverSetup.IsCompatibleInstalled())
-            {
-                driverPromptOffered = true;
-                _ = OfferPawnIoSetupAsync(manual: false);
-            }
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
@@ -131,8 +122,6 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         if (exiting || driverSetupRunning)
             return;
-        driverPromptOffered = true;
-
         if (PawnIoDriverSetup.IsCompatibleInstalled())
         {
             if (manual)
@@ -208,7 +197,6 @@ internal sealed class TemperatureTray : ApplicationContext
         long retryAfter = 0;
         long nextCpuDiagnostic = 0;
         long nextGpuDiagnostic = 0;
-        int missingCpuSamples = 0;
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -264,11 +252,6 @@ internal sealed class TemperatureTray : ApplicationContext
                         try
                         {
                             next = SensorReader.Read(computer);
-                            if (options.ShowCpu && !next.Cpu.HasValue)
-                                missingCpuSamples = Math.Min(missingCpuSamples + 1, 10);
-                            else
-                                missingCpuSamples = 0;
-                            Volatile.Write(ref cpuUnavailableSamples, missingCpuSamples);
                             // Missing CPU sensors must never tear down a GPU
                             // that is successfully reporting temperatures.
                             // Continue polling until Windows grants sensor access.
@@ -300,8 +283,6 @@ internal sealed class TemperatureTray : ApplicationContext
                 else
                 {
                     retryAfter = 0;
-                    missingCpuSamples = 0;
-                    Volatile.Write(ref cpuUnavailableSamples, 0);
                 }
 
                 Volatile.Write(ref latest, next);
