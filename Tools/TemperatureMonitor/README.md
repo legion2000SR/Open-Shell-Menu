@@ -1,29 +1,69 @@
-# Windows 11 CPU/GPU temperature overlay (prototype)
+# Native taskbar CPU/GPU temperature monitor (experimental)
 
-This is an optional, standalone PowerShell/WinForms prototype. It is **not yet integrated into the Open-Shell installer or settings**. It places a small text-only window just above the right edge of the desktop work area, rather than embedding controls into the Windows 11 taskbar. It may overlap other applications or appear on a different display if the pointer moves between monitors.
+This feature is under development on `feature/native-temperature-monitor`. It is designed for
+Windows 11 with the modern taskbar. **The native integration has not yet been tested on a
+Windows 11 desktop.** Do not mistake a successful compile for a working installation.
 
-## Run
+## Architecture
 
-From a local checkout, launch with Windows PowerShell 5.1:
+- `Src/StartMenu/StartMenuDLL/NativeTemperatureTaskbar.cpp` creates a small **native
+  Win32 child window inside Explorer's primary `Shell_TrayWnd`** on the existing
+  Open-Shell taskbar thread. It renders `CPU 45°C  GPU 38°C` by GDI; it does
+  not load .NET, probe sensors or perform blocking I/O on Explorer's UI thread.
+- `Tools/TemperatureMonitor/NativeSensorHost` uses bundled
+  `LibreHardwareMonitorLib` to read CPU and GPU temperatures in a separate,
+  non-elevated process. Open-Shell launches it with `--native --parent <pid>`.
+- The helper finds the Explorer-owned `OpenShell.NativeTemperature` window
+  and submits only a validated 12-byte temperature packet over `WM_COPYDATA`
+  with a 150 ms timeout. Missing data appears as `N/A`.
+- The native window positions itself just before `TrayNotifyWnd`. On an
+  unfamiliar layout without a valid tray anchor it hides rather than cover
+  notification icons. Updates, screen changes and high-DPI scaling are handled
+  by periodically rechecking the layout.
+- The UI is destroyed and its window class unregistered when Open-Shell exits.
+  On a new Explorer process, Open-Shell re-initializes its taskbar hook.
 
-```powershell
-powershell.exe -NoProfile -STA -File .\Tools\TemperatureMonitor\TemperatureMonitor.ps1
-```
+**Windows 11 does not expose an officially supported custom taskbar text-widget
+API.** This approach is a native Open-Shell taskbar child, but is an *unsupported
+Explorer customization* and Windows updates can alter the window hierarchy
+or z-order. It does not yet reserve a guaranteed slot in Microsoft's XAML taskbar
+layout, so overlap or hidden content remains a release-blocking test risk.
 
-Use the right-click menu to exit. Do not run as administrator unless your own sensor provider requires it.
+## Settings
 
-## Sensors
+Open **Open-Shell Menu Settings → Temperature Monitor**:
 
-- CPU temperature: requires LibreHardwareMonitor's WMI provider to be available at `root/LibreHardwareMonitor` and to expose a matching CPU sensor.
-- GPU temperature: uses a matching LibreHardwareMonitor GPU sensor, or falls back to NVIDIA's `nvidia-smi.exe` if available on PATH.
-- Missing or unsupported sensors display `N/A`; no fabricated readings.
-- Polls every two seconds. Sensor enumeration and `nvidia-smi` are synchronous; this prototype needs an asynchronous worker before production use.
+- Enable or disable the temperature display.
+- Show CPU, GPU, or both.
+- Set refresh interval (1–30 seconds; default: 2 seconds).
+- Set the warning temperature (default: 85°C).
+- Choose normal text and high-temperature colours, and toggle the tooltip.
 
-## Known limitations and release gates
+Changes are stored under
+`HKCU\Software\OpenShell\StartMenu\Settings` and reloaded by
+the normal Open-Shell settings mechanism. Clicking the native readout opens
+Open-Shell Settings. The legacy floating widget remains available only if the
+helper is launched manually **without** `--native`.
 
-- The window is taskbar-adjacent, **not inside** the Windows 11 taskbar.
-- No AMD/Intel GPU fallback unless LibreHardwareMonitor exposes the corresponding sensor.
-- No automatic startup, installer integration, or configurable positioning.
-- Verify Windows 11 24H2/25H2/newer, multi-monitor, mixed DPI, taskbar auto-hide, Explorer restarts, and sleep/resume.
-- Check sensor-provider performance and UI responsiveness; avoid blocking the UI thread in a production implementation.
-- Do not claim validation or ship as a default feature before testing on a Windows 11 desktop.
+## Building
+
+- Open-Shell's `StartMenuDLL.vcxproj` now includes the native Win32 source.
+- The build workflow compiles the Windows binaries, publishes the self-contained
+  x64 sensor host and packages it beside `StartMenu.exe` in the x64 MSI.
+- The workflow additionally extracts the final setup EXE, verifies that
+  `StartMenu.exe`, `StartMenuDLL.dll` and `NativeSensorHost.exe`
+  are present, and has a clean Windows silent-install smoke test.
+- The feature is supported only in the x64 Windows 11 package for now.
+  Existing x86/ARM64 installers do not bundle this x64 helper.
+
+The PowerShell prototype `TemperatureMonitor.ps1` is retained as a standalone
+diagnostic, not used by the native integration.
+
+## Release gates (not yet complete)
+
+Validate on actual Windows 11 24H2, 25H2 and later: sensor readings for Intel
+Core Ultra 9 285K, AMD CPUs and NVIDIA/AMD/Intel GPUs; visibility and positioning
+against the notification cluster; taskbar auto-hide; Explorer restart/reload;
+multi-monitor and 100–200% mixed DPI; sleep/resume; failure of the helper or
+sensor library; and installer upgrade/repair from older Open-Shell versions.
+Keep the branch unmerged until these tests pass.
