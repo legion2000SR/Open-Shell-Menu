@@ -32,6 +32,9 @@ internal static class NativeTaskbarPublisher
     [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
     private static extern nint FindWindowEx(nint parent, nint childAfter, string className, string? caption);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
     private static extern nint SendMessageTimeout(
         nint hwnd, uint message, nint wParam, ref CopyDataStruct data,
@@ -88,6 +91,15 @@ internal static class NativeTaskbarPublisher
         if (taskbar == 0) return;
         nint target = FindWindowEx(taskbar, 0, "OpenShell.NativeTemperature", null);
         if (target == 0) return; // Explorer may be rebuilding the taskbar.
+        if (GetWindowThreadProcessId(target, out uint processId) == 0 || processId == 0)
+            return;
+        try
+        {
+            using var process = Process.GetProcessById(checked((int)processId));
+            if (!process.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        catch { return; }
 
         nint data = Marshal.AllocHGlobal(Marshal.SizeOf<TemperaturePacket>());
         try
