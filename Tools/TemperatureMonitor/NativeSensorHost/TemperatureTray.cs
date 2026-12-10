@@ -242,21 +242,18 @@ internal sealed class TemperatureTray : ApplicationContext
         gpuItem.Enabled = settings.Enabled;
 
         var reading = Volatile.Read(ref latest);
-        // Always leave one accessible tray menu when monitoring is off or
-        // both sensors are hidden. Otherwise the user cannot turn it back on
-        // from the same right-click menu that disabled it.
-        bool controlOnly = !settings.Enabled || (!settings.ShowCpu && !settings.ShowGpu);
+        // Disable hides both icons completely. Settings and the Start-button
+        // context menu remain the two ways to re-enable monitoring.
         UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState,
             "CPU", reading.Cpu, reading.CpuName, Color.FromArgb(37, 44, 54),
-            controlOnly || settings.ShowCpu, controlOnly);
+            settings.Enabled && settings.ShowCpu);
         UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState,
             "GPU", reading.Gpu, reading.GpuName, Color.FromArgb(55, 37, 44),
             settings.Enabled && settings.ShowGpu);
     }
 
     private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref string previous,
-        string kind, float? value, string sensorName, Color background, bool visible,
-        bool controlOnly = false)
+        string kind, float? value, string sensorName, Color background, bool visible)
     {
         if (!visible)
         {
@@ -267,10 +264,9 @@ internal sealed class TemperatureTray : ApplicationContext
         int degrees = value is float temperature && float.IsFinite(temperature) &&
             temperature >= 0 && temperature <= 150
                 ? (int)Math.Round(temperature) : -1;
-        string digits = controlOnly ? "OFF" : degrees < 0 ? "--" : degrees.ToString();
-        Color textColor = controlOnly ? Color.LightGray
-            : degrees >= settings.WarningThreshold
-                ? settings.WarningColor : settings.TextColor;
+        string digits = degrees < 0 ? "--" : degrees.ToString();
+        Color textColor = degrees >= settings.WarningThreshold
+            ? settings.WarningColor : settings.TextColor;
         string state = digits + "/" + background.ToArgb() + "/" + textColor.ToArgb();
         if (state != previous)
         {
@@ -282,13 +278,9 @@ internal sealed class TemperatureTray : ApplicationContext
             old?.Dispose();
         }
         var description = degrees < 0 ? "N/A" : degrees + "°C";
-        string tip = controlOnly
-            ? settings.Enabled
-                ? "Open-Shell: no sensors selected. Right-click to enable CPU or GPU"
-                : "Open-Shell: monitoring disabled. Right-click to enable"
-            : settings.ShowTooltip
-                ? kind + ": " + description + " (" + sensorName + ")"
-                : "Open-Shell " + kind + " temperature";
+        string tip = settings.ShowTooltip
+            ? kind + ": " + description + " (" + sensorName + ")"
+            : "Open-Shell " + kind + " temperature";
         icon.Text = tip.Length > 120 ? tip[..120] : tip;
         if (!icon.Visible)
             icon.Visible = true;
