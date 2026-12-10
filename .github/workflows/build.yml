@@ -210,6 +210,36 @@ jobs:
             Pop-Location
           }
 
+      - name: Smoke test actual Start Menu installation on clean Windows runner
+        if: github.ref == 'refs/heads/feature/native-temperature-monitor'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          if ($setup.Count -ne 1) { throw "Expected one installer executable" }
+          $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
+          $args = @('/qn', 'NOSTART=1', '/L*v', $log)
+          $proc = Start-Process -FilePath $setup[0].Path -ArgumentList $args -PassThru
+          if (-not $proc.WaitForExit(180000)) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Open-Shell installation timed out"
+          }
+          if ($proc.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 120 }
+            throw "Open-Shell installer failed with exit code $($proc.ExitCode)"
+          }
+          $appFolder = Join-Path $env:ProgramFiles 'Open-Shell'
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe')) {
+            $candidate = Join-Path $appFolder $name
+            if (!(Test-Path -Path $candidate -PathType Leaf)) {
+              if (Test-Path $log) { Get-Content $log -Tail 120 }
+              throw "Installed Open-Shell is missing $candidate"
+            }
+            $item = Get-Item $candidate
+            if ($item.Length -le 0) { throw "Installed $candidate is empty" }
+            Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
+          }
+
       - name: Upload symbols
         uses: actions/upload-artifact@v7
         with:
