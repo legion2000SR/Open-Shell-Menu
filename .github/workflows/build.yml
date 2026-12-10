@@ -211,7 +211,7 @@ jobs:
           }
 
       - name: Smoke test actual Start Menu installation on clean Windows runner
-        if: github.ref == 'refs/heads/feature/native-temperature-monitor'
+        if: github.ref == 'refs/heads/feature/native-temperature-monitor' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/native-temperature-monitor')
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
