@@ -3290,7 +3290,7 @@ if (!g_bTrimHooks)
 	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
 	// This is a native Win32 child of Explorer's taskbar, not a floating .NET window.
 	if (IsWin11() && !g_bTrimHooks)
-		NativeTemperatureTaskbar::Attach(taskBar.taskBar);
+		; // The standard Windows notification area displays temperatures now.
 	taskBar.startButton=g_WinStartButton;
 
 #ifdef HOOK_DROPTARGET
