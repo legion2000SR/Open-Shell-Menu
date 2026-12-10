@@ -3288,9 +3288,8 @@ static void InitStartMenuDLL( void )
 	HandleTaskbarParts(taskBar,true);
 if (!g_bTrimHooks)
 	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
-	// This is a native Win32 child of Explorer's taskbar, not a floating .NET window.
-	if (IsWin11() && !g_bTrimHooks)
-		; // The standard Windows notification area displays temperatures now.
+	// The taskbar temperature display is drawn by a separate process over the
+	// actual taskbar surface. Do not inject an obscured child into Explorer.
 	taskBar.startButton=g_WinStartButton;
 
 #ifdef HOOK_DROPTARGET

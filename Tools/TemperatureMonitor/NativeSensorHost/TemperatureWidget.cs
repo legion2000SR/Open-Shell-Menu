@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
@@ -10,6 +11,9 @@ internal sealed class TemperatureWidget : Form
 {
     private readonly Computer? computer;
     private readonly int parentPid;
+    private readonly bool onTaskbar;
+    private bool taskbarPositionAvailable = true;
+    private readonly System.Windows.Forms.Timer positioningTimer = new() { Interval = 300 };
     private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 2000 };
     private readonly ContextMenuStrip menu = new();
     private readonly ToolTip tooltip = new() { AutoPopDelay = 12000, InitialDelay = 550, ReshowDelay = 100 };
@@ -22,10 +26,11 @@ internal sealed class TemperatureWidget : Form
     private ToolStripMenuItem? gpuMenu;
     private bool refreshPending;
 
-    public TemperatureWidget(Computer? computer, int parentPid)
+    public TemperatureWidget(Computer? computer, int parentPid, bool onTaskbar = false)
     {
         this.computer = computer;
         this.parentPid = parentPid;
+        this.onTaskbar = onTaskbar;
         Text = "Open-Shell CPU and GPU Temperatures";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -86,11 +91,16 @@ internal sealed class TemperatureWidget : Form
         ContextMenuStrip = menu;
 
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
+        positioningTimer.Tick += (_, _) =>
+        {
+            if (onTaskbar) Reposition();
+        };
         Shown += async (_, _) =>
         {
             Reposition();
             await RefreshAsync();
             refreshTimer.Start();
+            if (onTaskbar) positioningTimer.Start();
         };
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
     }
@@ -108,17 +118,100 @@ internal sealed class TemperatureWidget : Form
             cpuMenu.Checked = options.ShowCpu;
         if (gpuMenu != null && gpuMenu.Checked != options.ShowGpu)
             gpuMenu.Checked = options.ShowGpu;
-        Visible = options.Enabled;
+        Visible = options.Enabled && taskbarPositionAvailable;
         Invalidate();
         UpdateTooltip();
     }
 
+    // These HWND queries only measure the desktop; the sensor process never
+    // subclasses Explorer or attempts to modify the Windows 11 XAML taskbar.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string? title);
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? title);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    // Do not activate or steal keyboard focus when the readout is updated.
+    protected override bool ShowWithoutActivation => onTaskbar;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams parameters = base.CreateParams;
+            if (onTaskbar)
+                parameters.ExStyle |= 0x08000000 | 0x00000080; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+            return parameters;
+        }
+    }
+
     private void Reposition()
     {
-        // Windows 11 provides no supported API for inserting a third-party label
-        // inside the native system tray. Keep the window adjacent, not injected.
-        var area = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromHandle(Handle).WorkingArea;
-        Location = new Point(area.Right - Width - 12, area.Bottom - Height - 5);
+        if (!onTaskbar)
+        {
+            var work = Screen.PrimaryScreen?.WorkingArea ?? Screen.FromHandle(Handle).WorkingArea;
+            Location = new Point(work.Right - Width - 12, work.Bottom - Height - 5);
+            return;
+        }
+
+        IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar == IntPtr.Zero || !GetWindowRect(taskbar, out NativeRect bar))
+        {
+            taskbarPositionAvailable = false;
+            Visible = false;
+            return;
+        }
+
+        int barWidth = bar.Right - bar.Left;
+        int barHeight = bar.Bottom - bar.Top;
+        Rectangle screen = Screen.FromHandle(taskbar).Bounds;
+
+        // The taskbar must be horizontal, large enough, and actually on-screen.
+        // Auto-hidden taskbars may move a few pixels outside the monitor.
+        if (barWidth < 850 || barHeight < Height || bar.Top < screen.Top ||
+            bar.Bottom > screen.Bottom || bar.Right > screen.Right)
+        {
+            taskbarPositionAvailable = false;
+            Visible = false;
+            return;
+        }
+
+        int gap = Math.Max(8, DeviceDpi / 12);
+        IntPtr tray = FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
+        int x;
+        if (tray != IntPtr.Zero && GetWindowRect(tray, out NativeRect trayRect) &&
+            trayRect.Left > bar.Left && trayRect.Left < bar.Right)
+            x = trayRect.Left - Width - gap;
+        else
+            // Windows 11 may not expose TrayNotifyWnd. Leave the rightmost
+            // section free for its clock, notifications, and tray icons.
+            x = bar.Right - Math.Max(250, DeviceDpi * 250 / 96) - Width;
+
+        int minX = bar.Left + Math.Max(125, barWidth / 7);
+        if (x < minX)
+        {
+            taskbarPositionAvailable = false;
+            Visible = false;
+            return;
+        }
+
+        int y = bar.Top + (barHeight - Height) / 2;
+        if (Location.X != x || Location.Y != y)
+            Location = new Point(x, y);
+
+        taskbarPositionAvailable = true;
+        if (options.Enabled && !Visible)
+            Show();
     }
 
     private async Task RefreshAsync()
@@ -245,6 +338,8 @@ internal sealed class TemperatureWidget : Form
         stopped.Cancel();
         refreshTimer.Stop();
         refreshTimer.Dispose();
+        positioningTimer.Stop();
+        positioningTimer.Dispose();
         SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         tooltip.Dispose();
         menu.Dispose();

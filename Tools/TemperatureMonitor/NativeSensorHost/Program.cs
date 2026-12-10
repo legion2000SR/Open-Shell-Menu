@@ -3,9 +3,9 @@ using LibreHardwareMonitor.Hardware;
 
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
-bool trayMode = args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
-string mutexName = trayMode
-    ? @"Local\OpenShellTemperatureTray"
+bool taskbarMode = args.Contains("--taskbar", StringComparer.OrdinalIgnoreCase);
+string mutexName = taskbarMode
+    ? @"Local\OpenShellTemperatureTaskbar"
     : nativeMode ? @"Local\OpenShellTemperaturePublisher"
     : @"Local\OpenShellTemperatureMonitor";
 using var instance = new Mutex(true, mutexName, out var firstInstance);
@@ -19,13 +19,7 @@ for (int i = 0; i + 1 < args.Length; i++)
         int.TryParse(args[i + 1], out parentPid);
 }
 
-if (trayMode)
-{
-    Application.EnableVisualStyles();
-    Application.SetCompatibleTextRenderingDefault(false);
-    Application.Run(new TemperatureTray(parentPid));
-}
-else if (nativeMode)
+if (nativeMode)
 {
     // The native publisher opens hardware lazily, only when monitoring is enabled.
     NativeTaskbarPublisher.Run(parentPid);
@@ -48,7 +42,7 @@ else
         {
             // Unsupported or inaccessible sensors are displayed as N/A.
         }
-        Application.Run(new TemperatureWidget(opened ? computer : null, parentPid));
+        Application.Run(new TemperatureWidget(opened ? computer : null, parentPid, taskbarMode));
     }
     finally
     {
