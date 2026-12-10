@@ -301,5 +301,9 @@ void Detach()
 {
     if (s_view && IsWindow(s_view)) DestroyWindow(s_view);
     s_view=NULL;
+    // A DLL must explicitly unregister its window class before unloading.
+    HINSTANCE instance=GetModuleHandleW(L"StartMenuDLL.dll");
+    if (instance)
+        UnregisterClassW(CLASS_NAME,instance);
 }
 } // namespace NativeTemperatureTaskbar
