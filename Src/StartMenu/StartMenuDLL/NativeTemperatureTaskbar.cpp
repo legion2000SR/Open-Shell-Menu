@@ -278,6 +278,22 @@ void Reposition()
         }
     }
 
+    // The layout timer fires every two seconds. Do not move or re-stack a
+    // window that is already in the correct position: repeated SetWindowPos
+    // calls generate needless Explorer window notifications and repaints.
+    if (IsWindowVisible(s_view))
+    {
+        RECT current={0};
+        if (GetWindowRect(s_view,&current))
+        {
+            MapWindowPoints(NULL,taskbar,reinterpret_cast<POINT*>(&current),2);
+            if (current.left==x && current.top==y &&
+                current.right-current.left==width &&
+                current.bottom-current.top==height)
+                return;
+        }
+    }
+
     SetWindowPos(s_view,HWND_TOP,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
 
