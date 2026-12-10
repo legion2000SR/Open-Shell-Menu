@@ -101,9 +101,11 @@ internal sealed class TemperatureWidget : Form
         {
             TemperatureDiagnostics.Log($"Display initialised; taskbar={onTaskbar}, enabled={options.Enabled}");
             Reposition();
-            await RefreshAsync();
             refreshTimer.Start();
             if (onTaskbar) positioningTimer.Start();
+            // Refresh is asynchronous; the positioning timer must already be
+            // active even if a hardware driver is unresponsive.
+            await RefreshAsync();
         };
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
     }
