@@ -28,6 +28,9 @@ internal sealed class TemperatureTray : ApplicationContext
     private string cpuState = "", gpuState = "";
     private bool exiting;
     private bool driverSetupRunning;
+    private bool driverPromptOpen;
+    private bool autoPromptAttempted;
+    private int missingCpuReadings;
     private int resetBackendRequested;
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -44,16 +47,7 @@ internal sealed class TemperatureTray : ApplicationContext
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
-        pawnIoItem.Click += async (_, _) =>
-        {
-            try { await OfferPawnIoSetupAsync(); }
-            catch (Exception error)
-            {
-                TemperatureDiagnostics.Log("PawnIO setup UI failed: " + error);
-                MessageBox.Show("CPU sensor setup failed. GPU monitoring is unaffected.",
-                    "Open-Shell CPU sensor access", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        };
+        pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
             new ToolStripSeparator(), pawnIoItem,
             new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
@@ -93,6 +87,20 @@ internal sealed class TemperatureTray : ApplicationContext
                 return;
             }
             UpdateDisplay();
+            // Only offer setup after three *successful hardware polls* with
+            // genuinely missing CPU temperatures. Never prompt at launch,
+            // never prompt for a failed hardware backend, and never restart
+            // GPU sensing just because CPU is missing.
+            if (!autoPromptAttempted && !driverPromptOpen &&
+                settings.Enabled && settings.ShowCpu &&
+                !settings.PawnIoAutoOfferDismissed &&
+                Volatile.Read(ref missingCpuReadings) >= 3)
+            {
+                autoPromptAttempted = true;
+                TemperatureDiagnostics.Log("CPU remained N/A after three sensor reads; checking optional PawnIO setup.");
+                if (!PawnIoDriverSetup.IsCompatibleInstalled())
+                    _ = OfferPawnIoSetupAsync(automatic: true);
+            }
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
@@ -127,66 +135,89 @@ internal sealed class TemperatureTray : ApplicationContext
         UpdateDisplay();
     }
 
-    private async Task OfferPawnIoSetupAsync()
+    private async Task OfferPawnIoSetupAsync(bool automatic = false)
     {
-        if (exiting || driverSetupRunning)
-            return;
-        if (PawnIoDriverSetup.IsCompatibleInstalled())
-        {
-            MessageBox.Show(
-                "PawnIO is already installed. If CPU temperature is still N/A, " +
-                "Windows may be restricting low-level sensor access. " +
-                "The GPU monitor will continue working.",
-                "Open-Shell CPU sensor access",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
-        if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
-        {
-            TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
-            MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        string explanation =
-            "Open-Shell detects your CPU, but it cannot read its temperature sensors.\n\n" +
-            "Install the official PawnIO 2.2.0 Windows hardware-access driver? " +
-            "The driver is bundled in your Open-Shell installation, so no " +
-            "additional monitoring application is needed.\n\n" +
-            "This installs a system-wide driver. Windows will request administrator " +
-            "approval. Choosing No keeps the existing GPU monitoring unchanged.";
-
-        var answer = MessageBox.Show(explanation, "Open-Shell CPU sensor access",
-            MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        if (answer != DialogResult.Yes)
+        if (exiting || driverSetupRunning || driverPromptOpen)
             return;
 
-        driverSetupRunning = true;
+        // Protect against overlapping dialogs, including WinForms reentrancy
+        // while a message box is displayed. The GPU polling thread continues.
+        driverPromptOpen = true;
         pawnIoItem.Enabled = false;
         try
         {
+            if (PawnIoDriverSetup.IsCompatibleInstalled())
+            {
+                if (!automatic)
+                    MessageBox.Show(
+                        "PawnIO is already installed. If CPU is still N/A, Windows may " +
+                        "be restricting low-level sensor access. GPU monitoring is unaffected.",
+                        "Open-Shell CPU sensor access",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
+            {
+                TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
+                if (!automatic)
+                    MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            const string explanation =
+                "Open-Shell cannot read the CPU temperature sensors.\\n\\n" +
+                "Would you like to install the official PawnIO 2.2.0 Windows " +
+                "hardware-access driver bundled with Open-Shell?\\n\\n" +
+                "This installs a system-wide driver, not another temperature " +
+                "monitoring application. Windows will ask for administrator " +
+                "permission. You can decline and GPU monitoring will continue.";
+
+            var answer = MessageBox.Show(explanation, "Open-Shell CPU sensor access",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (automatic)
+            {
+                // A declined or failed attempt must not nag at every login.
+                // The tray command remains available for deliberate retries.
+                MonitorOptions.Save("TempPawnIoAutoOfferDismissed", 1);
+                TemperatureDiagnostics.Log("Automatic PawnIO offer answered: " + answer);
+            }
+
+            if (answer != DialogResult.Yes || exiting)
+                return;
+
+            driverSetupRunning = true;
             DriverInstallResult result = await PawnIoDriverSetup.InstallWithConsentAsync();
             TemperatureDiagnostics.Log("PawnIO setup result: " + result.Message);
             if (!exiting)
                 MessageBox.Show(result.Message +
                     (result.Success && !result.RebootRequired
-                        ? "\n\nIf CPU still shows N/A, the sensor may need administrator access."
+                        ? "\\n\\nIf CPU remains N/A, further sensor permissions may be needed."
                         : ""),
                     "Open-Shell CPU sensor access", MessageBoxButtons.OK,
                     result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             if (result.Success && !result.RebootRequired && !exiting)
             {
-                // Only a deliberate driver installation can reopen the
-                // complete hardware backend, never ordinary CPU N/A samples.
+                // One deliberate reset after successful driver installation.
+                // Never reset the backend for ordinary missing CPU samples.
                 Interlocked.Exchange(ref resetBackendRequested, 1);
                 settingsChanged.Set();
             }
         }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("PawnIO setup UI failed: " + error);
+            if (!exiting)
+                MessageBox.Show("CPU sensor setup could not complete. " +
+                    "The GPU monitor is unaffected.",
+                    "Open-Shell CPU sensor access",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         finally
         {
             driverSetupRunning = false;
+            driverPromptOpen = false;
             if (!exiting)
                 pawnIoItem.Enabled = true;
         }
@@ -199,6 +230,7 @@ internal sealed class TemperatureTray : ApplicationContext
         long retryAfter = 0;
         long nextCpuDiagnostic = 0;
         long nextGpuDiagnostic = 0;
+        int cpuNoReadingCount = 0;
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -254,6 +286,11 @@ internal sealed class TemperatureTray : ApplicationContext
                         try
                         {
                             next = SensorReader.Read(computer);
+                            if (options.ShowCpu && !next.Cpu.HasValue)
+                                cpuNoReadingCount = Math.Min(cpuNoReadingCount + 1, 3);
+                            else
+                                cpuNoReadingCount = 0;
+                            Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
                             // Missing CPU sensors must never tear down a GPU
                             // that is successfully reporting temperatures.
                             // Continue polling until Windows grants sensor access.
@@ -285,6 +322,8 @@ internal sealed class TemperatureTray : ApplicationContext
                 else
                 {
                     retryAfter = 0;
+                    cpuNoReadingCount = 0;
+                    Volatile.Write(ref missingCpuReadings, 0);
                 }
 
                 Volatile.Write(ref latest, next);
