@@ -12,14 +12,15 @@ internal sealed class TemperatureWidget : Form
     private Computer? computer;
     private long nextSensorRetryTick;
     private string lastPositionState = "";
+    private long lastStackingLogTime;
     private readonly int parentPid;
     private readonly bool onTaskbar;
     private bool taskbarPositionAvailable = true;
-    private readonly System.Windows.Forms.Timer positioningTimer = new() { Interval = 300 };
+    private readonly System.Windows.Forms.Timer positioningTimer = new() { Interval = 400 };
     private readonly System.Windows.Forms.Timer refreshTimer = new() { Interval = 2000 };
     private readonly ContextMenuStrip menu = new();
     private readonly ToolTip tooltip = new() { AutoPopDelay = 12000, InitialDelay = 550, ReshowDelay = 100 };
-    private readonly Font labelFont = new("Segoe UI", 9.0f, FontStyle.Bold, GraphicsUnit.Point);
+    private readonly Font labelFont = new("Segoe UI", 8.0f, FontStyle.Bold, GraphicsUnit.Point);
     private readonly SemaphoreSlim sensorGate = new(1, 1);
     private readonly CancellationTokenSource stopped = new();
     private SensorSnapshot snapshot = SensorSnapshot.Unavailable;
@@ -40,7 +41,7 @@ internal sealed class TemperatureWidget : Form
         TopMost = true;
         DoubleBuffered = true;
         BackColor = Color.FromArgb(27, 25, 28);
-        Size = new Size(207, 34);
+        Size = new Size(174, 26); // Compact enough for a normal Windows 11 taskbar.
         Cursor = Cursors.Arrow;
 
         cpuMenu = new ToolStripMenuItem("Show CPU temperature")
@@ -123,6 +124,10 @@ internal sealed class TemperatureWidget : Form
             cpuMenu.Checked = options.ShowCpu;
         if (gpuMenu != null && gpuMenu.Checked != options.ShowGpu)
             gpuMenu.Checked = options.ShowGpu;
+        // Avoid occupying a two-sensor-width slot when only one is shown.
+        int desiredWidth = options.ShowCpu && options.ShowGpu ? 174 : 98;
+        if (Width != desiredWidth || Height != 26)
+            Size = new Size(desiredWidth, 26);
         Visible = options.Enabled && taskbarPositionAvailable;
         Invalidate();
         UpdateTooltip();
@@ -145,6 +150,21 @@ internal sealed class TemperatureWidget : Form
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter,
+        int x, int y, int width, int height, uint flags);
+
+    private const uint GwHwndPrevious = 3;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+    private static readonly IntPtr HwndTopmost = new(-1);
 
     // Do not activate or steal keyboard focus when the readout is updated.
     protected override bool ShowWithoutActivation => onTaskbar;
@@ -225,6 +245,40 @@ internal sealed class TemperatureWidget : Form
         NotePosition($"Positioned at ({x},{y}) in {barWidth}x{barHeight} taskbar, tray anchor {(tray == IntPtr.Zero ? "absent" : "found")}");
         if (options.Enabled && !Visible)
             Show();
+
+        // Windows' own taskbar can move above third-party topmost windows when
+        // clicked. Keep our readout visible without taking keyboard focus.
+        // Only reorder if Shell_TrayWnd is actually higher in the z-order.
+        if (options.Enabled && Visible)
+            EnsureAboveTaskbar(taskbar);
+    }
+
+    private void EnsureAboveTaskbar(IntPtr taskbar)
+    {
+        if (!IsHandleCreated || !Visible) return;
+
+        // Inspect the top-level z-order above our window. Do not continually
+        // raise the overlay on every positioning timer tick.
+        IntPtr higher = GetWindow(Handle, GwHwndPrevious);
+        for (int inspected = 0; higher != IntPtr.Zero && inspected < 512; inspected++)
+        {
+            if (higher == taskbar)
+            {
+                if (SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder))
+                {
+                    // Keep diagnostics useful without writing on every click.
+                    long now = Environment.TickCount64;
+                    if (now - lastStackingLogTime > 10000)
+                    {
+                        TemperatureDiagnostics.Log("Restored temperature display above Windows taskbar");
+                        lastStackingLogTime = now;
+                    }
+                }
+                return;
+            }
+            higher = GetWindow(higher, GwHwndPrevious);
+        }
     }
 
     private void NotePosition(string state)
@@ -357,7 +411,7 @@ internal sealed class TemperatureWidget : Form
         using var border = new Pen(Color.FromArgb(82, 36, 40));
         using (var shape = new GraphicsPath())
         {
-            int radius = 8;
+            int radius = 6;
             shape.AddArc(rect.Left, rect.Top, radius, radius, 180, 90);
             shape.AddArc(rect.Right - radius, rect.Top, radius, radius, 270, 90);
             shape.AddArc(rect.Right - radius, rect.Bottom - radius, radius, radius, 0, 90);
@@ -374,10 +428,10 @@ internal sealed class TemperatureWidget : Form
             parts.Add(($"GPU {Display(snapshot.Gpu)}", snapshot.Gpu >= options.WarningThreshold));
         if (parts.Count == 0) parts.Add(("Temperatures hidden", false));
 
-        int gap = 10;
+        int gap = 6;
         int totalWidth = parts.Sum(p => TextRenderer.MeasureText(p.text, labelFont,
             Size.Empty, TextFormatFlags.NoPadding).Width) + (parts.Count - 1) * gap;
-        int x = Math.Max(6, (Width - totalWidth) / 2);
+        int x = Math.Max(3, (Width - totalWidth) / 2);
         foreach (var (text, warning) in parts)
         {
             Color color = warning ? options.WarningColor : options.TextColor;

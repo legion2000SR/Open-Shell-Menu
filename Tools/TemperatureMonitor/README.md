@@ -47,3 +47,12 @@ the display is actually visible or correctly positioned on a real Windows
 resolutions, mixed DPI, Explorer restart, sleep/resume, auto-hide, and
 taskbar overflow. Report any overlaps or missing readings. Do not merge
 the experimental branch before visual validation.
+
+## Compact display and click behaviour
+
+The taskbar readout is now 174×26 logical pixels for CPU+GPU, or 98×26
+when showing one sensor, using an 8pt bold font. The helper checks whether
+Windows Explorer's taskbar has moved above the readout in the top-level window
+stack, and only then reasserts its topmost position without activating or
+stealing keyboard focus. This is still an unsupported visual integration on
+Windows 11; confirm it does not cover existing taskbar controls.
