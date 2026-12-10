@@ -44,7 +44,16 @@ internal sealed class TemperatureTray : ApplicationContext
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
-        pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync(manual: true);
+        pawnIoItem.Click += async (_, _) =>
+        {
+            try { await OfferPawnIoSetupAsync(); }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("PawnIO setup UI failed: " + error);
+                MessageBox.Show("CPU sensor setup failed. GPU monitoring is unaffected.",
+                    "Open-Shell CPU sensor access", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        };
         menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
             new ToolStripSeparator(), pawnIoItem,
             new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
@@ -118,28 +127,26 @@ internal sealed class TemperatureTray : ApplicationContext
         UpdateDisplay();
     }
 
-    private async Task OfferPawnIoSetupAsync(bool manual)
+    private async Task OfferPawnIoSetupAsync()
     {
         if (exiting || driverSetupRunning)
             return;
         if (PawnIoDriverSetup.IsCompatibleInstalled())
         {
-            if (manual)
-                MessageBox.Show(
-                    "PawnIO is already installed. If CPU temperature is still N/A, " +
-                    "Windows may be restricting low-level sensor access. " +
-                    "The GPU monitor will continue working.",
-                    "Open-Shell CPU sensor access",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(
+                "PawnIO is already installed. If CPU temperature is still N/A, " +
+                "Windows may be restricting low-level sensor access. " +
+                "The GPU monitor will continue working.",
+                "Open-Shell CPU sensor access",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
         {
             TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
-            if (manual)
-                MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -154,13 +161,8 @@ internal sealed class TemperatureTray : ApplicationContext
         var answer = MessageBox.Show(explanation, "Open-Shell CPU sensor access",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (answer != DialogResult.Yes)
-        {
-            if (!manual)
-                MonitorOptions.Save("TempPawnIoPromptDismissed", 1);
             return;
-        }
 
-        MonitorOptions.Save("TempPawnIoPromptDismissed", 0);
         driverSetupRunning = true;
         pawnIoItem.Enabled = false;
         try
