@@ -117,6 +117,38 @@ jobs:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\_BuildEnglish.bat
 
+      - name: Verify x64 installer contains StartMenu and native sensor host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $target = Join-Path $env:RUNNER_TEMP 'openshell-admin-image'
+          $log = Join-Path $env:RUNNER_TEMP 'openshell-admin-image.log'
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          & msiexec.exe /a $msi /qn "TARGETDIR=$target" /L*v $log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content $log -Tail 120
+            throw "MSI administrative extraction failed: $LASTEXITCODE"
+          }
+          $startMenu = @(Get-ChildItem $target -File -Recurse -Filter 'StartMenu.exe')
+          $sensor = @(Get-ChildItem $target -File -Recurse -Filter 'NativeSensorHost.exe')
+          $dll = @(Get-ChildItem $target -File -Recurse -Filter 'StartMenuDLL.dll')
+          if ($startMenu.Count -ne 1 -or $startMenu[0].Length -le 0) {
+            throw "x64 MSI is missing StartMenu.exe or the payload is empty (found $($startMenu.Count))"
+          }
+          if ($sensor.Count -ne 1 -or $sensor[0].Length -le 0) {
+            throw "x64 MSI is missing NativeSensorHost.exe or the payload is empty (found $($sensor.Count))"
+          }
+          if ($dll.Count -ne 1 -or $dll[0].Length -le 0) {
+            throw "x64 MSI is missing StartMenuDLL.dll or the payload is empty (found $($dll.Count))"
+          }
+          if ((Split-Path $startMenu[0].FullName) -ne (Split-Path $sensor[0].FullName)) {
+            throw "Temperature host is not in the StartMenu.exe install directory"
+          }
+          Write-Host "VERIFIED: $($startMenu[0].FullName) ($($startMenu[0].Length) bytes)"
+          Write-Host "VERIFIED: $($sensor[0].FullName) ($($sensor[0].Length) bytes)"
+          Write-Host "VERIFIED: $($dll[0].FullName) ($($dll[0].Length) bytes)"
+
       - name: Upload installers
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
         id: upload-installers
