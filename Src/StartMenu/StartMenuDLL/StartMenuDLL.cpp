@@ -4274,7 +4274,13 @@ if (!g_bTrimHooks)
 						AppendMenu(menu,MF_STRING,CMD_SETTINGS,FindTranslation(L"Menu.MenuSettings",L"Settings"));
 					if (IsWin11())
 					{
-						UINT flags=MF_STRING|(GetSettingBool(L"EnableTemperatureMonitor")?MF_CHECKED:MF_UNCHECKED);
+						// Read the live registry setting: the tray helper may have changed it
+						// without updating Explorer's cached settings.
+						DWORD enabled=GetSettingBool(L"EnableTemperatureMonitor")?1:0;
+						CRegKey temperatureKey;
+						if (temperatureKey.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\StartMenu\\Settings",KEY_QUERY_VALUE)==ERROR_SUCCESS)
+							temperatureKey.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
+						UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
 						if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
 						AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
 					}
@@ -4314,14 +4320,17 @@ if (!g_bTrimHooks)
 						}
 						if (res==CMD_TOGGLE_TEMPERATURE && !IsSettingLocked(L"EnableTemperatureMonitor"))
 						{
-							// Persist the same setting used by Open-Shell Settings and the sensor host.
+							// Persist the live setting used by Open-Shell Settings and the tray helper.
 							CRegKey registry;
+							DWORD enabled=GetSettingBool(L"EnableTemperatureMonitor")?1:0;
 							const wchar_t *path=L"Software\\OpenShell\\StartMenu\\Settings";
-							LONG result=registry.Open(HKEY_CURRENT_USER,path,KEY_SET_VALUE);
+							LONG result=registry.Open(HKEY_CURRENT_USER,path,KEY_QUERY_VALUE|KEY_SET_VALUE);
+							if (result==ERROR_SUCCESS)
+								registry.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
 							if (result!=ERROR_SUCCESS)
 								result=registry.Create(HKEY_CURRENT_USER,path);
 							if (result==ERROR_SUCCESS && registry.SetDWORDValue(L"EnableTemperatureMonitor",
-								GetSettingBool(L"EnableTemperatureMonitor")?0:1)==ERROR_SUCCESS)
+								enabled?0:1)==ERROR_SUCCESS)
 								PostMessage(g_TaskBar,g_StartMenuMsg,MSG_RELOADSETTINGS,0);
 						}
 						if (res==CMD_HELP)
