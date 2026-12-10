@@ -114,6 +114,11 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Stage signed official PawnIO driver setup
+        shell: pwsh
+        run: |
+          & ./Tools/TemperatureMonitor/StagePawnIo.ps1 -OutputPath 'Src/Setup/Output/x64/PawnIO_setup.exe'
+
       - name: Publish x64 temperature sensor host into installer payload
         shell: pwsh
         run: |
@@ -123,6 +128,8 @@ jobs:
           if (-not (Test-Path $hostExecutable)) { throw "Sensor executable missing from publish output" }
           Copy-Item $hostExecutable "Src/Setup/Output/x64/NativeSensorHost.exe" -Force
           if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
+          $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Bundled PawnIO driver failed sensor-host integrity smoke test" }
 
       - name: Build installers
         shell: cmd
@@ -141,7 +148,7 @@ jobs:
           $output = 'Src/Setup/Output/x64'
           if (-not (Test-Path $msi -PathType Leaf)) { throw "Missing x64 MSI" }
           if ((Get-Item $msi).Length -lt 100000) { throw "x64 MSI is unexpectedly small" }
-          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe')) {
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
             $source = Join-Path $output $name
             if (-not (Test-Path $source -PathType Leaf) -or (Get-Item $source).Length -le 0) {
               throw "Missing x64 MSI input: $source"
@@ -230,7 +237,7 @@ jobs:
             throw "Open-Shell installer failed with exit code $($proc.ExitCode)"
           }
           $appFolder = Join-Path $env:ProgramFiles 'Open-Shell'
-          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe')) {
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
             $candidate = Join-Path $appFolder $name
             if (!(Test-Path -Path $candidate -PathType Leaf)) {
               if (Test-Path $log) { Get-Content $log -Tail 120 }
