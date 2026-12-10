@@ -8,10 +8,8 @@ on:
     branches:
       - 'fix/windows11-mixed-dpi-positioning-20261203'
       - 'feature/native-temperature-monitor'
-    paths:
-      - 'Src/**'
-      - 'Localization/**'
-      - '.github/workflows/build.yml'
+    # Deliberately no path filter: every commit on the native-monitor branch
+    # must exercise the installer, including settings, helper and build changes.
   pull_request:
     branches:
       - master
