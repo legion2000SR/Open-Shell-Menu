@@ -26,10 +26,13 @@ Hover to see the full temperature in Celsius and the hardware sensor name.
 ## Architecture
 
 The sensor helper runs out of process, using bundled
-LibreHardwareMonitorLib 0.9.6. No HWiNFO dependency is required. The
+LibreHardwareMonitorLib 0.9.7-pre792 with the portable HAWK hardware
+backend. No separate LibreHardwareMonitor desktop program, HWiNFO
+installation or manually installed PawnIO package is needed. The
 sensor thread does not block Explorer or the Windows Forms tray UI,
 and sensors are closed when monitoring is disabled. A failed hardware
-initialisation is retried after 30 seconds.
+initialisation is retried after 30 seconds. Low-level CPU sensor access
+may still require Windows elevation; no security controls are bypassed.
 
 CPU readings prefer CPU package/die sensors. If those names are absent,
 the reader tries documented CPU core names, then uses the highest actual
@@ -59,20 +62,16 @@ Keep this feature branch unmerged until verified on Windows 11.
 
 ## Troubleshooting CPU N/A
 
-If GPU temperature works but CPU still shows N/A, the CPU may not be
-accessible through LibreHardwareMonitor's driver. Version 0.9.6 uses the
-PawnIO hardware-access driver for many CPU sensors, which **this Open-Shell
-installer does not install**. The absence of PawnIO cannot be fixed by
-continually reopening the sensor reader.
+If GPU temperature works but CPU still shows N/A, the Intel CPU
+device may be detected without read permission to its low-level
+temperature registers. Open-Shell uses the bundled, portable HAWK
+hardware backend; it does not require installing another monitor
+program. The kernel driver can still be blocked by Windows or require
+administrator permission. Do not disable Windows security features
+just to make the temperature sensor work.
 
-To test this safely, launch the official Libre Hardware Monitor desktop app
-from https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases
-and allow it to install/update the official PawnIO driver if prompted.
-Administrator access may be required for CPU sensors. Do **not** disable
-Windows memory integrity or install untrusted drivers as a workaround.
-Reopen Open-Shell after completing the driver setup. If the official app
-cannot read CPU temperatures either, capture its diagnostic report and
-the Open-Shell log rather than claiming a temperature that is not present.
+Check the local diagnostic log below. A successful build does **not**
+verify temperature access on your specific CPU and Windows setup.
 
 The helper now searches nested CPU hardware sensors and logs detected CPU
 hardware, sensor names, and values to
