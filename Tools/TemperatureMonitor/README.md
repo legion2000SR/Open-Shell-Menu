@@ -1,58 +1,49 @@
-# Open-Shell Windows 11 taskbar temperature monitor (experimental)
+# Open-Shell CPU/GPU temperature monitor (Windows 11 experimental)
 
-This test build displays CPU and GPU temperatures **on top of the visible
-Windows 11 taskbar surface**, not in the system tray or a floating window
-above the taskbar.
+The Windows 11 integration now uses real **notification-area icons** rather
+than a taskbar overlay or a custom Explorer child window. Two small icons
+show live CPU and GPU temperatures (or "--" if the reading is unavailable).
+Hover to see the full temperature in Celsius and the hardware sensor name.
 
-Windows 11 provides no public extension point for reserving arbitrary text
-space inside its XAML taskbar. The readout is therefore an independent,
-borderless, non-activating companion window placed within the taskbar's
-screen rectangle. It is visually part of the taskbar, but not a Microsoft
-native element and does not reserve a guaranteed layout slot.
+## Usage
+
+- Enable the temperature monitor in Open-Shell Settings -> Temperature Monitor.
+- Select CPU and/or GPU, 1-30-second refresh, warning threshold and colours.
+- Right-click a temperature icon to toggle the CPU/GPU readings, enable or
+  disable monitoring, or open Open-Shell Settings.
+- Double-click a temperature icon to open Open-Shell Settings.
+- On Windows 11, new system-tray icons may first be in the hidden-icons
+  overflow menu. Expand the up-arrow and move both temperature icons into
+  the visible tray, or use the taskbar's system-tray icon settings.
+- Open-Shell launches NativeSensorHost.exe with --tray, not --taskbar.
+  There is no floating window, taskbar overlay or Explorer UI injection.
+- The Start-button right-click toggle still works. If monitoring is off,
+  enable it again through Open-Shell Settings or the Start-button menu.
 
 ## Architecture
 
-- Open-Shell starts \`NativeSensorHost.exe --taskbar --parent <pid>\` on Windows 11.
-- The helper uses bundled \`LibreHardwareMonitorLib\` for CPU package/die
-  and GPU-core temperatures. Sensor polling occurs outside Explorer.
-- The helper repositions the readout against the real \`Shell_TrayWnd\`
-  rectangle on a 300 ms timer, avoiding unnecessary moves.
-- When \`TrayNotifyWnd\` is available, the readout sits just to its left.
-  Otherwise it leaves a conservative right-hand inset for notification
-  icons and the clock. On small or unsupported taskbars it hides rather
-  than deliberately cover system controls.
-- The window is borderless, does not appear as its own taskbar button,
-  and does not steal keyboard focus. Display changes and Explorer
-  restarts trigger repositioning.
-- The earlier injected native child is retained for diagnostics but
-  disabled by default; it could be obscured by the XAML taskbar.
-- \`--native\` remains experimental; running the helper without either
-  mode remains a standalone floating diagnostic.
+The sensor helper runs out of process, using bundled
+LibreHardwareMonitorLib 0.9.6. No HWiNFO dependency is required. The
+sensor thread does not block Explorer or the Windows Forms tray UI,
+and sensors are closed when monitoring is disabled. A failed hardware
+initialisation is retried after 30 seconds.
 
-## Settings
+CPU readings prefer CPU package/die sensors. If those names are absent,
+the reader tries documented CPU core names, then uses the highest actual
+temperature reported by the CPU hardware object. It never substitutes
+motherboard/ACPI thermal-zone temperatures or invents readings.
 
-Use **Open-Shell Menu Settings → Temperature Monitor** or the Start-button
-right-click toggle. Show CPU/GPU individually, set refresh rate (1–30s),
-warning threshold, colours, and tooltip. Settings are read from
-\`HKCU\Software\OpenShell\StartMenu\Settings\`.
+For genuine missing CPU readings, local diagnostics include available CPU
+temperature sensor names at:
+%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log
+This is a local log, not telemetry.
 
-No HWiNFO dependency is introduced. If hardware readings cannot be
-obtained, they display \`N/A\`.
+## Building and validation
 
-## Validation
+GitHub Actions builds the x64 helper and packages it into the x64
+Windows installer. CI cannot test a user's hardware readings or
+confirm taskbar corner-overflow pinning, which needs desktop testing.
 
-The build can be compiled and packaged in GitHub Actions. CI cannot prove
-the display is actually visible or correctly positioned on a real Windows
-11 desktop. Test on Windows 11 24H2/25H2 and later, across multiple
-resolutions, mixed DPI, Explorer restart, sleep/resume, auto-hide, and
-taskbar overflow. Report any overlaps or missing readings. Do not merge
-the experimental branch before visual validation.
-
-## Compact display and click behaviour
-
-The taskbar readout is now 174×26 logical pixels for CPU+GPU, or 98×26
-when showing one sensor, using an 8pt bold font. The helper checks whether
-Windows Explorer's taskbar has moved above the readout in the top-level window
-stack, and only then reasserts its topmost position without activating or
-stealing keyboard focus. This is still an unsupported visual integration on
-Windows 11; confirm it does not cover existing taskbar controls.
+The old overlay and native taskbar child implementation are retained
+for manual diagnostics only; neither is launched during normal operation.
+Keep this feature branch unmerged until verified on Windows 11.

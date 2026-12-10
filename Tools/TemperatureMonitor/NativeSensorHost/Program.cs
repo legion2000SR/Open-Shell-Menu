@@ -4,8 +4,10 @@ using LibreHardwareMonitor.Hardware;
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
 bool taskbarMode = args.Contains("--taskbar", StringComparer.OrdinalIgnoreCase);
-string mutexName = taskbarMode
-    ? @"Local\OpenShellTemperatureTaskbar"
+bool trayMode = args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+string mutexName = trayMode
+    ? @"Local\OpenShellTemperatureTray"
+    : taskbarMode ? @"Local\OpenShellTemperatureTaskbar"
     : nativeMode ? @"Local\OpenShellTemperaturePublisher"
     : @"Local\OpenShellTemperatureMonitor";
 using var instance = new Mutex(true, mutexName, out var firstInstance);
@@ -19,9 +21,16 @@ for (int i = 0; i + 1 < args.Length; i++)
         int.TryParse(args[i + 1], out parentPid);
 }
 
-if (nativeMode)
+if (trayMode)
 {
-    // The native publisher opens hardware lazily, only when monitoring is enabled.
+    Application.EnableVisualStyles();
+    Application.SetCompatibleTextRenderingDefault(false);
+    TemperatureDiagnostics.Log($"Starting system tray monitor; parent={parentPid}, pid={Environment.ProcessId}");
+    Application.Run(new TemperatureTray(parentPid));
+}
+else if (nativeMode)
+{
+    // Retained for manual diagnostics of the experimental Explorer child.
     NativeTaskbarPublisher.Run(parentPid);
 }
 else
@@ -68,7 +77,12 @@ internal static class SensorReader
             if (hardware.HardwareType == HardwareType.Cpu)
             {
                 var reading = Select(hardware, "CPU Package", "CPU (Tctl/Tdie)",
-                    "Core (Tctl/Tdie)", "CPU Tctl/Tdie", "Tdie");
+                    "Core (Tctl/Tdie)", "CPU Tctl/Tdie", "Tdie",
+                    "CPU Core", "Core Max", "Core Average", "Package");
+                // Some LibreHardwareMonitor CPU backends expose only
+                // per-core sensors, not a package sensor. Use a real CPU
+                // temperature rather than reporting N/A in that case.
+                reading ??= SelectAnyCpuTemperature(hardware);
                 if (reading.HasValue && !cpu.HasValue)
                 {
                     cpu = reading;
@@ -89,6 +103,20 @@ internal static class SensorReader
         }
 
         return new SensorSnapshot(cpu, gpu, cpuName, gpuName);
+    }
+
+    private static float? SelectAnyCpuTemperature(IHardware hardware)
+    {
+        float? hottest = null;
+        foreach (var sensor in hardware.Sensors)
+        {
+            if (sensor.SensorType != SensorType.Temperature ||
+                sensor.Value is not float value || !float.IsFinite(value) ||
+                value < 0 || value > 150)
+                continue;
+            hottest = hottest.HasValue ? Math.Max(hottest.Value, value) : value;
+        }
+        return hottest;
     }
 
     private static float? Select(IHardware hardware, params string[] names)
