@@ -36,6 +36,12 @@ the reader tries documented CPU core names, then uses the highest actual
 temperature reported by the CPU hardware object. It never substitutes
 motherboard/ACPI thermal-zone temperatures or invents readings.
 
+If direct CPU hardware access fails, the tray helper also looks for a genuine
+CPU temperature published over WMI by an **already running official Libre
+Hardware Monitor** instance with its WMI interface enabled. It accepts only
+CPU-associated temperature sensors, never arbitrary motherboard thermal
+zones. This is optional and never starts or installs an external application.
+
 For genuine missing CPU readings, local diagnostics include available CPU
 temperature sensor names at:
 %LOCALAPPDATA%\OpenShell\TemperatureMonitor.log
@@ -53,12 +59,20 @@ Keep this feature branch unmerged until verified on Windows 11.
 
 ## Troubleshooting CPU N/A
 
-If the GPU reports temperature but CPU shows N/A, expand the CPU item in
-Libre Hardware Monitor's official desktop app to confirm that it can read a
-CPU package or core temperature. Some CPU sensors need a supported low-level
-hardware driver and appropriate privileges; GPU monitoring alone does not
-establish CPU sensor access. Do not disable Windows memory integrity or install
-untrusted drivers to work around this.
+If GPU temperature works but CPU still shows N/A, the CPU may not be
+accessible through LibreHardwareMonitor's driver. Version 0.9.6 uses the
+PawnIO hardware-access driver for many CPU sensors, which **this Open-Shell
+installer does not install**. The absence of PawnIO cannot be fixed by
+continually reopening the sensor reader.
+
+To test this safely, launch the official Libre Hardware Monitor desktop app
+from https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases
+and allow it to install/update the official PawnIO driver if prompted.
+Administrator access may be required for CPU sensors. Do **not** disable
+Windows memory integrity or install untrusted drivers as a workaround.
+Reopen Open-Shell after completing the driver setup. If the official app
+cannot read CPU temperatures either, capture its diagnostic report and
+the Open-Shell log rather than claiming a temperature that is not present.
 
 The helper now searches nested CPU hardware sensors and logs detected CPU
 hardware, sensor names, and values to
