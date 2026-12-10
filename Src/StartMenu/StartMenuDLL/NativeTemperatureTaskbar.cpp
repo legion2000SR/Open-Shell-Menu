@@ -226,30 +226,52 @@ void Reposition()
         return;
     }
 
-    HWND tray=FindWindowExW(taskbar,NULL,L"TrayNotifyWnd",NULL);
-    RECT bar={0}, trayRect={0};
-    if (!tray || !IsWindowVisible(tray) ||
-        !GetClientRect(taskbar,&bar) || !GetWindowRect(tray,&trayRect))
+    RECT bar={0};
+    if (!GetClientRect(taskbar,&bar))
     {
-        // No stable system-tray anchor on this Windows build: never cover its controls.
         ShowWindow(s_view,SW_HIDE);
         return;
     }
-    MapWindowPoints(NULL,taskbar,reinterpret_cast<POINT*>(&trayRect),2);
 
     UINT dpi=WindowDpi(taskbar);
     int width=MulDiv(GetSettingBool(L"TempShowCpu") && GetSettingBool(L"TempShowGpu")?187:104,dpi,96);
     int height=MulDiv(29,dpi,96);
     int spacing=MulDiv(8,dpi,96);
-    int x=trayRect.left-width-spacing;
     int y=(bar.bottom-bar.top-height)/2;
-    if (bar.right<bar.bottom*3 || x<0 || y<0 ||
-        trayRect.left>=bar.right || trayRect.left<=0)
+    if (bar.right<bar.bottom*3 || y<0)
     {
-        // Vertical taskbars, transient Shell layouts and unsupported geometry fail closed.
+        // No support for narrow or vertical taskbars in this experimental view.
         ShowWindow(s_view,SW_HIDE);
         return;
     }
+
+    int x=-1;
+    HWND tray=FindWindowExW(taskbar,NULL,L"TrayNotifyWnd",NULL);
+    RECT trayRect={0};
+    if (tray && IsWindowVisible(tray) && GetWindowRect(tray,&trayRect))
+    {
+        MapWindowPoints(NULL,taskbar,reinterpret_cast<POINT*>(&trayRect),2);
+        if (trayRect.left>width+spacing && trayRect.left<bar.right)
+            x=trayRect.left-width-spacing;
+    }
+
+    if (x<0)
+    {
+        // Modern Windows 11 taskbars can host the notification area in XAML
+        // without an exposed TrayNotifyWnd. The old code hid the entire
+        // temperature display in this case. Use a conservative right-hand
+        // inset instead, keeping room for the clock and notification icons.
+        // This does not reserve space in the XAML layout; it remains
+        // experimental and must be checked on the user's Windows build.
+        int rightInset=MulDiv(250,dpi,96);
+        x=bar.right-rightInset-width;
+        if (bar.right<MulDiv(800,dpi,96) || x<MulDiv(160,dpi,96))
+        {
+            ShowWindow(s_view,SW_HIDE);
+            return;
+        }
+    }
+
     SetWindowPos(s_view,HWND_TOP,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
 }
 
