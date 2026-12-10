@@ -114,6 +114,8 @@ internal sealed class TemperatureTray : ApplicationContext
         int activeMask = 0;
         long retryAfter = 0;
         long nextCpuDiagnostic = 0;
+        int missingCpuSamples = 0;
+        long nextCpuRecoveryAt = 0;
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -128,6 +130,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     try { computer.Close(); } catch { }
                     computer = null;
                     activeMask = 0;
+                    missingCpuSamples = 0;
                 }
 
                 SensorSnapshot next = SensorSnapshot.Unavailable;
@@ -161,12 +164,37 @@ internal sealed class TemperatureTray : ApplicationContext
                         try
                         {
                             next = SensorReader.Read(computer);
-                            if (options.ShowCpu && !next.Cpu.HasValue &&
-                                Environment.TickCount64 >= nextCpuDiagnostic)
+                            if (options.ShowCpu && !next.Cpu.HasValue)
                             {
-                                TemperatureDiagnostics.Log(
-                                    "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
-                                nextCpuDiagnostic = Environment.TickCount64 + 60000;
+                                missingCpuSamples = Math.Min(missingCpuSamples + 1, 3);
+                                if (Environment.TickCount64 >= nextCpuDiagnostic)
+                                {
+                                    TemperatureDiagnostics.Log(
+                                        "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
+                                    nextCpuDiagnostic = Environment.TickCount64 + 60000;
+                                }
+
+                                // A CPU driver can temporarily stop supplying data after
+                                // resume or a hardware-monitoring service restart while the
+                                // GPU continues to work. Reopen the backend occasionally
+                                // instead of keeping a permanently empty CPU sensor cache.
+                                // Never substitute an unverified or stale CPU temperature.
+                                if (missingCpuSamples >= 3 &&
+                                    Environment.TickCount64 >= nextCpuRecoveryAt)
+                                {
+                                    TemperatureDiagnostics.Log(
+                                        "CPU sensors still unavailable; reopening sensor backend");
+                                    try { computer.Close(); } catch { }
+                                    computer = null;
+                                    activeMask = 0;
+                                    missingCpuSamples = 0;
+                                    retryAfter = Environment.TickCount64 + 2000;
+                                    nextCpuRecoveryAt = Environment.TickCount64 + 60000;
+                                }
+                            }
+                            else
+                            {
+                                missingCpuSamples = 0;
                             }
                         }
                         catch (Exception error)
@@ -175,6 +203,7 @@ internal sealed class TemperatureTray : ApplicationContext
                             try { computer.Close(); } catch { }
                             computer = null;
                             activeMask = 0;
+                            missingCpuSamples = 0;
                             retryAfter = Environment.TickCount64 + 30000;
                         }
                     }
@@ -182,6 +211,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 else
                 {
                     retryAfter = 0;
+                    missingCpuSamples = 0;
                 }
 
                 Volatile.Write(ref latest, next);
