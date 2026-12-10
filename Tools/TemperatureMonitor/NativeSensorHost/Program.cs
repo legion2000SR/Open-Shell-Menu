@@ -23,7 +23,31 @@ string mutexName = trayMode
     : @"Local\OpenShellTemperatureMonitor";
 using var instance = new Mutex(true, mutexName, out var firstInstance);
 if (!firstInstance)
-    return;
+{
+    // A Windows Installer upgrade can start the new StartMenu process
+    // before the OLD sensor helper notices its previous parent has exited.
+    // Returning immediately here loses BOTH tray icons for the whole
+    // session: StartMenu only launches this helper once. Wait briefly
+    // for the previous helper to release the named mutex instead.
+    TemperatureDiagnostics.Log("Sensor helper already running; awaiting previous instance during restart.");
+    try
+    {
+        firstInstance = instance.WaitOne(TimeSpan.FromSeconds(12));
+    }
+    catch (AbandonedMutexException)
+    {
+        // The previous instance terminated without releasing ownership.
+        firstInstance = true;
+    }
+
+    if (!firstInstance)
+    {
+        TemperatureDiagnostics.Log("Previous sensor helper still active after restart grace period.");
+        return;
+    }
+
+    TemperatureDiagnostics.Log("Acquired sensor helper mutex after previous process exited.");
+}
 
 int parentPid = 0;
 for (int i = 0; i + 1 < args.Length; i++)
@@ -36,8 +60,19 @@ if (trayMode)
 {
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
+    Application.ThreadException += (_, error) =>
+        TemperatureDiagnostics.Log("Tray UI exception: " + error.Exception);
+    AppDomain.CurrentDomain.UnhandledException += (_, error) =>
+        TemperatureDiagnostics.Log("Tray unhandled exception: " + error.ExceptionObject);
     TemperatureDiagnostics.Log($"Starting system tray monitor; parent={parentPid}, pid={Environment.ProcessId}");
-    Application.Run(new TemperatureTray(parentPid));
+    try
+    {
+        Application.Run(new TemperatureTray(parentPid));
+    }
+    catch (Exception error)
+    {
+        TemperatureDiagnostics.Log("Tray application failed: " + error);
+    }
 }
 else if (nativeMode)
 {
