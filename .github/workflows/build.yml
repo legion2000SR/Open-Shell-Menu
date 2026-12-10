@@ -178,6 +178,38 @@ jobs:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\BuildArchives.bat
 
+      - name: Validate final setup bootstrapper restores StartMenu.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          if ($setup.Count -ne 1) { throw "Expected one final setup executable; found $($setup.Count)" }
+          $audit = Join-Path $env:RUNNER_TEMP 'bootstrapper-audit'
+          $image = Join-Path $audit 'extracted'
+          New-Item -ItemType Directory -Force -Path $audit, $image | Out-Null
+          Push-Location $audit
+          try {
+            & $setup[0].Path extract64
+            if ($LASTEXITCODE -ne 0) { throw "Setup bootstrapper failed to extract x64 MSI" }
+            $extractedMsi = @(Get-ChildItem $audit -Filter 'OpenShellSetup64*.msi' -File)
+            if ($extractedMsi.Count -ne 1) { throw "Bootstrapper missing 64-bit MSI payload" }
+            $log = Join-Path $audit 'extract.log'
+            & msiexec.exe /a $extractedMsi[0].FullName /qn "TARGETDIR=$image" /L*v $log
+            if ($LASTEXITCODE -ne 0) {
+              Get-Content $log -Tail 120
+              throw "Cannot extract installer MSI payload: $LASTEXITCODE"
+            }
+            foreach ($file in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe')) {
+              $matches = @(Get-ChildItem $image -Recurse -File -Filter $file)
+              if ($matches.Count -ne 1 -or $matches[0].Length -le 0) {
+                throw "Final setup does not contain a usable $file"
+              }
+              Write-Host "FINAL SETUP VERIFIED: $($matches[0].FullName) ($($matches[0].Length) bytes)"
+            }
+          } finally {
+            Pop-Location
+          }
+
       - name: Upload symbols
         uses: actions/upload-artifact@v7
         with:
