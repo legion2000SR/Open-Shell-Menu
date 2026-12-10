@@ -5,7 +5,11 @@ using LibreHardwareMonitor.Hardware;
 Application.EnableVisualStyles();
 Application.SetCompatibleTextRenderingDefault(false);
 
-using var instance = new Mutex(true, @"Local\OpenShellTemperatureMonitor", out var firstInstance);
+bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
+string mutexName = nativeMode
+    ? @"Local\OpenShellTemperaturePublisher"
+    : @"Local\OpenShellTemperatureMonitor";
+using var instance = new Mutex(true, mutexName, out var firstInstance);
 if (!firstInstance)
     return;
 
@@ -30,7 +34,7 @@ try
         // Unsupported or inaccessible sensors are displayed as N/A.
     }
 
-    if (args.Contains("--native", StringComparer.OrdinalIgnoreCase))
+    if (nativeMode)
         NativeTaskbarPublisher.Run(opened ? computer : null, parentPid);
     else
         Application.Run(new TemperatureWidget(opened ? computer : null, parentPid));
