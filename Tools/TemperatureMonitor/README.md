@@ -22,6 +22,13 @@ Hover to see the full temperature in Celsius and the hardware sensor name.
 - Re-enable monitoring through Open-Shell Settings -> Temperature Monitor,
   or right-click the Open-Shell Start button and check
   "Show CPU/GPU temperatures". Both controls read the same saved setting.
+- If CPU sensors remain unavailable, Open-Shell can offer to install the
+  **official PawnIO 2.2.0 driver**. This is optional, requires explicit
+  confirmation and Windows administrator approval, and does not install
+  another temperature-monitoring program.
+- You can also choose **Set up CPU sensor access (PawnIO)...** by
+  right-clicking either active temperature tray icon. Declining the automatic
+  prompt suppresses it on later starts; the manual option remains available.
 
 ## Architecture
 
@@ -30,9 +37,15 @@ LibreHardwareMonitorLib 0.9.6. No separate LibreHardwareMonitor desktop
 program or HWiNFO installation is needed. The experimental HAWK backend
 was rolled back because it caused CPU and GPU readings to become unavailable.
 The sensor worker does not block Explorer and sensors close when disabled.
-Some CPU sensors still require an approved low-level hardware-access driver
-and Windows administrator permission; this is not currently installed by
-Open-Shell. Do not disable Windows security features to bypass this.
+CPU hardware readings may require the separate **system-level PawnIO
+driver**, not another desktop monitor application. The Open-Shell installer
+includes a copy of the official signed PawnIO 2.2.0 setup as a dormant
+file in the Open-Shell installation folder. No driver is installed until the
+user explicitly chooses Yes in Open-Shell and approves Windows UAC.
+The bundled setup is verified against the upstream SHA-256 checksum
+`1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032`.
+This permits offline consent after Open-Shell has been installed.
+Open-Shell does not disable Windows security features to gain access.
 
 CPU readings prefer CPU package/die sensors. If those names are absent,
 the reader tries documented CPU core names, then uses the highest actual
@@ -61,13 +74,27 @@ Keep this feature branch unmerged until verified on Windows 11.
 ## Troubleshooting CPU N/A
 
 If GPU temperature works but CPU shows N/A, the CPU may be detected
-without permission to read its hardware temperature registers. The
-Open-Shell monitor does not require a separate desktop application,
-but the integrated CPU sensor driver is not yet solved for this system.
+without permission to read its hardware temperature registers. The first
+time this happens, Open-Shell offers the bundled PawnIO driver setup
+with explicit Yes/No consent and Windows UAC. You can decline without
+losing GPU monitoring. After success, Open-Shell reopens its sensors once.
+If the installer asks for a reboot, reboot Windows before retrying.
 
-Open-Shell does not silently install a third-party kernel driver.
-Check the diagnostic log below. A successful build does **not**
-verify actual CPU-temperature readings on the user's hardware.
+If CPU still shows N/A after PawnIO is installed, low-level access may
+require an elevated sensor process or CPU-specific support. The driver is
+not configured for unrestricted non-administrator access. A successful
+build or driver installation does **not** establish that your Intel Core Ultra
+9 285K temperatures are available, and we never invent temperatures.
+
+PawnIO is a shared Windows system driver. Uninstalling Open-Shell removes
+its bundled copy of the driver setup but does not automatically uninstall
+the system driver, since other programs may depend on it.
+
+The driver is from the official
+[PawnIO.Setup 2.2.0 release](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0).
+PawnIO is GPL-2.0-licensed software; see its
+[source code and license](https://github.com/namazso/PawnIO).
+Open-Shell does not copy or modify Tray-Temps source code.
 
 The helper now searches nested CPU hardware sensors and logs detected CPU
 hardware, sensor names, and values to
