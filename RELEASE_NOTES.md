@@ -1,32 +1,67 @@
 # Open-Shell — L2K Fork v0.0.1
 
-**First L2K preview release · Windows x64 · 11 December 2026**
+**First public preview · Windows x64 · 11 December 2026**
 
-This is an independently maintained fork of the [Open-Shell project](https://github.com/Open-Shell/Open-Shell-Menu), not an official upstream release. The comparison below describes **additional functionality and source-level fixes relative to upstream**, not a measured performance win.
+Open-Shell L2K Fork is based on [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu), descended from Classic Shell. This is an independent fork, **not** a replacement for or an official release by upstream. The comparison below covers fork-specific changes relative to the upstream feature set, including the [upstream v4.4.202 preview](https://github.com/Open-Shell/Open-Shell-Menu/releases/tag/v4.4.202) (12 October 2026). Upstream already has Windows 11 support, accessibility improvements, dark-mode Explorer features and security fixes; those are not claimed as L2K inventions.
 
-## What's improved compared with upstream Open-Shell
+## How L2K differs from upstream
 
-| Area | L2K Fork addition or change | Evidence / qualification |
+| Component | Existing upstream Open-Shell | L2K Fork addition / refinement |
 | --- | --- | --- |
-| Windows 11 multi-monitor taskbars | Start-button positioning follows the taskbar's actual monitor and dimensions, with refresh on DPI and display changes | Merged Windows 11 hardening work (PRs #10–#15 and #18); mixed-DPI hardware regression tests are still recommended |
-| Explorer integration safety | Additional Explorer-window ownership validation, safer hook initialisation and defensive handling of failed image and animation resource loading | Source-level hardening; no numerical crash-rate claim |
-| CPU and GPU temperatures | Two independently configurable numeric temperature icons in the Windows notification area, with colours, thresholds and a 1–30 second update interval | Integrated x64 sensor host; sensor support varies by hardware |
-| Sensor security | Separate sensor-helper process, optional official PawnIO setup with explicit consent, optional elevation of the helper instead of Explorer | Does not silently install the driver; automatic elevated startup needs real-device verification |
-| Start menu search | Avoid full sorts when program and autocomplete lists are already ordered | PR #19; no validated claim about end-to-end Windows 11 menu-open latency |
-| Performance visibility | New interactive Windows 11 benchmark for Ctrl+Esc-to-visible-menu latency, private memory, working set, CPU time, handles and threads | `Tools/Performance/Measure-OpenShell.ps1`; measure on the same machine and settings before comparisons |
-| Build diagnostics | Additional CI installer and benchmark validation | Windows CI compilation, bootstrapper/MSI extraction and PowerShell syntax checks passed |
+| Classic Start menu, Explorer toolbar | Customisable Start menu, Start button and Explorer customisation | Preserved, while maintaining additional Windows 11-specific hardening |
+| Explorer process identification | Existing Explorer integration and hooks | Verify process image identity via limited-query permissions before hook injection; fail safely on process/name lookup errors |
+| Taskbar window ownership | Existing primary and secondary taskbar support | Additional checks that discovered taskbar windows actually belong to Explorer; prevent accidental attachment to unrelated windows |
+| Secondary taskbars | Existing multi-monitor implementation | Detect duplicate secondary taskbars, avoid repeated subclass/drop-target registration, rescan after display changes, prune stale records |
+| Per-monitor DPI | Existing DPI and scaling handling | Refresh Start-button fonts/bitmap for DPI changes and calculate placement from each taskbar's real monitor bounds and live dimensions |
+| Display and theme changes | Existing settings and display handling | Explicit Start-button bitmap/position synchronization after scaling, theme, settings and display changes |
+| Start-button bitmap/animation | Custom images and animated button support | Check for absent or malformed bitmap data, animation headers and dimensions before accessing pixels or creating DIBs |
+| Explorer initialization | Existing startup path | Avoid unverified desktop-window fallbacks, guard worker thread creation, handle missing desktop/process data defensively |
+| CPU/GPU temperature UI | No L2K-style bundled temperature tray monitor | Two actual notification-area icons with compact outlined Celsius numerals; separate colour settings and visibility toggles |
+| Sensor polling | Not provided as this integrated fork feature | Bundled x64 `NativeSensorHost.exe` and LibreHardwareMonitorLib 0.9.6 run outside the Explorer and Start menu UI thread |
+| Monitor controls | Not applicable | Open-Shell Settings page: enable/disable, CPU/GPU toggles, polling every 1–30 seconds, warning temperature and colour, tooltips; Start-button context-menu toggle |
+| Temperature colours | Not applicable | CPU default blue `#3B82F6`, GPU default neon green `#39FF14`, independently configurable |
+| Privileged CPU sensor access | Not applicable | Optional official PawnIO 2.2.0 driver setup with explicit consent and integrity checks; only isolated sensor helper elevated when selected |
+| Elevated startup | Not applicable | Optional per-user Task Scheduler interactive logon task, rather than elevating Explorer; post-reboot behaviour still needs hardware verification |
+| Search sorting | Existing program-list and autocomplete sorting | `std::is_sorted` guard skips a full `std::sort` when data is already ordered |
+| Performance visibility | Existing CI and development tooling | Interactive PowerShell benchmark samples menu keypress-to-visible-window latency and `StartMenu.exe` private memory, working set, CPU, handles and threads |
+| Installer validation | Existing build and installer pipeline | Verify x64 sensor host, optional driver payload, MSI inputs, setup/bootstrapper extraction and benchmark script syntax in CI |
 
-## Installation
+### 1. Windows 11 taskbars and multiple monitors
 
-Download the `OpenShellSetup_0_0_1-pr-8d6fc3f.exe` Windows x64 installer attached to this preview release. The name reflects the validated build commit and the first-release package version. Back up Open-Shell settings before upgrading. This development-line binary was built from commit `8d6fc3fa953b089f419966a9d851f05c1cbc68dc`; the release tag points to the subsequent merged source tree.
+L2K adds targeted code for duplicate secondary-taskbar prevention and cleanup when external monitors disconnect, taskbars are recreated or display topology changes. The Start button is re-synchronised with taskbar monitor bounds and live dimensions, and graphics/fonts are refreshed when per-monitor DPI changes. See [Windows 11 development changes](https://github.com/legion2000SR/Open-Shell-Menu/pulls?q=is%3Apr+is%3Amerged) and [regression checklist](docs/windows11-validation.md).
 
-Temperature-monitor CPU readings may require access through the separately offered PawnIO driver and helper elevation. Read [Temperature Monitor documentation](Tools/TemperatureMonitor/README.md) before enabling optional elevated startup.
+**Why it matters:** these changes address specific scenarios that can otherwise cause misplaced buttons, old taskbar records, duplicate hooks and incorrect scaling. They do **not** establish that every mixed-DPI configuration has been tested.
 
-## Build and verification
+### 2. Explorer safety and resource handling
 
-- Windows CI run [#48806739368](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/48806739368): **passed**.
-- Build and packaging checks passed; this is **not** proof of compatibility with every Windows 11 configuration.
-- Interactive opening latency, CPU/GPU sensor support on every machine, long-term memory use and unattended elevated sign-in are not fully tested.
-- **No absolute RAM saving, speedup percentage or claim of being faster than upstream** is made without matched Windows measurements.
+The fork adds checks for actual Explorer process identity and taskbar window ownership before hooking, safer handling of unavailable desktop information, failed worker-thread creation and malformed/missing Start-button resources.
 
-For details see [CHANGELOG.md](CHANGELOG.md), [Windows 11 validation](docs/windows11-validation.md), and the [performance guide](Tools/Performance/README.md).
+**Why it matters:** the intended result is safer failure behaviour and a lower chance of some Explorer/Start-menu crashes. No independently measured crash-rate comparison is available. Upstream also maintains its own ongoing reliability fixes.
+
+### 3. Built-in CPU/GPU temperatures
+
+L2K's most visible addition is **two separate system-tray temperature icons**. Users can change CPU/GPU number colours, hide either reading, configure warning colours and thresholds, adjust the 1–30-second refresh interval, and use the Settings page or Start-button context-menu toggle. A missing reading displays `--`.
+
+Hardware polling runs inside a bundled sensor helper rather than the Explorer UI thread. A separate desktop monitoring application is not required. Optional signed PawnIO installation is explicit, and optional elevation is scoped to the helper rather than the Start menu or Explorer. Hardware coverage and unattended elevated startup still need on-device validation. See [monitor documentation](Tools/TemperatureMonitor/README.md).
+
+### 4. Search latency and memory measurement
+
+Search program and autocomplete lists can already be sorted. In that case, L2K uses an order check to avoid unnecessary full sorting. This improves the specific sorted-list algorithm path but is **not** evidence of faster overall Start menu opening.
+
+The fork also ships [an interactive Windows measurement tool](Tools/Performance/README.md) to measure Ctrl+Esc-to-visible-window latency, private memory, working set, CPU, handles and threads. Use identical hardware, OS and settings to compare L2K with upstream before making percentage claims.
+
+**Not demonstrated:** an overall memory reduction, lower CPU use in real-world activity, fewer Explorer crashes or faster end-to-end Start-menu opening than upstream.
+
+### 5. Packaging and validation
+
+The new x64 sensor helper and optional PawnIO installer payload are packaged within the **same Open-Shell setup EXE**. There is no compulsory second desktop monitoring installer. Windows CI checks compilation, installer assembly, extracted MSI payload and PowerShell benchmark syntax. The validated build passed [Windows CI run #48806739368](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/48806739368).
+
+## Install the first preview
+
+Download [OpenShellSetup_0_0_1-pr-8d6fc3f.exe](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/OpenShellSetup_0_0_1-pr-8d6fc3f.exe) for **Windows x64**, with the published [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/SHA256SUMS.txt).
+
+The published installer is the successfully validated artifact built from `8d6fc3fa953b089f419966a9d851f05c1cbc68dc`. The release source tag was created from the later release-preparation branch; documentation changes after the installer commit are not rebuilt into that EXE. Back up existing Open-Shell settings before installing.
+
+**Preview limitations:** CI proves the package built and extracted, not that all Windows 11 taskbar configurations, hardware temperatures, elevated logon tasks or long-running memory usage work on all devices.
+
+Further details: [CHANGELOG.md](CHANGELOG.md) · [Windows 11 validation](docs/windows11-validation.md) · [Temperature Monitor](Tools/TemperatureMonitor/README.md) · [Performance benchmarking](Tools/Performance/README.md).
