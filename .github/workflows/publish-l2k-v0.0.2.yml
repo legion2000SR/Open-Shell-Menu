@@ -1,6 +1,9 @@
 name: Publish L2K v0.0.2 feature release
 
 on:
+  push:
+    branches:
+      - release/publish-l2k-v0.0.2-20261211
   workflow_dispatch:
 
 permissions:
