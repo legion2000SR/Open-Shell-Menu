@@ -172,6 +172,43 @@ jobs:
             Write-Host "MSI SOURCE VERIFIED: $source"
           }
 
+      - name: Verify L2K GitHub attribution is embedded in installer agreement
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $null
+          $view = $null
+          $row = $null
+          try {
+            $db = $installer.OpenDatabase($msi, 0)
+            $view = $db.OpenView('SELECT `Text` FROM `Control` WHERE `Dialog_` = ''LicenseAgreementDlg2'' AND `Control` = ''LicenseText''')
+            $view.Execute()
+            $row = $view.Fetch()
+            if ($null -eq $row) { throw "Missing license agreement text in the compiled MSI" }
+            $license = [string]$row.StringData(1)
+            foreach ($required in @(
+                'github.com/legion2000SR/Open-Shell-Menu',
+                'Open-Shell L2K Fork',
+                'Classic Shell',
+                'The Open-Shell Team',
+                'SCOPE OF LICENSE',
+                'DISCLAIMER OF WARRANTY'
+            )) {
+              if (-not $license.Contains($required)) { throw "MSI EULA missing required text: $required" }
+            }
+            Write-Host "MSI EULA VERIFIED: fork GitHub, contributions and original licence terms"
+          }
+          finally {
+            if ($null -ne $view) { try { $view.Close() } catch {} }
+            foreach ($obj in @($row, $view, $db, $installer)) {
+              if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+              }
+            }
+          }
+
       - name: Upload installers
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
         id: upload-installers

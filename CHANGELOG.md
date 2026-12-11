@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — L2K installer licence attribution (11 December 2026)
+
+- Added **Open-Shell L2K Fork** identification, the official fork repository URL (`https://github.com/legion2000SR/Open-Shell-Menu`) and a concise list of fork-only improvements to the **English installer licence-agreement page**.
+- Preserved the existing Classic Shell and Open-Shell credits, licence provisions and source-asset notices; the L2K section is clearly marked as informational attribution rather than a new licence restriction.
+- Mirrored the attribution on the English HTML licence page and added a Windows CI check of the compiled MSI licence dialog.
+
+
 ## Unreleased — installer extraction repair (11 December 2026)
 
 - Fixed the bootstrapper attempting to write its unpacked MSI to the shared `C:\\ProgramData` folder, which may be unwritable for ordinary Windows users.
