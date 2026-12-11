@@ -33,6 +33,12 @@ Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https:
 
 These improvements are merged, but individual Windows 11 Explorer builds, display configurations and performance characteristics still require real-device regression testing. No unmeasured speedup is claimed.
 
+### Start-button right-click quick tools (new development feature)
+
+Right-click the **Open-Shell Start button** to open its custom context menu. In addition to the existing Open-Shell commands, the menu provides **Run...** (the standard Windows Run/new-task dialog), **Task Manager**, **Command Prompt**, **Command Prompt (Administrator)**, **Windows PowerShell**, and **Windows PowerShell (Administrator)**. The administrator variants use Windows' normal UAC consent prompt; no privileges are bypassed and the Explorer process remains unelevated.
+
+These entries appear in the **Open-Shell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **Open-Shell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Builds containing this feature are available from GitHub Actions after the relevant code is merged and compiled; the earlier v0.0.1 release installer predates it.
+
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
 The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with Open-Shell; it uses the bundled sensor helper and needs no additional desktop monitoring application.

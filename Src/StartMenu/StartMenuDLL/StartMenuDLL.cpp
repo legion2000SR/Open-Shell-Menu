@@ -4236,6 +4236,12 @@ if (!g_bTrimHooks)
 						CMD_RELOAD,
 						CMD_WINX,
 						CMD_TOGGLE_TEMPERATURE,
+						CMD_RUN_DIALOG,
+						CMD_TASK_MANAGER,
+						CMD_COMMAND_PROMPT,
+						CMD_COMMAND_PROMPT_ADMIN,
+						CMD_POWERSHELL,
+						CMD_POWERSHELL_ADMIN,
 					};
 
 					// right-click on the start button - open the context menu (Settings, Help, Exit)
@@ -4270,6 +4276,16 @@ if (!g_bTrimHooks)
 						AppendMenu(menu,MF_STRING,CMD_WINX,FindTranslation(L"Menu.WinXMenu",L"Win+X Menu"));
 					if (bExplorer || winVer>=WIN_VER_WIN8)
 						AppendMenu(menu,MF_SEPARATOR,0,0);
+					// Quick-access Windows tools. Keep the classic Open-Shell menu,
+					// and leave the native Win+X menu available via its existing entry.
+					AppendMenu(menu,MF_STRING,CMD_RUN_DIALOG,FindTranslation(L"Menu.RunTask",L"Run..."));
+					AppendMenu(menu,MF_STRING,CMD_TASK_MANAGER,FindTranslation(L"Menu.TaskManager",L"Task Manager"));
+					AppendMenu(menu,MF_SEPARATOR,0,0);
+					AppendMenu(menu,MF_STRING,CMD_COMMAND_PROMPT,FindTranslation(L"Menu.CommandPrompt",L"Command Prompt"));
+					AppendMenu(menu,MF_STRING,CMD_COMMAND_PROMPT_ADMIN,FindTranslation(L"Menu.CommandPromptAdmin",L"Command Prompt (Administrator)"));
+					AppendMenu(menu,MF_STRING,CMD_POWERSHELL,FindTranslation(L"Menu.PowerShell",L"Windows PowerShell"));
+					AppendMenu(menu,MF_STRING,CMD_POWERSHELL_ADMIN,FindTranslation(L"Menu.PowerShellAdmin",L"Windows PowerShell (Administrator)"));
+					AppendMenu(menu,MF_SEPARATOR,0,0);
 					if (GetSettingBool(L"EnableSettings"))
 						AppendMenu(menu,MF_STRING,CMD_SETTINGS,FindTranslation(L"Menu.MenuSettings",L"Settings"));
 					if (IsWin11())
@@ -4313,6 +4329,29 @@ if (!g_bTrimHooks)
 						if (res==CMD_WINX)
 						{
 							ShowWinX(); // as Shift+right-click does
+						}
+						// ShellExecute("runas") requests UAC for elevated shells;
+						// no command injection, background elevation or privilege bypass.
+						switch (res)
+						{
+						case CMD_RUN_DIALOG:
+							ShellExecute(NULL,L"open",L"shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}",NULL,NULL,SW_SHOWNORMAL);
+							break;
+						case CMD_TASK_MANAGER:
+							ShellExecute(NULL,L"open",L"taskmgr.exe",NULL,NULL,SW_SHOWNORMAL);
+							break;
+						case CMD_COMMAND_PROMPT:
+							ShellExecute(NULL,L"open",L"cmd.exe",NULL,NULL,SW_SHOWNORMAL);
+							break;
+						case CMD_COMMAND_PROMPT_ADMIN:
+							ShellExecute(NULL,L"runas",L"cmd.exe",NULL,NULL,SW_SHOWNORMAL);
+							break;
+						case CMD_POWERSHELL:
+							ShellExecute(NULL,L"open",L"powershell.exe",NULL,NULL,SW_SHOWNORMAL);
+							break;
+						case CMD_POWERSHELL_ADMIN:
+							ShellExecute(NULL,L"runas",L"powershell.exe",NULL,NULL,SW_SHOWNORMAL);
+							break;
 						}
 						if (res==CMD_SETTINGS)
 						{
