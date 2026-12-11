@@ -43,12 +43,22 @@ size, and the existing warning-colour threshold still applies.
 
 - If PawnIO is already installed but CPU readings are N/A until you run
   the monitor as administrator, choose **Run temperature monitor as
-  administrator...** from the icon menu. This starts only the bundled
-  temperature helper with Windows UAC consent; StartMenu.exe and Explorer
-  stay non-administrator. On first confirmed missing CPU reads, Open-Shell
-  may offer this once, and declining silences the automatic offer. A new
-  elevation approval is necessary after signing in again; we never change
-  system-wide PawnIO device permissions or create a privileged auto-start.
+  administrator...** from the icon menu for a one-session solution.
+  StartMenu.exe and Explorer remain non-administrator.
+- For automatic CPU sensor access after reboot, enable **Run temperature
+  monitor as administrator at sign-in** in Open-Shell Settings ->
+  Temperature Monitor. An explicit in-app warning and one-time Windows UAC
+  approval will register a per-user Windows Task Scheduler logon task that
+  launches only the bundled NativeSensorHost.exe with highest privileges
+  in the current interactive sign-in session. Later sign-ins need no new UAC
+  approval. The task requires an administrator Windows account and the
+  helper must be installed under protected Program Files. No separate
+  application, service, script or globally relaxed PawnIO driver ACLs.
+- Unchecking the setting removes the scheduled task after Windows UAC
+  approval; this applies at the next sign-in. **Disable automatic elevated
+  startup before uninstalling Open-Shell**, so the per-user scheduled task
+  is removed. An uninstallation from another Windows account cannot
+  reliably remove every user's personal task.
 
 ## Architecture
 
