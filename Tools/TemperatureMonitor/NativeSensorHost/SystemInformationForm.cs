@@ -198,16 +198,16 @@ internal sealed class SystemInformationForm : Form
             new[] { ("Manufacturer", "BIOS vendor"), ("SMBIOSBIOSVersion", "BIOS version") },
             Add, token);
         Query("Win32_PhysicalMemory", "Memory",
-            new[] { ("BankLabel", "Slot"), ("Manufacturer", "Manufacturer"),
-                    ("PartNumber", "Module"), ("Capacity", "Capacity", true),
-                    ("Speed", "Rated speed (MT/s)"), ("ConfiguredClockSpeed", "Configured speed (MT/s)") },
+            new[] { ("BankLabel", "Slot", false), ("Manufacturer", "Manufacturer", false),
+                    ("PartNumber", "Module", false), ("Capacity", "Capacity", true),
+                    ("Speed", "Rated speed (MT/s)", false), ("ConfiguredClockSpeed", "Configured speed (MT/s)", false) },
             Add, token);
         Query("Win32_DiskDrive", "Storage",
-            new[] { ("Model", "Disk"), ("Size", "Capacity", true),
-                    ("InterfaceType", "Interface"), ("MediaType", "Media") },
+            new[] { ("Model", "Disk", false), ("Size", "Capacity", true),
+                    ("InterfaceType", "Interface", false), ("MediaType", "Media", false) },
             Add, token);
         Query("Win32_LogicalDisk WHERE DriveType=3", "Storage",
-            new[] { ("DeviceID", "Volume"), ("Size", "Volume capacity", true),
+            new[] { ("DeviceID", "Volume", false), ("Size", "Volume capacity", true),
                     ("FreeSpace", "Available space", true) },
             Add, token);
         Query("Win32_NetworkAdapter WHERE PhysicalAdapter=True", "Network",
@@ -224,6 +224,14 @@ internal sealed class SystemInformationForm : Form
         Query("Win32_ComputerSystem", "Overview",
             new[] { ("TotalPhysicalMemory", "Installed memory", true) }, Add, token);
         return rows;
+    }
+
+    private static void Query(string win32Class, string category,
+        (string Field, string Label)[] fields,
+        Action<string, string, string?> add, CancellationToken token)
+    {
+        Query(win32Class, category,
+            fields.Select(f => (f.Field, f.Label, false)).ToArray(), add, token);
     }
 
     private static void Query(string win32Class, string category,
