@@ -6,10 +6,11 @@ permissions:
 on:
   push:
     branches:
+      - master
       - 'fix/windows11-mixed-dpi-positioning-20261203'
       - 'feature/native-temperature-monitor'
-    # Deliberately no path filter: every commit on the native-monitor branch
-    # must exercise the installer, including settings, helper and build changes.
+    # Build every merged master commit, and retain legacy development-branch validation.
+    # No push-path filter: installer, workflows and helper-only changes all require CI.
   pull_request:
     branches:
       - master
