@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.0.1 — first L2K preview (11 December 2026)
+
+Includes merged Windows 11 taskbar and Explorer safeguards, x64 CPU/GPU temperature monitoring, the PR #19 search-list sorting optimisation, and repeatable interactive Windows latency/memory measurement tooling. Windows build and installer packaging passed. No measured end-to-end Windows 11 speed or memory advantage over upstream is claimed. See [release notes](RELEASE_NOTES.md) for the upstream comparison and known verification limits.
+
+
 This changelog covers changes developed in the `legion2000SR/Open-Shell-Menu`
 fork from **3 December 2026** onwards. It records the **resulting functionality**
 rather than treating every experimental commit as a shipped feature. Entries
