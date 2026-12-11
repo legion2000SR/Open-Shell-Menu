@@ -16,6 +16,8 @@ on:
     paths:
       - 'Src/**'
       - 'Localization/**'
+      - 'Tools/TemperatureMonitor/**'
+      - 'Tools/Performance/**'
       - '.github/workflows/build.yml'
 
   workflow_dispatch:  # manual validation builds can use the native-temperature-monitor branch
