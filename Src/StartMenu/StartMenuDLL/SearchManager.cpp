@@ -1380,7 +1380,9 @@ void CSearchManager::GetSearchResults( SearchResults &results )
 	{
 		{
 			std::vector<SearchItem> &programs=m_bProgramsFound?m_ProgramItems:m_ProgramItemsOld;
-			std::sort(programs.begin(),programs.end());
+			// Program lists usually stay ordered between keystrokes. Avoid re-sorting unchanged order.
+			if (!std::is_sorted(programs.begin(),programs.end()))
+				std::sort(programs.begin(),programs.end());
 			std::vector<const SearchItem*> foundItems;
 			for (std::vector<SearchItem>::const_iterator it=programs.begin();it!=programs.end();++it)
 			{
@@ -1439,7 +1441,9 @@ void CSearchManager::GetSearchResults( SearchResults &results )
 	}
 	else
 	{
-		std::sort(m_AutoCompleteItems.begin(),m_AutoCompleteItems.end());
+		// Autocomplete results can be queried repeatedly without a directory refresh.
+		if (!std::is_sorted(m_AutoCompleteItems.begin(),m_AutoCompleteItems.end()))
+			std::sort(m_AutoCompleteItems.begin(),m_AutoCompleteItems.end());
 		Assert(_wcsnicmp(m_SearchText,m_AutoCompletePath,m_AutoCompletePath.GetLength())==0);
 		CString filter=m_SearchText.Mid(m_AutoCompletePath.GetLength()+1);
 		if (!filter.IsEmpty())
