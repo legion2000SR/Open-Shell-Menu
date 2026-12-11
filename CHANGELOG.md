@@ -3,18 +3,19 @@
 This changelog covers changes developed in the `legion2000SR/Open-Shell-Menu`
 fork from **3 December 2026** onwards. It records the **resulting functionality**
 rather than treating every experimental commit as a shipped feature. Entries
-distinguish work already merged into `master` from development changes still
-under review. Upstream Open-Shell history predating these changes is not
+distinguish work merged into `master` from experiments that were
+reverted or remain unverified on Windows hardware. Upstream Open-Shell history predating these changes is not
 duplicated here.
 
 ## Unreleased — native CPU/GPU temperature monitoring (8–11 December 2026)
 
-**Status:** development branch `feature/native-temperature-monitor`,
-[draft PR #18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18);
-**not merged into `master`**. Windows build and installer checks have
-passed, but real-machine behaviour (especially unattended elevated startup)
-still requires verification. The latest validated installer at the time of
-this entry is the PR build `OpenShellSetup_4_9_218-pr-23ced91.exe`.
+**Status:** merged into `master` on **11 December 2026** via
+[PR #18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18)
+(merge commit [`4661524524a8`](https://github.com/legion2000SR/Open-Shell-Menu/commit/4661524524a8f143573bfcefa89aed7ba7312fbb)).
+Windows build and installer checks passed. Real-machine behaviour,
+especially unattended elevated startup, still requires verification. The
+last validated draft installer before merge was
+`OpenShellSetup_4_9_218-pr-23ced91.exe`; no public release is claimed.
 
 ### Temperature monitoring and Windows 11 integration
 
@@ -136,10 +137,10 @@ Task Scheduler startup after reboot, or Windows 11 UI interaction on actual
 hardware. The per-user elevated startup option must be disabled before
 uninstalling Open-Shell if its scheduled task is to be removed.
 
-## 4 December 2026 — Windows 11 follow-up (development branch only)
+## 4 December 2026 — Windows 11 follow-up (merged 11 December)
 
-**Status:** included in `feature/native-temperature-monitor`; **not in the
-3 December `master` merge**.
+**Status:** merged into `master` with [PR #18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18)
+on 11 December 2026 (not part of the earlier 3 December merge).
 
 ### Fixed and improved
 
@@ -201,8 +202,10 @@ uninstalling Open-Shell if its scheduled task is to be removed.
 
 ### Development and release policy
 
-- The December 3 changes above are in `master`. The December 4–11 work is
-  present in the experimental temperature-monitor branch, not yet merged.
+- The December 3 changes and the December 4–11 temperature-monitor work
+  are merged into `master` (via PRs #10–#15 and #18 respectively).
+  These merges do not constitute a tagged public release or confirm all
+  hardware-specific functionality in production.
 - The closed, unmerged
   [taskbar recovery PR #16](https://github.com/legion2000SR/Open-Shell-Menu/pull/16)
   is **not** listed as a shipped improvement.
