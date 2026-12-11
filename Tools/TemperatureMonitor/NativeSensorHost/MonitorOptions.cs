@@ -14,8 +14,8 @@ internal sealed class MonitorOptions
     public int RefreshSeconds { get; private set; } = 2;
     public int WarningThreshold { get; private set; } = 85;
     public Color TextColor { get; private set; } = Color.White;
-    public Color CpuNumberColor { get; private set; } = Color.Aqua;
-    public Color GpuNumberColor { get; private set; } = Color.Gold;
+    public Color CpuNumberColor { get; private set; } = Color.FromArgb(0x3B, 0x82, 0xF6);
+    public Color GpuNumberColor { get; private set; } = Color.FromArgb(0x39, 0xFF, 0x14);
     public Color WarningColor { get; private set; } = Color.FromArgb(255, 96, 96);
 
     public static MonitorOptions Load()
@@ -34,13 +34,12 @@ internal sealed class MonitorOptions
             result.WarningThreshold = Math.Clamp(Value(key, "TempWarningThreshold", 85), 30, 115);
             result.TextColor = FromColorRef(Value(key, "TempTextColor", 0xFFFFFF));
 
-            // These default COLORREF values must exactly match the native
-            // Open-Shell Settings defaults. Both settings are now editable
-            // in Settings -> Temperature Monitor, not the tray menu.
+            // Keep the same COLORREF defaults as native Open-Shell Settings
+            // (RGB #3B82F6 CPU and #39FF14 GPU).
             result.CpuNumberColor = FromColorRef(
-                Value(key, "TempCpuNumberColor", 0xFFFF00)); // aqua
+                Value(key, "TempCpuNumberColor", 0xF6823B));
             result.GpuNumberColor = FromColorRef(
-                Value(key, "TempGpuNumberColor", 0x00D7FF)); // gold
+                Value(key, "TempGpuNumberColor", 0x14FF39));
             result.WarningColor = FromColorRef(Value(key, "TempWarningColor", 0x6060FF));
         }
         catch (Exception)
