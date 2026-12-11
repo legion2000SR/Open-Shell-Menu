@@ -282,13 +282,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Open-Shell"
+            VALUE "CompanyName", "L2K"
             VALUE "FileDescription", "Adds classic Windows Explorer features"
             VALUE "FileVersion", _PRODUCT_VERSION_STR
             VALUE "InternalName", "ClassicExplorer.dll"
             VALUE "LegalCopyright", "Copyright (C) 2017-2018, The Open-Shell Team"
             VALUE "OriginalFilename", "ClassicExplorer.dll"
-            VALUE "ProductName", "Open-Shell"
+            VALUE "ProductName", "Open-Shell L2K Fork"
             VALUE "ProductVersion", _PRODUCT_VERSION_STR
         END
     END
