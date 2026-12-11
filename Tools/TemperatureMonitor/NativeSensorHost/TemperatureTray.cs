@@ -73,6 +73,14 @@ internal sealed class TemperatureTray : ApplicationContext
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindWindow(string className, string windowName);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr window, uint message,
+        UIntPtr wParam, IntPtr lParam);
+
     internal TemperatureTray(int parentPid)
     {
         this.parentPid = parentPid;
@@ -198,27 +206,63 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         try
         {
-            // Never launch the Start menu from our elevated sensor process:
-            // it would inherit administrator rights, needlessly elevating
-            // Open-Shell UI. The normal Start-button Settings entry remains
-            // available without elevation.
-            if (IsProcessElevated())
+            // StartMenu.exe already has a normal-privilege hidden control
+            // window, OpenShellMenu.CStartHookWindow. Reuse the *same*
+            // message path that its own "-settings" command uses instead
+            // of creating an elevated StartMenu.exe as a child of the
+            // administrator sensor helper.
+            //
+            // In StartMenu.cpp WM_OPEN = WM_USER + 10; in StartMenuDLL.h
+            // MSG_SETTINGS is the fourth enum item (value 3).
+            // The StartMenu process forwards this to the normal-privilege
+            // Explorer taskbar hook, which opens the native settings UI.
+            const uint openSettingsMessage = 0x0400 + 10;
+            const uint settingsCommand = 3;
+            IntPtr hook = FindWindow(
+                "OpenShellMenu.CStartHookWindow", "StartHookWindow");
+            if (hook != IntPtr.Zero && PostMessage(hook, openSettingsMessage,
+                new UIntPtr(settingsCommand), IntPtr.Zero))
             {
-                MessageBox.Show(
-                    "To keep the Start menu running with normal Windows " +
-                    "permissions, open Open-Shell Settings by right-clicking " +
-                    "the Start button and choosing Settings.",
-                    "Open-Shell Settings",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                TemperatureDiagnostics.Log(
+                    "Requested Open-Shell Settings through existing StartMenu window.");
                 return;
             }
 
-            var path = Path.Combine(AppContext.BaseDirectory, "StartMenu.exe");
-            if (File.Exists(path))
-                Process.Start(new ProcessStartInfo(path, "-settings")
-                    { UseShellExecute = true });
+            // If the menu is not running, only a normal-privilege sensor
+            // helper may launch Settings directly. Never spawn StartMenu.exe
+            // from the elevated sensor process: child privileges would be
+            // inherited and that could elevate the whole Start menu.
+            if (!IsProcessElevated())
+            {
+                string path = Path.Combine(
+                    AppContext.BaseDirectory, "StartMenu.exe");
+                if (File.Exists(path))
+                {
+                    Process.Start(new ProcessStartInfo(path, "-settings")
+                    {
+                        UseShellExecute = true
+                    });
+                    return;
+                }
+            }
+
+            TemperatureDiagnostics.Log(
+                "Open-Shell Settings request failed: normal StartMenu window unavailable.");
+            MessageBox.Show(
+                "Open-Shell's normal Start menu process is not running. " +
+                "Open Settings from the Start button after starting Open-Shell.",
+                "Open-Shell Settings", MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
         }
-        catch { /* Open-Shell may be restarting or uninstalling. */ }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log(
+                "Could not open Open-Shell Settings: " + error);
+            MessageBox.Show(
+                "Could not open Open-Shell Settings. " + error.Message,
+                "Open-Shell Settings", MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
     }
 
     private void SaveSetting(string name, bool value)
