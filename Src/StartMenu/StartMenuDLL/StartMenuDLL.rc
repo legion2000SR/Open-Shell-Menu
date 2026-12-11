@@ -1344,6 +1344,8 @@ BEGIN
     IDS_TEMP_MONITOR_SETTINGS "Temperature Monitor"
     IDS_TEMP_MONITOR_ENABLE "Show CPU and GPU temperatures by the system tray"
     IDS_TEMP_MONITOR_ENABLE_TIP "Enable the Open-Shell temperature readout on Windows 11. The bundled sensor host is started by Open-Shell."
+    IDS_TEMP_MONITOR_AUTOSTART "Run temperature monitor as administrator at sign-in"
+    IDS_TEMP_MONITOR_AUTOSTART_TIP "After one-time Windows UAC approval, create a Windows scheduled task for the bundled sensor helper. CPU/GPU readings then start elevated at sign-in without another UAC prompt. Requires an administrator Windows account and an installation under Program Files. Disable this option to remove the task."
     IDS_TEMP_MONITOR_CPU "Show CPU temperature"
     IDS_TEMP_MONITOR_CPU_TIP "Read the CPU package or die temperature where a supported sensor is available."
     IDS_TEMP_MONITOR_GPU "Show GPU temperature"
