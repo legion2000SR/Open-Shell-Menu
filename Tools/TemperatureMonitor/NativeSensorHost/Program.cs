@@ -1,5 +1,21 @@
 using System.Windows.Forms;
+using System.Security.Principal;
 using LibreHardwareMonitor.Hardware;
+
+// Internal UAC-authorised entry point for registering/removing the elevated
+// interactive sensor logon task. Do this before acquiring the tray mutex.
+int startupCommandIndex = Array.FindIndex(args,
+    arg => arg.Equals("--configure-startup", StringComparison.OrdinalIgnoreCase));
+if (startupCommandIndex >= 0)
+{
+    bool valid = startupCommandIndex + 2 < args.Length &&
+        (args[startupCommandIndex + 1].Equals("enable", StringComparison.OrdinalIgnoreCase) ||
+         args[startupCommandIndex + 1].Equals("disable", StringComparison.OrdinalIgnoreCase));
+    Environment.ExitCode = valid && ElevatedStartupTask.Configure(
+        args[startupCommandIndex + 1].Equals("enable", StringComparison.OrdinalIgnoreCase),
+        args[startupCommandIndex + 2]) ? 0 : 1;
+    return;
+}
 
 // An installer smoke check: validates the staged official driver payload
 // without touching any device, launching a driver or requesting elevation.
@@ -24,6 +40,40 @@ string mutexName = trayMode
 using var instance = new Mutex(true, mutexName, out var firstInstance);
 if (!firstInstance)
 {
+    // The scheduled elevated helper may arrive after the normal tray was
+    // started by StartMenu.exe. Ask that normal tray to release the mutex
+    // before we wait. Never kill Explorer or StartMenu to take over.
+    if (trayMode)
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                for (int attempt = 0; attempt < 10; attempt++)
+                {
+                    try
+                    {
+                        using var handoff = EventWaitHandle.OpenExisting(
+                            ElevatedStartupTask.HandoffEventName);
+                        handoff.Set();
+                        TemperatureDiagnostics.Log(
+                            "Elevated sensor process requested normal tray handoff.");
+                        break;
+                    }
+                    catch (WaitHandleCannotBeOpenedException)
+                    {
+                        Thread.Sleep(100);
+                    }
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Sensor tray handoff request unavailable: " +
+                error.GetType().Name);
+        }
+    }
     // A Windows Installer upgrade can start the new StartMenu process
     // before the OLD sensor helper notices its previous parent has exited.
     // Returning immediately here loses BOTH tray icons for the whole
