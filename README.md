@@ -1,10 +1,10 @@
 <img src="/Src/Setup/OpenShell.ico" width="80" align="left" alt="Open-Shell icon"/>
 
-# Open-Shell — legion2000SR fork
+# Open-Shell — L2K Fork
 
 Classic Windows Start menu and Explorer enhancements, with additional Windows 11 compatibility work and integrated CPU/GPU temperature monitoring.
 
-Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https://sourceforge.net/u/ibeltchev/profile/), continued by the [Open-Shell project](https://github.com/Open-Shell/Open-Shell-Menu). This repository is the **legion2000SR fork**, not an official upstream Open-Shell release.
+Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https://sourceforge.net/u/ibeltchev/profile/), continued by the [Open-Shell project](https://github.com/Open-Shell/Open-Shell-Menu). This repository is the **L2K Fork** of Open-Shell, maintained under `legion2000SR`; it is not an official upstream Open-Shell release.
 
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
@@ -35,7 +35,7 @@ These improvements are merged, but individual Windows 11 Explorer builds, displa
 
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
-The fork adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with Open-Shell; it does **not** require a second desktop monitor installation, HWiNFO, or a floating widget.
+The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with Open-Shell; it does **not** require a second desktop monitor installation, HWiNFO, or a floating widget.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **Open-Shell Settings → Temperature Monitor**.
