@@ -4,6 +4,25 @@
 
 Open-Shell L2K Fork is based on [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu), descended from Classic Shell. This is an independent fork, **not** a replacement for or an official release by upstream. The comparison below covers fork-specific changes relative to the upstream feature set, including the [upstream v4.4.202 preview](https://github.com/Open-Shell/Open-Shell-Menu/releases/tag/v4.4.202) (12 October 2026). Upstream already has Windows 11 support, accessibility improvements, dark-mode Explorer features and security fixes; those are not claimed as L2K inventions.
 
+## Performance and responsiveness highlights
+
+**What's actually faster in L2K:** the Start menu search code avoids redundant sorting when its program or autocomplete collections are already ordered. In upstream's examined search path, `std::sort` is invoked on each results refresh; L2K checks `std::is_sorted` and only runs the full sort if needed ([PR #19](https://github.com/legion2000SR/Open-Shell-Menu/pull/19)). That reduces work during repeated searches on unchanged ordered lists.
+
+| Performance area | Upstream baseline | L2K v0.0.1 | Evidence |
+| --- | --- | --- | --- |
+| Already-sorted program/autocomplete lists | Unconditional full sort on results refresh | Linear order check; skip full sort when already ordered | Verified source change; faster in a synthetic sorted-list microbenchmark |
+| Unsorted lists | Full sort | Order check, then full sort | A small extra check may cost time; no general win claimed |
+| Search-result allocations | Existing implementation | No new persistent search cache or allocations from this optimisation | Source-level inspection, **not** a measured RAM reduction |
+| Menu opening and interaction | Existing upstream implementation | Windows 11 taskbar/DPI and defensive initialization refinements | Functional changes; **no** controlled menu-opening latency comparison yet |
+| Temperature polling impact | No integrated L2K tray temperature helper | Monitoring runs in a separate helper, off the Start menu/Explorer UI thread | Architecture prevents polling on the UI thread; total system memory/CPU may increase when enabled |
+| Repeatable speed and memory tests | Existing upstream tooling | Added `Tools/Performance/Measure-OpenShell.ps1` for median/p95 menu visibility latency, private bytes, working set, CPU, handles and thread count | Instrumentation available; no upstream-vs-L2K desktop results yet |
+
+### Synthetic sorting benchmark (not an application benchmark)
+
+In a native C++ **Linux/GCC -O2** microbenchmark of already-sorted lists, the check-before-sort technique was measured at roughly **79.8%–93.6% less time in the isolated sorting operation** for lists from 100 to 20,000 entries. This measures an algorithmic scenario, **not the actual Open-Shell search implementation running on Windows 11**, and must **not** be interpreted as a 79%–94% faster Start menu. For shuffled inputs the measured difference was negligible. These are development observations, not official release performance guarantees.
+
+**Bottom line:** v0.0.1 includes a concrete search hot-path optimisation, extra responsiveness-oriented Windows 11 handling and reproducible profiling tools. **An overall speed, idle RAM or CPU advantage over upstream has not yet been demonstrated**. A fair claim will require A/B runs of upstream and L2K builds on the same Windows 11 hardware, configuration and program set, with temperature monitoring controlled consistently.
+
 ## How L2K differs from upstream
 
 | Component | Existing upstream Open-Shell | L2K Fork addition / refinement |
