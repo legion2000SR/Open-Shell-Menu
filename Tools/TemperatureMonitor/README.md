@@ -5,7 +5,7 @@ than a taskbar overlay or a custom Explorer child window. Two small icons
 show live CPU and GPU temperatures (or "--" if the reading is unavailable).
 Hover to see the full temperature in Celsius and the hardware sensor name.
 The glyphs are rendered on fully transparent backgrounds, using legible,
-outlined aqua CPU and gold GPU numerals similar to Tray-Temps rather than
+outlined vivid blue CPU and neon-green GPU numerals similar to Tray-Temps rather than
 coloured square tiles. The renderer uses the Windows DPI-aware small-icon
 size, and the existing warning-colour threshold still applies.
 
@@ -16,8 +16,8 @@ size, and the existing warning-colour threshold still applies.
 - Set **CPU number colour** and **GPU number colour** independently in
   Open-Shell Settings -> Temperature Monitor. Both use the built-in colour
   picker, take effect on the next tray redraw without restarting sensor
-  polling, and persist after Windows restarts. The defaults are aqua for
-  CPU and gold for GPU; the existing warning colour overrides either when
+  polling, and persist after Windows restarts. The defaults are ChatGPT-style
+  blue (#3B82F6) for CPU and neon green (#39FF14) for GPU; the existing warning colour overrides either when
   the temperature exceeds its configured threshold.
 - Right-click a temperature icon to toggle the CPU/GPU readings, enable or
   disable monitoring, or open Open-Shell Settings.
