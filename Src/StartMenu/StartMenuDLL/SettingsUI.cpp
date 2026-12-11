@@ -4498,10 +4498,10 @@ CSetting g_Settings[]={
     {L"TempShowGpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_GPU,IDS_TEMP_MONITOR_GPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempRefreshSeconds",CSetting::TYPE_INT,IDS_TEMP_MONITOR_REFRESH,IDS_TEMP_MONITOR_REFRESH_TIP,2,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempWarningThreshold",CSetting::TYPE_INT,IDS_TEMP_MONITOR_WARNING,IDS_TEMP_MONITOR_WARNING_TIP,85,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
-    // The defaults are Win32 COLORREF values: aqua CPU, gold GPU.
-    // Each setting has its own colour picker in Open-Shell Settings.
-    {L"TempCpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_CPU_COLOR,IDS_TEMP_MONITOR_CPU_COLOR_TIP,0xFFFF00,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
-    {L"TempGpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_GPU_COLOR,IDS_TEMP_MONITOR_GPU_COLOR_TIP,0x00D7FF,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    // Defaults: ChatGPT-style vivid blue (#3B82F6) for CPU and neon green
+    // (#39FF14) for GPU. Win32 COLORREF stores these as 0x00BBGGRR.
+    {L"TempCpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_CPU_COLOR,IDS_TEMP_MONITOR_CPU_COLOR_TIP,0xF6823B,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempGpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_GPU_COLOR,IDS_TEMP_MONITOR_GPU_COLOR_TIP,0x14FF39,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempWarningColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_ALERT,IDS_TEMP_MONITOR_ALERT_TIP,0x6060FF,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowTooltip",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_TOOLTIP,IDS_TEMP_MONITOR_TOOLTIP_TIP,1,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
 
