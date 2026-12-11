@@ -67,6 +67,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/contents/RELEASE_NOTES.md?ref=master" --jq .content | base64 -d > RELEASE_NOTES.md
