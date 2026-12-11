@@ -183,7 +183,7 @@ jobs:
           $row = $null
           try {
             $db = $installer.OpenDatabase($msi, 0)
-            $view = $db.OpenView("SELECT `Text` FROM `Control` WHERE `Dialog_` = 'LicenseAgreementDlg2' AND `Control` = 'LicenseText'")
+            $view = $db.OpenView('SELECT `Text` FROM `Control` WHERE `Dialog_` = ''LicenseAgreementDlg2'' AND `Control` = ''LicenseText''')
             $view.Execute()
             $row = $view.Fetch()
             if ($null -eq $row) { throw "Missing license agreement text in the compiled MSI" }
