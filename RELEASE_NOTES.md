@@ -1,6 +1,6 @@
 # Open-Shell — L2K Fork v0.0.1
 
-**First public preview · Windows x64 · 11 December 2026**
+**First public preview · branded Windows x64 installer · 11 December 2026**
 
 Open-Shell L2K Fork is based on [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu), descended from Classic Shell. This is an independent fork, **not** a replacement for or an official release by upstream. The comparison below covers fork-specific changes relative to the upstream feature set, including the [upstream v4.4.202 preview](https://github.com/Open-Shell/Open-Shell-Menu/releases/tag/v4.4.202) (12 October 2026). Upstream already has Windows 11 support, accessibility improvements, dark-mode Explorer features and security fixes; those are not claimed as L2K inventions.
 
@@ -56,11 +56,15 @@ The fork also ships [an interactive Windows measurement tool](Tools/Performance/
 
 The new x64 sensor helper and optional PawnIO installer payload are packaged within the **same Open-Shell setup EXE**. There is no compulsory second desktop monitoring installer. Windows CI checks compilation, installer assembly, extracted MSI payload and PowerShell benchmark syntax. The validated build passed [Windows CI run #48806739368](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/48806739368).
 
+## L2K identity in Windows
+
+The **rebuilt v0.0.1 installer** now identifies itself as **Open-Shell L2K Fork** in Windows file-version product/company metadata, setup naming and Windows installed-app details. Open-Shell Settings is titled as the L2K fork, the homepage action opens this fork's GitHub repository, and the installer support/website links point to the fork. Original Classic Shell and Open-Shell author credits remain intact. Existing internal executable names, installation directory and MSI UpgradeCode remain unchanged for compatibility. As this is a reissued preview under the same version, check the installer upgrade behaviour on your system and back up settings before replacing the earlier build.
+
 ## Install the first preview
 
-Download [OpenShellSetup_0_0_1-pr-8d6fc3f.exe](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/OpenShellSetup_0_0_1-pr-8d6fc3f.exe) for **Windows x64**, with the published [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/SHA256SUMS.txt).
+Download [OpenShellL2KFork-v0.0.1-x64.exe](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/OpenShellL2KFork-v0.0.1-x64.exe) for **Windows x64**, with the published [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/SHA256SUMS.txt).
 
-The published installer is the successfully validated artifact built from `8d6fc3fa953b089f419966a9d851f05c1cbc68dc`. The release source tag was created from the later release-preparation branch; documentation changes after the installer commit are not rebuilt into that EXE. Back up existing Open-Shell settings before installing.
+The branded installer is rebuilt from the v0.0.1 branding branch and published only after Windows build validation. The previous pre-branding preview artifact is superseded. Back up existing Open-Shell settings before installing.
 
 **Preview limitations:** CI proves the package built and extracted, not that all Windows 11 taskbar configurations, hardware temperatures, elevated logon tasks or long-running memory usage work on all devices.
 

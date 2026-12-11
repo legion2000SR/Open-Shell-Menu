@@ -23,8 +23,8 @@
 <?define CS_WIN64  = "no"?>
 <?endif ?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-	<Product Id="*" Name="Open-Shell" Language="1033" Version="$(env.CS_VERSION)" Manufacturer="The Open-Shell Team" UpgradeCode="$(var.CS_UPGRADE)">
-		<Package Description="Open-Shell" Comments="Start Menu Replacement" InstallerVersion="500" Compressed="yes" Platform="$(var.CS_PLATFORM)" />
+	<Product Id="*" Name="Open-Shell L2K Fork" Language="1033" Version="$(env.CS_VERSION)" Manufacturer="L2K" UpgradeCode="$(var.CS_UPGRADE)">
+		<Package Description="Open-Shell L2K Fork" Comments="Start Menu Replacement" InstallerVersion="500" Compressed="yes" Platform="$(var.CS_PLATFORM)" />
 		<Media Id="1" Cabinet="cshell.cab" EmbedCab="yes" CompressionLevel="high" />
 		<Media Id="2" Cabinet="simple.cab" EmbedCab="yes" CompressionLevel="high" />
 		<PropertyRef Id="WIX_NATIVE_MACHINE" />
@@ -53,7 +53,7 @@
 			<Directory Id="SystemFolder" />
 			<Directory Id="System64Folder" />
 		</Directory>
-		<Feature Id="OpenShell" Level="1" Title="Open-Shell" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Absent="disallow" Display="expand"  Description="!(loc.OpenShellDesc)">
+		<Feature Id="OpenShell" Level="1" Title="Open-Shell L2K Fork" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Absent="disallow" Display="expand"  Description="!(loc.OpenShellDesc)">
 			<ComponentRef Id="OpenShell.chm" />
 			<ComponentRef Id="OpenShellReadme.rtf" />
 			<ComponentRef Id="OpenShell" />
@@ -403,8 +403,8 @@
 				<Control Type="Icon" Id="Icon1" Width="12" Height="12" X="7" Y="203" Hidden="yes" Text="web.ico">
 					<Condition Action="show">NOT Installed</Condition>
 				</Control>
-				<Control Type="Hyperlink" Id="Link1" Width="131" Height="10" X="22" Y="204" Hidden="yes" ToolTip="https://open-shell.github.io/Open-Shell-Menu">
-					<Text><![CDATA[<a href="https://open-shell.github.io/Open-Shell-Menu">!(loc.WebLink)</a>]]></Text>
+				<Control Type="Hyperlink" Id="Link1" Width="131" Height="10" X="22" Y="204" Hidden="yes" ToolTip="https://github.com/legion2000SR/Open-Shell-Menu">
+					<Text><![CDATA[<a href="https://github.com/legion2000SR/Open-Shell-Menu">!(loc.WebLink)</a>]]></Text>
 					<Condition Action="show">NOT Installed</Condition>
 				</Control>
 			</Dialog>
@@ -674,9 +674,9 @@
 		<Property Id="ApplicationFolderName" Value="Open-Shell" />
 		<Property Id="WixAppFolder" Value="WixPerMachineFolder" />
 		<Property Id="ALLUSERS" Value="1" />
-		<Property Id="ARPHELPLINK" Value="https://github.com/Open-Shell/Open-Shell-Menu/issues" />
+		<Property Id="ARPHELPLINK" Value="https://github.com/legion2000SR/Open-Shell-Menu/issues" />
 		<Property Id="ARPSIZE" Value="9000" />
-		<Property Id="ARPURLINFOABOUT" Value="https://open-shell.github.io/Open-Shell-Menu" />
+		<Property Id="ARPURLINFOABOUT" Value="https://github.com/legion2000SR/Open-Shell-Menu" />
 		<Property Id="ARPNOMODIFY" Value="1" />
 		<Property Id="ARPNOREPAIR" Value="1" />
 		<Property Id="START_MENU_FOLDER" Value="1" />
