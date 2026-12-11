@@ -32,10 +32,11 @@ jobs:
             test "$merged" = true || { echo "Required PR #${number} is not merged" >&2; exit 1; }
           done
           gh api "repos/${GITHUB_REPOSITORY}/contents/Src/Localization/English/OpenShellEULA.rtf?ref=master" --jq .content |
-            base64 -d | grep -aFq "github.com/legion2000SR/Open-Shell-Menu" || {
-              echo "Master does not contain L2K installer licence attribution" >&2
-              exit 1
-            }
+            base64 -d > /tmp/l2k-master-eula.rtf
+          grep -aFq "github.com/legion2000SR/Open-Shell-Menu" /tmp/l2k-master-eula.rtf || {
+            echo "Master does not contain L2K installer licence attribution" >&2
+            exit 1
+          }
           master_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/master" --jq .sha)"
           echo "master_sha=$master_sha" >> "$GITHUB_OUTPUT"
           run_id=""
