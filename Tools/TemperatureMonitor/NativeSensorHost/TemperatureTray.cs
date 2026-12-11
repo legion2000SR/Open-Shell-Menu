@@ -25,6 +25,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
     private readonly CancellationTokenSource stop = new();
     private readonly AutoResetEvent settingsChanged = new(false);
+    private EventWaitHandle? elevationHandoff;
     private readonly Thread sensorThread;
     private SensorSnapshot latest = SensorSnapshot.Unavailable;
     private MonitorOptions settings = MonitorOptions.Load();
@@ -38,6 +39,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private int resetBackendRequested;
     private bool elevationOfferAttempted;
     private bool elevationPromptOpen;
+    private bool startupConfigurationInProgress;
     private readonly bool isElevated = IsProcessElevated();
 
     private static bool IsProcessElevated()
@@ -74,6 +76,20 @@ internal sealed class TemperatureTray : ApplicationContext
     internal TemperatureTray(int parentPid)
     {
         this.parentPid = parentPid;
+        if (!isElevated)
+        {
+            try
+            {
+                elevationHandoff = new EventWaitHandle(
+                    false, EventResetMode.AutoReset,
+                    ElevatedStartupTask.HandoffEventName);
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log(
+                    "Could not create tray elevation handoff signal: " + error);
+            }
+        }
         enabledItem = new ToolStripMenuItem("Enable temperature monitor");
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
@@ -117,12 +133,27 @@ internal sealed class TemperatureTray : ApplicationContext
         sensorThread.Start();
         displayTimer.Tick += (_, _) =>
         {
+            // A UAC-approved scheduled task has started an elevated copy of
+            // this helper. Release the normal tray cleanly so its mutex and
+            // two icons can transfer without touching StartMenu or Explorer.
+            if (!isElevated && elevationHandoff?.WaitOne(0) == true)
+            {
+                TemperatureDiagnostics.Log("Normal tray released for elevated sensor helper.");
+                ExitThread();
+                return;
+            }
+
             if (parentPid > 0 && !ParentAlive(parentPid))
             {
                 ExitThread();
                 return;
             }
             UpdateDisplay();
+            if (!startupConfigurationInProgress &&
+                settings.ElevatedStartupEnabled != settings.ElevatedStartupConfigured)
+            {
+                _ = SynchronizeElevatedStartupAsync();
+            }
             // Only offer setup after three *successful hardware polls* with
             // genuinely missing CPU temperatures. Never prompt at launch,
             // never prompt for a failed hardware backend, and never restart
@@ -140,6 +171,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 }
                 else if (!elevationOfferAttempted && !elevationPromptOpen &&
                     !isElevated && !settings.ElevationAutoOfferDismissed &&
+                    !settings.ElevatedStartupEnabled &&
                     PawnIoDriverSetup.IsCompatibleInstalled())
                 {
                     elevationOfferAttempted = true;
@@ -179,6 +211,107 @@ internal sealed class TemperatureTray : ApplicationContext
         MonitorOptions.Save(name, value ? 1 : 0);
         settingsChanged.Set();
         UpdateDisplay();
+    }
+
+    private async Task SynchronizeElevatedStartupAsync()
+    {
+        if (exiting || startupConfigurationInProgress)
+            return;
+
+        startupConfigurationInProgress = true;
+        bool desired = settings.ElevatedStartupEnabled;
+        bool configured = settings.ElevatedStartupConfigured;
+        try
+        {
+            if (desired == configured)
+                return;
+
+            if (desired)
+            {
+                var consent = MessageBox.Show(
+                    "Allow the Open-Shell temperature sensor helper to run " +
+                    "with administrator privileges automatically whenever " +
+                    "you sign in to Windows?\n\n" +
+                    "This creates an elevated Windows Task Scheduler entry. " +
+                    "The executable stays inside Program Files; StartMenu " +
+                    "and Explorer remain non-elevated. No new program or " +
+                    "script is installed.\n\n" +
+                    "Windows will request administrator approval now, but " +
+                    "not at subsequent sign-ins. This grants the sensor " +
+                    "helper elevated access at every sign-in until disabled.",
+                    "Open-Shell automatic sensor access",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (consent != DialogResult.Yes)
+                {
+                    MonitorOptions.Save("TempElevatedStartup", 0);
+                    return;
+                }
+            }
+
+            string sid;
+            using (var identity = WindowsIdentity.GetCurrent())
+                sid = identity.User?.Value ??
+                    throw new InvalidOperationException("Windows account ID is unavailable.");
+
+            string executable = Environment.ProcessPath ??
+                Path.Combine(AppContext.BaseDirectory, "NativeSensorHost.exe");
+            if (!File.Exists(executable))
+                throw new FileNotFoundException("Cannot locate the installed sensor helper.", executable);
+
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = executable,
+                Arguments = "--configure-startup " +
+                    (desired ? "enable " : "disable ") + sid,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            }) ?? throw new InvalidOperationException("Windows did not open the administrator task setup.");
+
+            await process.WaitForExitAsync(stop.Token);
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException(
+                    "Windows could not " + (desired ? "register" : "remove") +
+                    " the elevated sensor startup task. The Windows sign-in " +
+                    "account must have administrator rights.");
+
+            MonitorOptions.Save("TempElevatedStartupConfigured", desired ? 1 : 0);
+            if (!exiting)
+                MessageBox.Show(
+                    desired
+                        ? "Automatic elevated sensor startup is enabled. From the next " +
+                          "Windows sign-in, the temperature icons will start without " +
+                          "a new UAC prompt."
+                        : "Automatic elevated sensor startup has been disabled. " +
+                          "This change takes effect at your next Windows sign-in.",
+                    "Open-Shell temperature monitor",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            TemperatureDiagnostics.Log("Automatic elevated startup setup declined.");
+            MonitorOptions.Save("TempElevatedStartup", configured ? 1 : 0);
+        }
+        catch (OperationCanceledException)
+        {
+            // Closing Open-Shell can cancel pending task configuration.
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Automatic elevated startup setup failed: " + error);
+            MonitorOptions.Save("TempElevatedStartup", configured ? 1 : 0);
+            if (!exiting)
+                MessageBox.Show(
+                    "Could not configure automatic administrator access.\n\n" +
+                    error.Message + "\n\nThe existing temperature monitor is unchanged.",
+                    "Open-Shell temperature monitor",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            startupConfigurationInProgress = false;
+        }
     }
 
     private async Task OfferPawnIoSetupAsync(bool automatic = false)
@@ -635,6 +768,7 @@ internal sealed class TemperatureTray : ApplicationContext
             ownedCpuIcon?.Dispose();
             ownedGpuIcon?.Dispose();
             menu.Dispose();
+            elevationHandoff?.Dispose();
             // The background worker owns the sensor driver. It is marked
             // background so it cannot hold up shutdown if the driver stalls.
         }
