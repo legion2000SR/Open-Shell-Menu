@@ -863,6 +863,10 @@
 #define IDS_TEMP_MONITOR_ALERT_TIP           7214
 #define IDS_TEMP_MONITOR_TOOLTIP             7215
 #define IDS_TEMP_MONITOR_TOOLTIP_TIP         7216
+#define IDS_TEMP_MONITOR_CPU_COLOR           7217
+#define IDS_TEMP_MONITOR_CPU_COLOR_TIP       7218
+#define IDS_TEMP_MONITOR_GPU_COLOR           7219
+#define IDS_TEMP_MONITOR_GPU_COLOR_TIP       7220
 
 // Next default values for new objects
 // 
