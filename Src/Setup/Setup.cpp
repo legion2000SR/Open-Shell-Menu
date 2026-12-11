@@ -110,17 +110,15 @@ static void RestoreExplorerShellIfNeeded( bool wasRunning )
 	}
 }
 
-static void WriteFileXOR( HANDLE hFile, const unsigned char *buf, int size )
+static bool WriteFileXOR( HANDLE hFile, const unsigned char *buf, int size )
 {
-	if (size>0)
-	{
-		std::vector<unsigned char> buf2;
-		buf2.reserve(size);
-		for (int i=0;i<size;i++)
-			buf2.push_back(buf[i]^0xFF);
-		DWORD q;
-		WriteFile(hFile,&buf2[0],size,&q,NULL);
-	}
+	if (size<=0) return true;
+	std::vector<unsigned char> buf2;
+	buf2.reserve(size);
+	for (int i=0;i<size;i++)
+		buf2.push_back(buf[i]^0xFF);
+	DWORD written=0;
+	return WriteFile(hFile,&buf2[0],size,&written,NULL) && written==(DWORD)size;
 }
 
 // Use a per-user, uniquely named MSI rather than the shared ProgramData root.
@@ -326,6 +324,7 @@ static int ExtractMsi( HINSTANCE hInstance, const wchar_t *msiName, ExtractType 
 		}
 		return ERR_MSI_EXTRACTFAIL;
 	}
+	bool writeOk=true;
 	if (extractType==x64)
 	{
 		int start=0;
@@ -334,13 +333,13 @@ static int ExtractMsi( HINSTANCE hInstance, const wchar_t *msiName, ExtractType 
 		{
 			const Chunk &chunk=pChunks[i];
 			if (start<chunk.start2)
-				WriteFileXOR(hFile,pRes64+pos,chunk.start2-start);
-			WriteFileXOR(hFile,pRes32+chunk.start1,chunk.len);
+				writeOk=WriteFileXOR(hFile,pRes64+pos,chunk.start2-start) && writeOk;
+			writeOk=WriteFileXOR(hFile,pRes32+chunk.start1,chunk.len) && writeOk;
 			pos+=chunk.start2-start;
 			start=chunk.start2+chunk.len;
 		}
 		if (pos<size64)
-			WriteFileXOR(hFile,pRes64+pos,size64-pos);
+			writeOk=WriteFileXOR(hFile,pRes64+pos,size64-pos) && writeOk;
 	}
 	else if (extractType==ARM64)
 	{
@@ -350,19 +349,19 @@ static int ExtractMsi( HINSTANCE hInstance, const wchar_t *msiName, ExtractType 
 		{
 			const Chunk &chunk=pChunks[i];
 			if (start<chunk.start2)
-				WriteFileXOR(hFile,pResArm64+pos,chunk.start2-start);
-			WriteFileXOR(hFile,pRes32+chunk.start1,chunk.len);
+				writeOk=WriteFileXOR(hFile,pResArm64+pos,chunk.start2-start) && writeOk;
+			writeOk=WriteFileXOR(hFile,pRes32+chunk.start1,chunk.len) && writeOk;
 			pos+=chunk.start2-start;
 			start=chunk.start2+chunk.len;
 		}
 		if (pos<sizeArm64)
-			WriteFileXOR(hFile,pResArm64+pos,sizeArm64-pos);
+			writeOk=WriteFileXOR(hFile,pResArm64+pos,sizeArm64-pos) && writeOk;
 	}
 	else
 	{
-		WriteFileXOR(hFile,pRes32,size32);
+		writeOk=WriteFileXOR(hFile,pRes32,size32) && writeOk;
 	}
-	CloseHandle(hFile);
+	CloseHandle(hFile) && writeOk;
 
 	return 0;
 }
