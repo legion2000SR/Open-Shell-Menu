@@ -1225,7 +1225,7 @@ BEGIN
     IDS_DPI_OVERRIDE_TIP    "Select a different DPI value to be used by the menu. The setting controls the size of the menu icons, text, and other graphical elements. The acceptable values are between 96 and 480. Use 0 to disable the override."
     IDS_ENABLE_TOUCH        "Enable touch features"
     IDS_ENABLE_TOUCH_TIP    "When this is checked, the start menu will enable its touch and stylus features."
-    IDS_METRO_SETTINGS10    "Windows 10 Settings"
+    IDS_METRO_SETTINGS10    "Windows 11 Settings"
     IDS_MOUSE_MONITOR2      "Open Windows Start menu on monitor with the mouse"
     IDS_MOUSE_MONITOR_TIP2  "When this is checked, pressing Shift+Win will open the Windows Start menu on the same monitor as the mouse pointer"
     IDS_PIC_PATH            "User picture"
