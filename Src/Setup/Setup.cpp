@@ -123,6 +123,40 @@ static void WriteFileXOR( HANDLE hFile, const unsigned char *buf, int size )
 	}
 }
 
+// Use a per-user, uniquely named MSI rather than the shared ProgramData root.
+// Standard users do not generally have write access to C:\\ProgramData.
+// Reserve the name with GetTempFileName, then rename it to an .msi file
+// before extraction so two installers cannot overwrite one another.
+static bool MakeTemporaryMsiPath( wchar_t *msiPath, size_t capacity )
+{
+	wchar_t tempDir[_MAX_PATH]={};
+	DWORD len=GetTempPathW(_countof(tempDir),tempDir);
+	if (!len || len>=_countof(tempDir))
+		return false;
+
+	wchar_t reserved[_MAX_PATH]={};
+	if (!GetTempFileNameW(tempDir,L"L2K",0,reserved))
+		return false;
+
+	// Append the MSI extension while preserving a unique, reserved name.
+	if (wcslen(reserved)+4>=capacity)
+	{
+		DeleteFileW(reserved);
+		SetLastError(ERROR_BUFFER_OVERFLOW);
+		return false;
+	}
+	wcscpy_s(msiPath,capacity,reserved);
+	wcscat_s(msiPath,capacity,L".msi");
+	if (!MoveFileW(reserved,msiPath))
+	{
+		DWORD error=GetLastError();
+		DeleteFileW(reserved);
+		SetLastError(error);
+		return false;
+	}
+	return true;
+}
+
 static int ExtractMsi( HINSTANCE hInstance, const wchar_t *msiName, ExtractType extractType, bool bQuiet )
 {
 	void *pRes=NULL;
@@ -355,6 +389,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 
 	ExtractType extractType=None;
 	bool bQuiet=false;
+	bool bVerifyDefaultExtract=false;
 	for (;count>0;count--,params++)
 	{
 		if (_wcsicmp(params[0],L"help")==0 || _wcsicmp(params[0],L"/help")==0 || _wcsicmp(params[0],L"/h")==0 || _wcsicmp(params[0],L"/?")==0)
@@ -373,6 +408,8 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 			extractType=x64;
 		if (_wcsicmp(params[0],L"extractARM64")==0)
 			extractType=ARM64;
+		if (_wcsicmp(params[0],L"--verify-default-extract")==0)
+			bVerifyDefaultExtract=true;
 		if (_wcsicmp(params[0],L"/qn")==0 || _wcsicmp(params[0],L"/q")==0 || _wcsicmp(params[0],L"/quiet")==0 || _wcsicmp(params[0],L"/passive")==0)
 		{
 			bQuiet=true;
@@ -449,11 +486,33 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		extractType=x64?ExtractType::x64:x86;
 	}
 
-	wchar_t msiName[_MAX_PATH];
-	Sprintf(msiName,_countof(msiName),L"%%ALLUSERSPROFILE%%\\OpenShellSetup%s_%d_%d_%d.msi",(extractType==x86?L"32":(extractType==x64?L"64":L"ARM64")),HIWORD(pVer->dwProductVersionMS),LOWORD(pVer->dwProductVersionMS),HIWORD(pVer->dwProductVersionLS));
-	DoEnvironmentSubst(msiName,_countof(msiName));
+	wchar_t msiName[_MAX_PATH]={};
+	if (!MakeTemporaryMsiPath(msiName,_countof(msiName)))
+	{
+		DWORD error=GetLastError();
+		if (!bQuiet)
+		{
+			wchar_t strTitle[256];
+			if (!LoadString(hInstance,IDS_APP_TITLE,strTitle,_countof(strTitle))) strTitle[0]=0;
+			wchar_t message[384];
+			Sprintf(message,_countof(message),L"Cannot prepare a temporary installer in your user profile (Windows error %lu). Check your TEMP folder permissions and available disk space.",error);
+			MessageBox(NULL,message,strTitle,MB_OK|MB_ICONERROR);
+		}
+		return ERR_MSI_EXTRACTFAIL;
+	}
 	int ex=ExtractMsi(hInstance,msiName,extractType,bQuiet);
-	if (ex) return ex;
+	if (ex)
+	{
+		DeleteFileW(msiName);
+		return ex;
+	}
+	// CI exercises this exact normal-installation extraction path, without
+	// invoking msiexec or modifying the machine.
+	if (bVerifyDefaultExtract)
+	{
+		DeleteFileW(msiName);
+		return 0;
+	}
 
 	wchar_t cmdLine[2048];
 	if (wcsstr(lpCmdLine,L"%MSI%") || wcsstr(lpCmdLine,L"%msi%"))
