@@ -198,6 +198,21 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         try
         {
+            // Never launch the Start menu from our elevated sensor process:
+            // it would inherit administrator rights, needlessly elevating
+            // Open-Shell UI. The normal Start-button Settings entry remains
+            // available without elevation.
+            if (IsProcessElevated())
+            {
+                MessageBox.Show(
+                    "To keep the Start menu running with normal Windows " +
+                    "permissions, open Open-Shell Settings by right-clicking " +
+                    "the Start button and choosing Settings.",
+                    "Open-Shell Settings",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
             var path = Path.Combine(AppContext.BaseDirectory, "StartMenu.exe");
             if (File.Exists(path))
                 Process.Start(new ProcessStartInfo(path, "-settings")
