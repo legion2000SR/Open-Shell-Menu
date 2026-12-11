@@ -1,4 +1,4 @@
-name: Reissue L2K v0.0.1 branded installer
+name: Refresh v0.0.1 L2K release notes
 
 on:
   push:
@@ -7,63 +7,12 @@ on:
 
 permissions:
   contents: write
-  actions: read
-  pull-requests: read
-
-concurrency:
-  group: first-l2k-preview
-  cancel-in-progress: false
 
 jobs:
-  publish:
+  update-notes:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
     steps:
-      - name: Verify branded Windows build and merged source
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 90); do
-            conclusion="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48818795113 --jq '.conclusion // "pending"')"
-            merged="$(gh api repos/${GITHUB_REPOSITORY}/pulls/20 --jq .merged)"
-            if [[ "$conclusion" == success && "$merged" == true ]]; then
-              sha="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48818795113 --jq .head_sha)"
-              test "$sha" = "3c893305612c10d12d3f7e3eddb0689b304d0f16"
-              echo "Validated branded Windows installer and merged PR #20"
-              exit 0
-            fi
-            if [[ "$conclusion" == failure || "$conclusion" == cancelled ]]; then
-              echo "Windows build did not pass: $conclusion" >&2
-              exit 1
-            fi
-            echo "Checking build/merge readiness ($i/90): Windows=$conclusion PR_merged=$merged"
-            sleep 20
-          done
-          echo "Timed out verifying branded build and merged PR" >&2
-          exit 1
-
-      - name: Retrieve validated installer from PR #20
-        uses: actions/download-artifact@v8
-        with:
-          name: OpenShellSetup_0_0_1-pr-3c89330.exe
-          run-id: 48818795113
-          github-token: ${{ github.token }}
-          path: release-asset
-
-      - name: Prepare branded installer and checksum
-        shell: bash
-        run: |
-          set -euo pipefail
-          src="release-asset/OpenShellSetup_0_0_1-pr-3c89330.exe"
-          test -f "$src"
-          test "$(stat -c%s "$src")" -gt 10000000
-          mv "$src" "release-asset/OpenShellL2KFork-v0.0.1-x64.exe"
-          cd release-asset
-          sha256sum OpenShellL2KFork-v0.0.1-x64.exe > SHA256SUMS.txt
-
-      - name: Replace v0.0.1 installer and release notes
+      - name: Fetch notes from master and update existing release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,9 +21,6 @@ jobs:
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/contents/RELEASE_NOTES.md?ref=master" --jq .content | base64 -d > RELEASE_NOTES.md
           test -s RELEASE_NOTES.md
-          gh release upload v0.0.1 release-asset/OpenShellL2KFork-v0.0.1-x64.exe release-asset/SHA256SUMS.txt --clobber
-          gh release delete-asset v0.0.1 OpenShellSetup_0_0_1-pr-8d6fc3f.exe --yes || true
-          master_sha="$(gh api repos/${GITHUB_REPOSITORY}/commits/master --jq .sha)"
-          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/v0.0.1" -f sha="$master_sha" -F force=true >/dev/null
-          gh release edit v0.0.1 --title "Open-Shell L2K Fork v0.0.1 — First preview" --notes-file RELEASE_NOTES.md --prerelease
-          echo "Reissued branded v0.0.1 from merged source $master_sha"
+          grep -Fq "Performance and responsiveness highlights" RELEASE_NOTES.md
+          gh release edit v0.0.1 --notes-file RELEASE_NOTES.md
+          echo "Updated v0.0.1 release notes without touching its tag, installer or checksums"
