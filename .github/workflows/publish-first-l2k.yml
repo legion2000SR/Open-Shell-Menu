@@ -1,4 +1,4 @@
-name: Publish first L2K preview
+name: Reissue L2K v0.0.1 branded installer
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   actions: read
+  pull-requests: read
 
 concurrency:
   group: first-l2k-preview
@@ -16,55 +17,63 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
-      - name: Check out release sources
-        uses: actions/checkout@v6
-
-      - name: Verify original validated installer build
+      - name: Verify branded Windows build and merged source
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           set -euo pipefail
-          actual="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48806739368 --jq .head_sha)"
-          test "$actual" = "8d6fc3fa953b089f419966a9d851f05c1cbc68dc"
-          outcome="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48806739368 --jq .conclusion)"
-          test "$outcome" = "success"
-          echo "Validated build SHA $actual; CI result $outcome"
+          for i in $(seq 1 90); do
+            conclusion="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48818795113 --jq '.conclusion // "pending"')"
+            merged="$(gh api repos/${GITHUB_REPOSITORY}/pulls/20 --jq .merged)"
+            if [[ "$conclusion" == success && "$merged" == true ]]; then
+              sha="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48818795113 --jq .head_sha)"
+              test "$sha" = "3c893305612c10d12d3f7e3eddb0689b304d0f16"
+              echo "Validated branded Windows installer and merged PR #20"
+              exit 0
+            fi
+            if [[ "$conclusion" == failure || "$conclusion" == cancelled ]]; then
+              echo "Windows build did not pass: $conclusion" >&2
+              exit 1
+            fi
+            echo "Checking build/merge readiness ($i/90): Windows=$conclusion PR_merged=$merged"
+            sleep 20
+          done
+          echo "Timed out verifying branded build and merged PR" >&2
+          exit 1
 
-      - name: Download validated Windows x64 installer
+      - name: Retrieve validated installer from PR #20
         uses: actions/download-artifact@v8
         with:
-          name: OpenShellSetup_0_0_1-pr-8d6fc3f.exe
-          run-id: 48806739368
+          name: OpenShellSetup_0_0_1-pr-3c89330.exe
+          run-id: 48818795113
           github-token: ${{ github.token }}
           path: release-asset
 
-      - name: Verify installer asset and record SHA-256
+      - name: Prepare branded installer and checksum
         shell: bash
         run: |
           set -euo pipefail
-          exe="release-asset/OpenShellSetup_0_0_1-pr-8d6fc3f.exe"
-          test -f "$exe"
-          test "$(stat -c%s "$exe")" -gt 10000000
-          sha256sum "$exe" | tee release-asset/SHA256SUMS.txt
-          test -s RELEASE_NOTES.md
+          src="release-asset/OpenShellSetup_0_0_1-pr-3c89330.exe"
+          test -f "$src"
+          test "$(stat -c%s "$src")" -gt 10000000
+          mv "$src" "release-asset/OpenShellL2KFork-v0.0.1-x64.exe"
+          cd release-asset
+          sha256sum OpenShellL2KFork-v0.0.1-x64.exe > SHA256SUMS.txt
 
-      - name: Create public preview release
+      - name: Replace v0.0.1 installer and release notes
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view v0.0.1 >/dev/null 2>&1; then
-            echo "Updating notes for existing v0.0.1 preview; installer and tag remain unchanged."
-            gh release edit v0.0.1 --notes-file RELEASE_NOTES.md
-            exit 0
-          fi
-          gh release create v0.0.1 \
-            release-asset/OpenShellSetup_0_0_1-pr-8d6fc3f.exe \
-            release-asset/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" \
-            --title "Open-Shell L2K Fork v0.0.1 — First preview" \
-            --notes-file RELEASE_NOTES.md \
-            --prerelease
+          gh api "repos/${GITHUB_REPOSITORY}/contents/RELEASE_NOTES.md?ref=master" --jq .content | base64 -d > RELEASE_NOTES.md
+          test -s RELEASE_NOTES.md
+          gh release upload v0.0.1 release-asset/OpenShellL2KFork-v0.0.1-x64.exe release-asset/SHA256SUMS.txt --clobber
+          gh release delete-asset v0.0.1 OpenShellSetup_0_0_1-pr-8d6fc3f.exe --yes || true
+          master_sha="$(gh api repos/${GITHUB_REPOSITORY}/commits/master --jq .sha)"
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/v0.0.1" -f sha="$master_sha" -F force=true >/dev/null
+          gh release edit v0.0.1 --title "Open-Shell L2K Fork v0.0.1 — First preview" --notes-file RELEASE_NOTES.md --prerelease
+          echo "Reissued branded v0.0.1 from merged source $master_sha"
