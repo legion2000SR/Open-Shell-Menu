@@ -867,6 +867,8 @@
 #define IDS_TEMP_MONITOR_CPU_COLOR_TIP       7218
 #define IDS_TEMP_MONITOR_GPU_COLOR           7219
 #define IDS_TEMP_MONITOR_GPU_COLOR_TIP       7220
+#define IDS_TEMP_MONITOR_AUTOSTART           7221
+#define IDS_TEMP_MONITOR_AUTOSTART_TIP       7222
 
 // Next default values for new objects
 // 
