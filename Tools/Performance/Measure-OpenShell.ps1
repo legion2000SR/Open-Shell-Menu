@@ -117,7 +117,7 @@ for ($i = 1; $i -le $Iterations; $i++) {
     $sw.Stop()
     if (-not $found) {
         [L2KPerf.Native]::Escape()
-        throw "Trial $i: Open-Shell menu did not become visible within $OpenTimeoutMs ms. Verify Ctrl+Esc opens Open-Shell (not Windows Start), the interactive session, and the Start menu configuration. No latency result was recorded."
+        throw "Trial ${i}: Open-Shell menu did not become visible within $OpenTimeoutMs ms. Verify Ctrl+Esc opens Open-Shell (not Windows Start), the interactive session, and the Start menu configuration. No latency result was recorded."
     }
     $latencies.Add($sw.Elapsed.TotalMilliseconds)
     $measurements += Read-Stats
@@ -128,7 +128,7 @@ for ($i = 1; $i -le $Iterations; $i++) {
         if (-not [L2KPerf.Native]::MenuVisible()) { $closed = $true; break }
         Start-Sleep -Milliseconds 5
     }
-    if (-not $closed) { throw "Trial $i: menu did not close cleanly." }
+    if (-not $closed) { throw "Trial ${i}: menu did not close cleanly." }
     Start-Sleep -Milliseconds 150
 }
 $orderedTimes = [double[]]@($latencies | Sort-Object)
