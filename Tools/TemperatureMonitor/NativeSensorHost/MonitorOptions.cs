@@ -32,20 +32,15 @@ internal sealed class MonitorOptions
             result.ElevationAutoOfferDismissed = Value(key, "TempElevationAutoOfferDismissed", 0) != 0;
             result.RefreshSeconds = Math.Clamp(Value(key, "TempRefreshSeconds", 2), 1, 30);
             result.WarningThreshold = Math.Clamp(Value(key, "TempWarningThreshold", 85), 30, 115);
-            int originalTextColor = Value(key, "TempTextColor", 0xFFFFFF);
-            result.TextColor = FromColorRef(originalTextColor);
+            result.TextColor = FromColorRef(Value(key, "TempTextColor", 0xFFFFFF));
 
-            // Prefer separate per-device colours. On first upgrade honour an
-            // existing user-selected shared colour rather than silently
-            // overwriting it. The old white default means aqua CPU/gold GPU.
-            int defaultCpu = originalTextColor == 0xFFFFFF
-                ? ColorTranslator.ToWin32(Color.Aqua) : originalTextColor;
-            int defaultGpu = originalTextColor == 0xFFFFFF
-                ? ColorTranslator.ToWin32(Color.Gold) : originalTextColor;
+            // These default COLORREF values must exactly match the native
+            // Open-Shell Settings defaults. Both settings are now editable
+            // in Settings -> Temperature Monitor, not the tray menu.
             result.CpuNumberColor = FromColorRef(
-                Value(key, "TempCpuNumberColor", defaultCpu));
+                Value(key, "TempCpuNumberColor", 0xFFFF00)); // aqua
             result.GpuNumberColor = FromColorRef(
-                Value(key, "TempGpuNumberColor", defaultGpu));
+                Value(key, "TempGpuNumberColor", 0x00D7FF)); // gold
             result.WarningColor = FromColorRef(Value(key, "TempWarningColor", 0x6060FF));
         }
         catch (Exception)
@@ -63,42 +58,6 @@ internal sealed class MonitorOptions
             key?.SetValue(name, value, RegistryValueKind.DWord);
         }
         catch (Exception) { /* Settings may be managed by policy. */ }
-    }
-
-    public static bool TrySaveNumberColor(bool cpu, Color value)
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(SettingsKey, true);
-            if (key == null)
-                return false;
-
-            key.SetValue(cpu ? "TempCpuNumberColor" : "TempGpuNumberColor",
-                ColorTranslator.ToWin32(value), RegistryValueKind.DWord);
-            return true;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    public static bool TryResetNumberColors()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(SettingsKey, true);
-            if (key == null)
-                return true;
-
-            key.DeleteValue("TempCpuNumberColor", throwOnMissingValue: false);
-            key.DeleteValue("TempGpuNumberColor", throwOnMissingValue: false);
-            return true;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
     }
 
     private static int Value(RegistryKey? key, string name, int fallback)
