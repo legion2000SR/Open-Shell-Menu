@@ -1,0 +1,836 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using System.Security.Principal;
+using System.ComponentModel;
+using LibreHardwareMonitor.Hardware;
+
+// Actual Windows notification-area icons; no overlay, and no CLR in Explorer.
+internal sealed class TemperatureTray : ApplicationContext
+{
+    private readonly int parentPid;
+    private readonly NotifyIcon cpuIcon;
+    private readonly NotifyIcon gpuIcon;
+    private readonly ContextMenuStrip menu = new();
+    private readonly ToolStripMenuItem enabledItem;
+    private readonly ToolStripMenuItem cpuItem;
+    private readonly ToolStripMenuItem gpuItem;
+    private readonly ToolStripMenuItem pawnIoItem;
+    private readonly ToolStripMenuItem elevateReaderItem;
+    private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
+    private readonly CancellationTokenSource stop = new();
+    private readonly AutoResetEvent settingsChanged = new(false);
+    private EventWaitHandle? elevationHandoff;
+    private readonly Thread sensorThread;
+    private SensorSnapshot latest = SensorSnapshot.Unavailable;
+    private MonitorOptions settings = MonitorOptions.Load();
+    private Icon? ownedCpuIcon, ownedGpuIcon;
+    private string cpuState = "", gpuState = "";
+    private bool exiting;
+    private bool driverSetupRunning;
+    private bool driverPromptOpen;
+    private bool autoPromptAttempted;
+    private int missingCpuReadings;
+    private int resetBackendRequested;
+    private bool elevationOfferAttempted;
+    private bool elevationPromptOpen;
+    private bool startupConfigurationInProgress;
+    private readonly bool isElevated = IsProcessElevated();
+
+    private static bool IsProcessElevated()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity)
+                .IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception error)
+        {
+            // Restricted user tokens must not prevent the tray UI from
+            // starting. Treat unknown privilege state as unprivileged.
+            TemperatureDiagnostics.Log(
+                "Could not determine sensor helper elevation: " + error.GetType().Name);
+            return false;
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr icon);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindWindow(string className, string windowName);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr window, uint message,
+        UIntPtr wParam, IntPtr lParam);
+
+    internal TemperatureTray(int parentPid)
+    {
+        this.parentPid = parentPid;
+        if (!isElevated)
+        {
+            try
+            {
+                elevationHandoff = new EventWaitHandle(
+                    false, EventResetMode.AutoReset,
+                    ElevatedStartupTask.HandoffEventName);
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log(
+                    "Could not create tray elevation handoff signal: " + error);
+            }
+        }
+        enabledItem = new ToolStripMenuItem("Enable temperature monitor");
+        cpuItem = new ToolStripMenuItem("Show CPU temperature");
+        gpuItem = new ToolStripMenuItem("Show GPU temperature");
+        pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
+        elevateReaderItem = new ToolStripMenuItem("Run temperature monitor as administrator...");
+        enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
+        cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
+        gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
+        pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
+        elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
+        menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
+            new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
+            new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
+                null, (_, _) => OpenSettings()) });
+
+        cpuIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "Open-Shell CPU temperature",
+            ContextMenuStrip = menu
+        };
+        gpuIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "Open-Shell GPU temperature",
+            ContextMenuStrip = menu
+        };
+        cpuIcon.DoubleClick += (_, _) => OpenSettings();
+        gpuIcon.DoubleClick += (_, _) => OpenSettings();
+
+        // The icon state is set before hardware polling begins. Even if
+        // hardware access fails, enabled icons must remain visible with "--".
+        TemperatureDiagnostics.Log(
+            $"Tray starting with Enabled={settings.Enabled}, ShowCpu={settings.ShowCpu}, ShowGpu={settings.ShowGpu}, parent={parentPid}");
+        UpdateDisplay();
+        sensorThread = new Thread(ReadSensors)
+        {
+            Name = "Open-Shell temperature sensor worker",
+            IsBackground = true
+        };
+        sensorThread.Start();
+        displayTimer.Tick += (_, _) =>
+        {
+            // A UAC-approved scheduled task has started an elevated copy of
+            // this helper. Release the normal tray cleanly so its mutex and
+            // two icons can transfer without touching StartMenu or Explorer.
+            if (!isElevated && elevationHandoff?.WaitOne(0) == true)
+            {
+                TemperatureDiagnostics.Log("Normal tray released for elevated sensor helper.");
+                ExitThread();
+                return;
+            }
+
+            if (parentPid > 0 && !ParentAlive(parentPid))
+            {
+                ExitThread();
+                return;
+            }
+            UpdateDisplay();
+            if (!startupConfigurationInProgress &&
+                settings.ElevatedStartupEnabled != settings.ElevatedStartupConfigured)
+            {
+                _ = SynchronizeElevatedStartupAsync();
+            }
+            // Only offer setup after three *successful hardware polls* with
+            // genuinely missing CPU temperatures. Never prompt at launch,
+            // never prompt for a failed hardware backend, and never restart
+            // GPU sensing just because CPU is missing.
+            if (settings.Enabled && settings.ShowCpu &&
+                Volatile.Read(ref missingCpuReadings) >= 3)
+            {
+                if (!autoPromptAttempted && !driverPromptOpen &&
+                    !settings.PawnIoAutoOfferDismissed &&
+                    !PawnIoDriverSetup.IsCompatibleInstalled())
+                {
+                    autoPromptAttempted = true;
+                    TemperatureDiagnostics.Log("CPU remained N/A; offering optional PawnIO setup.");
+                    _ = OfferPawnIoSetupAsync(automatic: true);
+                }
+                else if (!elevationOfferAttempted && !elevationPromptOpen &&
+                    !isElevated && !settings.ElevationAutoOfferDismissed &&
+                    !settings.ElevatedStartupEnabled &&
+                    PawnIoDriverSetup.IsCompatibleInstalled())
+                {
+                    elevationOfferAttempted = true;
+                    TemperatureDiagnostics.Log("CPU N/A with PawnIO present: offering isolated sensor elevation.");
+                    OfferElevatedSensorAccess(automatic: true);
+                }
+            }
+        };
+        displayTimer.Start();
+        TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
+    }
+
+    private static bool ParentAlive(int pid)
+    {
+        try
+        {
+            using var parent = Process.GetProcessById(pid);
+            return !parent.HasExited;
+        }
+        catch { return false; }
+    }
+
+    private static void OpenSettings()
+    {
+        try
+        {
+            // StartMenu.exe already has a normal-privilege hidden control
+            // window, OpenShellMenu.CStartHookWindow. Reuse the *same*
+            // message path that its own "-settings" command uses instead
+            // of creating an elevated StartMenu.exe as a child of the
+            // administrator sensor helper.
+            //
+            // In StartMenu.cpp WM_OPEN = WM_USER + 10; in StartMenuDLL.h
+            // MSG_SETTINGS is the fourth enum item (value 3).
+            // The StartMenu process forwards this to the normal-privilege
+            // Explorer taskbar hook, which opens the native settings UI.
+            const uint openSettingsMessage = 0x0400 + 10;
+            const uint settingsCommand = 3;
+            IntPtr hook = FindWindow(
+                "OpenShellMenu.CStartHookWindow", "StartHookWindow");
+            if (hook != IntPtr.Zero && PostMessage(hook, openSettingsMessage,
+                new UIntPtr(settingsCommand), IntPtr.Zero))
+            {
+                TemperatureDiagnostics.Log(
+                    "Requested Open-Shell Settings through existing StartMenu window.");
+                return;
+            }
+
+            // If the menu is not running, only a normal-privilege sensor
+            // helper may launch Settings directly. Never spawn StartMenu.exe
+            // from the elevated sensor process: child privileges would be
+            // inherited and that could elevate the whole Start menu.
+            if (!IsProcessElevated())
+            {
+                string path = Path.Combine(
+                    AppContext.BaseDirectory, "StartMenu.exe");
+                if (File.Exists(path))
+                {
+                    Process.Start(new ProcessStartInfo(path, "-settings")
+                    {
+                        UseShellExecute = true
+                    });
+                    return;
+                }
+            }
+
+            TemperatureDiagnostics.Log(
+                "Open-Shell Settings request failed: normal StartMenu window unavailable.");
+            MessageBox.Show(
+                "Open-Shell's normal Start menu process is not running. " +
+                "Open Settings from the Start button after starting Open-Shell.",
+                "Open-Shell Settings", MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log(
+                "Could not open Open-Shell Settings: " + error);
+            MessageBox.Show(
+                "Could not open Open-Shell Settings. " + error.Message,
+                "Open-Shell Settings", MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+    }
+
+    private void SaveSetting(string name, bool value)
+    {
+        MonitorOptions.Save(name, value ? 1 : 0);
+        settingsChanged.Set();
+        UpdateDisplay();
+    }
+
+    private async Task SynchronizeElevatedStartupAsync()
+    {
+        if (exiting || startupConfigurationInProgress)
+            return;
+
+        startupConfigurationInProgress = true;
+        bool desired = settings.ElevatedStartupEnabled;
+        bool configured = settings.ElevatedStartupConfigured;
+        try
+        {
+            if (desired == configured)
+                return;
+
+            if (desired)
+            {
+                var consent = MessageBox.Show(
+                    "Allow the Open-Shell temperature sensor helper to run " +
+                    "with administrator privileges automatically whenever " +
+                    "you sign in to Windows?\n\n" +
+                    "This creates an elevated Windows Task Scheduler entry. " +
+                    "The executable stays inside Program Files; StartMenu " +
+                    "and Explorer remain non-elevated. No new program or " +
+                    "script is installed.\n\n" +
+                    "Windows will request administrator approval now, but " +
+                    "not at subsequent sign-ins. This grants the sensor " +
+                    "helper elevated access at every sign-in until disabled.",
+                    "Open-Shell automatic sensor access",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (consent != DialogResult.Yes)
+                {
+                    MonitorOptions.Save("TempElevatedStartup", 0);
+                    return;
+                }
+            }
+
+            string sid;
+            using (var identity = WindowsIdentity.GetCurrent())
+                sid = identity.User?.Value ??
+                    throw new InvalidOperationException("Windows account ID is unavailable.");
+
+            string executable = Environment.ProcessPath ??
+                Path.Combine(AppContext.BaseDirectory, "NativeSensorHost.exe");
+            if (!File.Exists(executable))
+                throw new FileNotFoundException("Cannot locate the installed sensor helper.", executable);
+
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = executable,
+                Arguments = "--configure-startup " +
+                    (desired ? "enable " : "disable ") + sid,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            }) ?? throw new InvalidOperationException("Windows did not open the administrator task setup.");
+
+            await process.WaitForExitAsync(stop.Token);
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException(
+                    "Windows could not " + (desired ? "register" : "remove") +
+                    " the elevated sensor startup task. The Windows sign-in " +
+                    "account must have administrator rights.");
+
+            MonitorOptions.Save("TempElevatedStartupConfigured", desired ? 1 : 0);
+            if (!exiting)
+                MessageBox.Show(
+                    desired
+                        ? "Automatic elevated sensor startup is enabled. From the next " +
+                          "Windows sign-in, the temperature icons will start without " +
+                          "a new UAC prompt."
+                        : "Automatic elevated sensor startup has been disabled. " +
+                          "This change takes effect at your next Windows sign-in.",
+                    "Open-Shell temperature monitor",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            TemperatureDiagnostics.Log("Automatic elevated startup setup declined.");
+            MonitorOptions.Save("TempElevatedStartup", configured ? 1 : 0);
+        }
+        catch (OperationCanceledException)
+        {
+            // Closing Open-Shell can cancel pending task configuration.
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Automatic elevated startup setup failed: " + error);
+            MonitorOptions.Save("TempElevatedStartup", configured ? 1 : 0);
+            if (!exiting)
+                MessageBox.Show(
+                    "Could not configure automatic administrator access.\n\n" +
+                    error.Message + "\n\nThe existing temperature monitor is unchanged.",
+                    "Open-Shell temperature monitor",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            startupConfigurationInProgress = false;
+        }
+    }
+
+    private async Task OfferPawnIoSetupAsync(bool automatic = false)
+    {
+        if (exiting || driverSetupRunning || driverPromptOpen)
+            return;
+
+        // Protect against overlapping dialogs, including WinForms reentrancy
+        // while a message box is displayed. The GPU polling thread continues.
+        driverPromptOpen = true;
+        pawnIoItem.Enabled = false;
+        try
+        {
+            if (PawnIoDriverSetup.IsCompatibleInstalled())
+            {
+                if (!automatic)
+                    MessageBox.Show(
+                        "PawnIO is already installed. If CPU is still N/A, Windows may " +
+                        "be restricting low-level sensor access. GPU monitoring is unaffected.",
+                        "Open-Shell CPU sensor access",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
+            {
+                TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
+                if (!automatic)
+                    MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            const string explanation =
+                "Open-Shell cannot read the CPU temperature sensors.\n\n" +
+                "Would you like to install the official PawnIO 2.2.0 Windows " +
+                "hardware-access driver bundled with Open-Shell?\n\n" +
+                "This installs a system-wide driver, not another temperature " +
+                "monitoring application. Windows will ask for administrator " +
+                "permission. You can decline and GPU monitoring will continue.";
+
+            var answer = MessageBox.Show(explanation, "Open-Shell CPU sensor access",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (automatic)
+            {
+                // A declined or failed attempt must not nag at every login.
+                // The tray command remains available for deliberate retries.
+                MonitorOptions.Save("TempPawnIoAutoOfferDismissed", 1);
+                TemperatureDiagnostics.Log("Automatic PawnIO offer answered: " + answer);
+            }
+
+            if (answer != DialogResult.Yes || exiting)
+                return;
+
+            driverSetupRunning = true;
+            DriverInstallResult result = await PawnIoDriverSetup.InstallWithConsentAsync();
+            TemperatureDiagnostics.Log("PawnIO setup result: " + result.Message);
+            if (!exiting)
+                MessageBox.Show(result.Message +
+                    (result.Success && !result.RebootRequired
+                        ? "\n\nIf CPU remains N/A, further sensor permissions may be needed."
+                        : ""),
+                    "Open-Shell CPU sensor access", MessageBoxButtons.OK,
+                    result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            if (result.Success && !result.RebootRequired && !exiting)
+            {
+                // One deliberate reset after successful driver installation.
+                // Never reset the backend for ordinary missing CPU samples.
+                Interlocked.Exchange(ref resetBackendRequested, 1);
+                settingsChanged.Set();
+            }
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("PawnIO setup UI failed: " + error);
+            if (!exiting)
+                MessageBox.Show("CPU sensor setup could not complete. " +
+                    "The GPU monitor is unaffected.",
+                    "Open-Shell CPU sensor access",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            driverSetupRunning = false;
+            driverPromptOpen = false;
+            if (!exiting)
+                pawnIoItem.Enabled = true;
+        }
+    }
+
+    private void OfferElevatedSensorAccess(bool automatic)
+    {
+        // Only elevate the standalone sensor helper, never StartMenu.exe or
+        // Explorer. Windows UAC handles the explicit privilege grant.
+        if (exiting || isElevated || elevationPromptOpen)
+            return;
+
+        elevationPromptOpen = true;
+        elevateReaderItem.Enabled = false;
+        try
+        {
+            var choice = MessageBox.Show(
+                "The PawnIO driver is installed, but the CPU temperature is not " +
+                "available to the normal Open-Shell sensor process.\n\n" +
+                "Run only the temperature monitor as administrator? Windows " +
+                "will request UAC approval. Open-Shell and Explorer remain " +
+                "non-administrator processes.\n\n" +
+                "You will need to approve this again after signing in. " +
+                "Choosing No keeps GPU monitoring running.",
+                "Open-Shell CPU temperature permissions",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+
+            if (automatic)
+            {
+                // Never nag on subsequent sign-ins. The manual tray command
+                // remains available if the user changes their mind.
+                MonitorOptions.Save("TempElevationAutoOfferDismissed", 1);
+            }
+
+            if (choice != DialogResult.Yes || exiting)
+                return;
+
+            string helperPath = Environment.ProcessPath ??
+                Path.Combine(AppContext.BaseDirectory, "NativeSensorHost.exe");
+            if (!File.Exists(helperPath))
+                throw new FileNotFoundException("Temperature sensor helper was not found.", helperPath);
+
+            // The existing single-instance mutex intentionally forces the
+            // elevated helper to wait until this normal helper has exited.
+            // Do not close the current icons until Windows has approved UAC
+            // and a replacement process has actually been created.
+            using Process? replacement = Process.Start(new ProcessStartInfo
+            {
+                FileName = helperPath,
+                Arguments = "--tray --parent " + parentPid,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            if (replacement == null)
+                throw new InvalidOperationException("Windows did not start the elevated monitor.");
+
+            TemperatureDiagnostics.Log(
+                "Elevated sensor helper launched; handing over tray monitoring.");
+            ExitThread();
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            TemperatureDiagnostics.Log("Elevation was cancelled; normal GPU monitoring continues.");
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Elevated sensor startup failed: " + error);
+            if (!exiting)
+                MessageBox.Show(
+                    "Could not start the temperature monitor as administrator. " +
+                    "Normal monitoring will continue.\n\n" + error.Message,
+                    "Open-Shell CPU temperature permissions",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            elevationPromptOpen = false;
+            if (!exiting)
+                elevateReaderItem.Enabled = true;
+        }
+    }
+
+    private void ReadSensors()
+    {
+        Computer? computer = null;
+        int activeMask = 0;
+        long retryAfter = 0;
+        long nextCpuDiagnostic = 0;
+        long nextGpuDiagnostic = 0;
+        int cpuNoReadingCount = 0;
+        WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
+        try
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var options = MonitorOptions.Load();
+                if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
+                {
+                    if (computer != null)
+                        try { computer.Close(); } catch { }
+                    computer = null;
+                    activeMask = 0;
+                    retryAfter = 0;
+                }
+                int requestedMask = options.Enabled
+                    ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0)
+                    : 0;
+                if (computer != null && requestedMask != activeMask)
+                {
+                    try { computer.Close(); } catch { }
+                    computer = null;
+                    activeMask = 0;
+                }
+
+                SensorSnapshot next = SensorSnapshot.Unavailable;
+                if (requestedMask != 0)
+                {
+                    if (computer == null && Environment.TickCount64 >= retryAfter)
+                    {
+                        var candidate = new Computer
+                        {
+                            IsCpuEnabled = (requestedMask & 1) != 0,
+                            IsGpuEnabled = (requestedMask & 2) != 0
+                        };
+                        try
+                        {
+                            candidate.Open();
+                            computer = candidate;
+                            activeMask = requestedMask;
+                            retryAfter = 0;
+                            TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
+                        }
+                        catch (Exception error)
+                        {
+                            TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
+                            try { candidate.Close(); } catch { }
+                            retryAfter = Environment.TickCount64 + 30000;
+                        }
+                    }
+
+                    if (computer != null)
+                    {
+                        try
+                        {
+                            next = SensorReader.Read(computer);
+                            if (options.ShowCpu && !next.Cpu.HasValue)
+                                cpuNoReadingCount = Math.Min(cpuNoReadingCount + 1, 3);
+                            else
+                                cpuNoReadingCount = 0;
+                            Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
+                            // Missing CPU sensors must never tear down a GPU
+                            // that is successfully reporting temperatures.
+                            // Continue polling until Windows grants sensor access.
+                            if (options.ShowCpu && !next.Cpu.HasValue &&
+                                Environment.TickCount64 >= nextCpuDiagnostic)
+                            {
+                                TemperatureDiagnostics.Log(
+                                    "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
+                                nextCpuDiagnostic = Environment.TickCount64 + 60000;
+                            }
+                            if (options.ShowGpu && !next.Gpu.HasValue &&
+                                Environment.TickCount64 >= nextGpuDiagnostic)
+                            {
+                                TemperatureDiagnostics.Log(
+                                    "GPU N/A: " + SensorReader.DescribeMissingGpu(computer));
+                                nextGpuDiagnostic = Environment.TickCount64 + 60000;
+                            }
+                        }
+                        catch (Exception error)
+                        {
+                            TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
+                            try { computer.Close(); } catch { }
+                            computer = null;
+                            activeMask = 0;
+                            retryAfter = Environment.TickCount64 + 30000;
+                        }
+                    }
+                }
+                else
+                {
+                    retryAfter = 0;
+                    cpuNoReadingCount = 0;
+                    Volatile.Write(ref missingCpuReadings, 0);
+                }
+
+                Volatile.Write(ref latest, next);
+                int delay = Math.Clamp(options.RefreshSeconds, 1, 30) * 1000;
+                if (WaitHandle.WaitAny(waits, delay) == 0)
+                    break;
+            }
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Sensor worker stopped: " + error);
+        }
+        finally
+        {
+            if (computer != null)
+                try { computer.Close(); } catch { }
+        }
+    }
+
+    private void UpdateDisplay()
+    {
+        if (exiting) return;
+        settings = MonitorOptions.Load();
+        enabledItem.Checked = settings.Enabled;
+        cpuItem.Checked = settings.ShowCpu;
+        gpuItem.Checked = settings.ShowGpu;
+        cpuItem.Enabled = settings.Enabled;
+        gpuItem.Enabled = settings.Enabled;
+        pawnIoItem.Enabled = !driverSetupRunning;
+        elevateReaderItem.Visible = !isElevated;
+        elevateReaderItem.Enabled = !elevationPromptOpen;
+
+        var reading = Volatile.Read(ref latest);
+        // Sensor access and icon rendering are separate: missing readings
+        // display "--", never cause icons to disappear.
+        UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState,
+            "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu);
+        UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState,
+            "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu);
+    }
+
+    private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref string previous,
+        string kind, float? value, string sensorName, bool visible)
+    {
+        if (!visible)
+        {
+            icon.Visible = false;
+            return;
+        }
+
+        int degrees = value is float temperature && float.IsFinite(temperature) &&
+            temperature >= 0 && temperature <= 150
+                ? (int)Math.Round(temperature) : -1;
+        string digits = degrees < 0 ? "--" : degrees.ToString();
+
+        // Per-device colours apply only to the glyphs; the translucent
+        // outline and fully transparent icon background stay unchanged.
+        // Critical temperatures still take the existing warning colour.
+        Color baseColor = kind == "CPU"
+            ? settings.CpuNumberColor : settings.GpuNumberColor;
+        Color textColor = degrees >= settings.WarningThreshold
+            ? settings.WarningColor : baseColor;
+        int pixelSize = GetSmallIconSize();
+        string state = digits + "/" + textColor.ToArgb() + "/" + pixelSize;
+        if (state != previous)
+        {
+            Icon created;
+            try
+            {
+                created = MakeIcon(digits, textColor, pixelSize);
+            }
+            catch (Exception error)
+            {
+                // A bad font or GDI+ failure must not crash the sensor
+                // helper or make both tray icons vanish after an upgrade.
+                TemperatureDiagnostics.Log(
+                    "Numeric tray icon render failed: " + error);
+                created = (Icon)SystemIcons.Application.Clone();
+            }
+
+            icon.Icon = created;
+            var old = ownedIcon;
+            ownedIcon = created;
+            previous = state;
+            old?.Dispose();
+        }
+
+        var description = degrees < 0 ? "N/A" : degrees + "°C";
+        string tip = settings.ShowTooltip
+            ? kind + ": " + description + " (" + sensorName + ")"
+            : "Open-Shell " + kind + " temperature";
+        icon.Text = tip.Length > 120 ? tip[..120] : tip;
+        if (!icon.Visible)
+            icon.Visible = true;
+    }
+
+    private static int GetSmallIconSize()
+    {
+        // The Windows tray's small-icon pixel size changes with DPI.
+        // Drawing at the actual size keeps numerals sharp at 100%-200% DPI.
+        try
+        {
+            int size = GetSystemMetricsForDpi(49, GetDpiForSystem());
+            if (size > 0)
+                return Math.Clamp(size, 16, 64);
+        }
+        catch (EntryPointNotFoundException) { }
+
+        int fallback = GetSystemMetrics(49);
+        return fallback > 0 ? Math.Clamp(fallback, 16, 64) : 16;
+    }
+
+    private static Icon MakeIcon(string digits, Color foreground, int size)
+    {
+        // GDI+ renders alpha-transparent text only: no square, bezel or
+        // background. Stroke the glyphs so aqua/gold remains legible on
+        // both light and dark Windows taskbars.
+        using var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+        using (var font = new Font("Consolas", 24f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
+        using (var glyphs = new GraphicsPath())
+        using (var ink = new SolidBrush(foreground))
+        {
+            graphics.Clear(Color.Transparent);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            graphics.CompositingQuality = CompositingQuality.HighQuality;
+            format.FormatFlags |= StringFormatFlags.NoWrap;
+
+            glyphs.AddString(digits, font.FontFamily, (int)font.Style,
+                font.Size, new PointF(0, 0), format);
+            RectangleF bounds = glyphs.GetBounds();
+            if (bounds.Width > 0 && bounds.Height > 0)
+            {
+                // Keep a shared "00" reference size for stable 1/2 digit
+                // temperatures; scale down naturally for 100+ Celsius.
+                using var reference = new GraphicsPath();
+                reference.AddString(digits.Length <= 2 ? "00" : "000",
+                    font.FontFamily, (int)font.Style, font.Size,
+                    new PointF(0, 0), format);
+                RectangleF referenceBounds = reference.GetBounds();
+
+                float padding = Math.Max(0.5f, size * 0.035f);
+                float scale = Math.Min(
+                    (size - 2 * padding) / Math.Max(bounds.Width, referenceBounds.Width),
+                    (size - 2 * padding) / Math.Max(bounds.Height, referenceBounds.Height));
+                float x = (size - bounds.Width * scale) / 2f - bounds.X * scale;
+                float y = (size - bounds.Height * scale) / 2f - bounds.Y * scale;
+
+                graphics.TranslateTransform(x, y);
+                graphics.ScaleTransform(scale, scale);
+                using var outline = new Pen(Color.FromArgb(220, 0, 0, 0),
+                    0.75f / Math.Max(scale, 0.01f)) { LineJoin = LineJoin.Round };
+                graphics.DrawPath(outline, glyphs);
+                graphics.FillPath(ink, glyphs);
+            }
+        }
+
+        IntPtr nativeIcon = bitmap.GetHicon();
+        try
+        {
+            using var handle = Icon.FromHandle(nativeIcon);
+            return (Icon)handle.Clone();
+        }
+        finally { DestroyIcon(nativeIcon); }
+    }
+
+    protected override void ExitThreadCore()
+    {
+        if (!exiting)
+        {
+            exiting = true;
+            stop.Cancel();
+            settingsChanged.Set();
+            displayTimer.Stop();
+            displayTimer.Dispose();
+            cpuIcon.Visible = false;
+            gpuIcon.Visible = false;
+            cpuIcon.Dispose();
+            gpuIcon.Dispose();
+            ownedCpuIcon?.Dispose();
+            ownedGpuIcon?.Dispose();
+            menu.Dispose();
+            elevationHandoff?.Dispose();
+            // The background worker owns the sensor driver. It is marked
+            // background so it cannot hold up shutdown if the driver stalls.
+        }
+        base.ExitThreadCore();
+    }
+}

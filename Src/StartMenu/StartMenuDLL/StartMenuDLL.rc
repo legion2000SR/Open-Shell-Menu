@@ -1339,6 +1339,31 @@ BEGIN
     IDS_PINNED_PATH_TIP     "The path to use as the Pinned folder. If the path does not exist, it will be created (if possible) after opening the start menu. Close this window after updating this setting to update your context menu.\n\nNote: If you do not have permissions for the selected path, you will not be able to pin items until you take ownership of the new folder"
 END
 
+STRINGTABLE
+BEGIN
+    IDS_TEMP_MONITOR_SETTINGS "Temperature Monitor"
+    IDS_TEMP_MONITOR_ENABLE "Show CPU and GPU temperatures by the system tray"
+    IDS_TEMP_MONITOR_ENABLE_TIP "Enable the Open-Shell temperature readout on Windows 11. The bundled sensor host is started by Open-Shell."
+    IDS_TEMP_MONITOR_AUTOSTART "Run temperature monitor as administrator at sign-in"
+    IDS_TEMP_MONITOR_AUTOSTART_TIP "After one-time Windows UAC approval, create a Windows scheduled task for the bundled sensor helper. CPU/GPU readings then start elevated at sign-in without another UAC prompt. Requires an administrator Windows account and an installation under Program Files. Disable this option to remove the task."
+    IDS_TEMP_MONITOR_CPU "Show CPU temperature"
+    IDS_TEMP_MONITOR_CPU_TIP "Read the CPU package or die temperature where a supported sensor is available."
+    IDS_TEMP_MONITOR_GPU "Show GPU temperature"
+    IDS_TEMP_MONITOR_GPU_TIP "Read the primary GPU temperature where a supported sensor is available."
+    IDS_TEMP_MONITOR_REFRESH "Update interval (seconds)"
+    IDS_TEMP_MONITOR_REFRESH_TIP "Choose a refresh interval from 1 to 30 seconds. The default is 2."
+    IDS_TEMP_MONITOR_WARNING "High temperature warning (C)"
+    IDS_TEMP_MONITOR_WARNING_TIP "Text changes to the warning colour at or above this temperature."
+    IDS_TEMP_MONITOR_CPU_COLOR "CPU number colour"
+    IDS_TEMP_MONITOR_CPU_COLOR_TIP "Choose the normal colour of the CPU temperature numerals in the system tray."
+    IDS_TEMP_MONITOR_GPU_COLOR "GPU number colour"
+    IDS_TEMP_MONITOR_GPU_COLOR_TIP "Choose the normal colour of the GPU temperature numerals in the system tray."
+    IDS_TEMP_MONITOR_ALERT "Warning text colour"
+    IDS_TEMP_MONITOR_ALERT_TIP "Colour of temperatures above the warning threshold."
+    IDS_TEMP_MONITOR_TOOLTIP "Show sensor details in a tooltip"
+    IDS_TEMP_MONITOR_TOOLTIP_TIP "Show CPU and GPU sensor names and temperature values when hovering over the readout."
+END
+
 #endif    // English (U.S.) resources
 /////////////////////////////////////////////////////////////////////////////
 

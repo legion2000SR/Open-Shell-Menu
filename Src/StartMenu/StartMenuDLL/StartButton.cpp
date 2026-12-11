@@ -44,6 +44,7 @@ public:
 		MESSAGE_HANDLER( WM_ERASEBKGND, OnEraseBkgnd )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
 		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnSettingChange )
+		MESSAGE_HANDLER( WM_DISPLAYCHANGE, OnDisplayChange )
 		MESSAGE_HANDLER( WM_DPICHANGED, OnDpiChanged )
 		MESSAGE_HANDLER( WM_THEMECHANGED, OnThemeChanged )
 		MESSAGE_HANDLER( WM_POINTERDOWN, OnPointer )
@@ -67,6 +68,7 @@ protected:
 	LRESULT OnMouseMove( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnSettingChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
+	LRESULT OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnDpiChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnPointer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
@@ -104,6 +106,7 @@ private:
 
 	void ParseAnimation( Animation &animation, const std::vector<unsigned int> &pixels, int &index, int totalFrames );
 	void LoadBitmap( void );
+	void RefreshDpi( int dpi );
 	void SetHot( bool bHot );
 };
 
@@ -374,25 +377,41 @@ LRESULT CStartButton::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bH
 	return 0;
 }
 
-LRESULT CStartButton::OnDpiChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+void CStartButton::RefreshDpi( int dpi )
 {
-	int dpi=HIWORD(wParam);
 	if (dpi<=0 || dpi==m_LastDpi)
-		return 0;
-	m_LastDpi=dpi;
+		return;
+	HFONT font=CreateFont(MulDiv(10,dpi,72),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Tahoma");
+	if (!font)
+		return;
 	if (m_Font) DeleteObject(m_Font);
-	m_Font=CreateFont(MulDiv(10,dpi,72),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Tahoma");
+	m_Font=font;
+	m_LastDpi=dpi;
 	LoadBitmap();
 	if (m_Size.cx>0 && m_Size.cy>0)
-	{
 		ResizeClient(m_Size.cx,m_Size.cy);
-		UpdateButton();
-	}
+	UpdateButton();
+}
+
+LRESULT CStartButton::OnDpiChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+{
+	RefreshDpi(HIWORD(wParam));
 	return 0;
 }
 
 LRESULT CStartButton::OnSettingChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	// Some Explorer taskbar windows do not receive WM_DPICHANGED directly.
+	RefreshDpi(GetDpi(GetParent()));
+	UpdateButton();
+	bHandled=FALSE;
+	return 0;
+}
+
+LRESULT CStartButton::OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+{
+	// Recheck the parent taskbar DPI after a monitor configuration change.
+	RefreshDpi(GetDpi(GetParent()));
 	UpdateButton();
 	bHandled=FALSE;
 	return 0;
@@ -407,8 +426,9 @@ LRESULT CStartButton::OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, B
 	{
 		// only use themes on Win8 with high contrast
 		m_Theme=OpenThemeData(m_hWnd,L"button");
-		UpdateButton();
 	}
+	// Repaint for both high-contrast and ordinary light/dark theme changes.
+	UpdateButton();
 	return 0;
 }
 

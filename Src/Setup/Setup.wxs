@@ -35,7 +35,6 @@
 		<Condition Message="!(loc.Error64bit)">NOT (WIX_NATIVE_MACHINE AND WIX_NATIVE_MACHINE="43620")</Condition>
 		<?endif ?>
 		<Condition Message="!(loc.ErrorWin7)">VersionNT&gt;=601</Condition>
-		<Condition Message="!(loc.ErrorNewVersion)">NOT NEWERPRODUCTFOUND OR Installed</Condition>
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="$(var.CS_PROGRAM_FILES)" Name="PFiles">
 				<Directory Id="APPLICATIONFOLDER" Name="Open-Shell">
@@ -75,9 +74,13 @@
 				<ComponentRef Id="ClassicExplorerSettings.exe" />
 				<ComponentRef Id="ExplorerSettingsLink" />
 			</Feature>
-			<Feature Id="StartMenu" Level="1" Title="!(loc.StartMenuTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Description="!(loc.StartMenuDesc)">
+			<Feature Id="StartMenu" Level="1" Title="!(loc.StartMenuTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Absent="disallow" Description="!(loc.StartMenuDesc)">
 				<ComponentRef Id="StartMenu.exe" />
 				<ComponentRef Id="StartMenuDLL.dll" />
+				<?if $(var.x64)=1 ?>
+				<ComponentRef Id="NativeSensorHost.exe" />
+				<ComponentRef Id="PawnIoSetup" />
+				<?endif ?>
 				<ComponentRef Id="StartMenuL10N.ini" />
 				<ComponentRef Id="StartMenuHelper32.dll" />
 				<?if $(var.x64)=1 Or $(var.ARM64)=1 ?>
@@ -443,6 +446,14 @@
 			<Component Id="ClassicIE_64.exe" Guid="89BDF7B9-D8F4-46BE-9F29-344B384D753C" Win64="yes" DiskId="2">
 				<File Id="ClassicIE_64.exe" KeyPath="yes" Source="Output\x64\ClassicIE_64.exe" Checksum="yes" Vital="yes" />
 			</Component>
+			<Component Id="NativeSensorHost.exe" Guid="C14263F4-0EC0-4972-8C64-DF20715DB8AC" Win64="yes" DiskId="2">
+				<File Id="NativeSensorHost.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\NativeSensorHost.exe" Vital="yes" />
+			</Component>
+			<!-- Official PawnIO driver setup is only a staged payload.
+			     The program asks for permission before any driver installation. -->
+			<Component Id="PawnIoSetup" Guid="A3D0E10B-7788-4A9B-943F-64391BCE72F1" Win64="yes" DiskId="2">
+				<File Id="PawnIoSetupFile" Name="PawnIO_setup.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\PawnIO_setup.exe" Vital="yes" />
+			</Component>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="yes" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\StartMenu.exe" Vital="yes" />
 				<Shortcut Id="StartMenuSettings" Name="Start Menu Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
@@ -684,8 +695,8 @@
 		<WixVariable Id="WixUIBannerBmp" Value="..\Setup\banner.jpg" />
 		<WixVariable Id="WixUIDialogBmp" Value="..\Setup\dialog.jpg" />
 		<Upgrade Id="$(var.CS_UPGRADE)">
-			<UpgradeVersion Property="PREVIOUSVERSIONSINSTALLED" Maximum="$(env.CS_VERSION)" MigrateFeatures="yes" />
-			<UpgradeVersion Property="NEWERPRODUCTFOUND" Minimum="$(env.CS_VERSION)" IncludeMinimum="yes" OnlyDetect="yes" />
+			<!-- Dev install: do not inherit a disabled StartMenu feature from an older installation. -->
+			<UpgradeVersion Property="PREVIOUSVERSIONSINSTALLED" Minimum="0.0.0" IncludeMinimum="yes" MigrateFeatures="no" />
 		</Upgrade>
 		<InstallExecuteSequence>
 			<RemoveExistingProducts After="InstallInitialize" />

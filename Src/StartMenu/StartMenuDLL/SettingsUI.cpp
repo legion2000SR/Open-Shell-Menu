@@ -4492,6 +4492,24 @@ CSetting g_Settings[]={
 		{L"Stretch",CSetting::TYPE_RADIO,IDS_TASK_STRETCH,IDS_TASK_STRETCH_TIP},
 		{L"TaskbarBordersV",CSetting::TYPE_STRING,IDS_TASK_BORDERS,IDS_TASK_BORDERS_TIP,L"0,0",CSetting::FLAG_CALLBACK,L"#TaskbarTileV=1",L"TaskbarTileV"},
 
+{L"TemperatureMonitor",CSetting::TYPE_GROUP,IDS_TEMP_MONITOR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+    {L"EnableTemperatureMonitor",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_ENABLE,IDS_TEMP_MONITOR_ENABLE_TIP,1,CSetting::FLAG_BASIC},
+    {L"TempElevatedStartup",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_AUTOSTART,IDS_TEMP_MONITOR_AUTOSTART_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowCpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_CPU,IDS_TEMP_MONITOR_CPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowGpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_GPU,IDS_TEMP_MONITOR_GPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempRefreshSeconds",CSetting::TYPE_INT,IDS_TEMP_MONITOR_REFRESH,IDS_TEMP_MONITOR_REFRESH_TIP,2,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempWarningThreshold",CSetting::TYPE_INT,IDS_TEMP_MONITOR_WARNING,IDS_TEMP_MONITOR_WARNING_TIP,85,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    // Each TYPE_COLOR must use a unique tree image-list palette index
+    // (stored in flags bits 24..31). Otherwise editing the warning colour
+    // overwrites the CPU/GPU preview swatches even while the actual tray
+    // colour remains correct. Slots 0-1 are already used by taskbar colours.
+    // Defaults: ChatGPT-style vivid blue (#3B82F6) for CPU and neon green
+    // (#39FF14) for GPU. Win32 COLORREF stores these as 0x00BBGGRR.
+    {L"TempCpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_CPU_COLOR,IDS_TEMP_MONITOR_CPU_COLOR_TIP,0xF6823B,CSetting::FLAG_BASIC|(2<<24),L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempGpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_GPU_COLOR,IDS_TEMP_MONITOR_GPU_COLOR_TIP,0x14FF39,CSetting::FLAG_BASIC|(3<<24),L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempWarningColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_ALERT,IDS_TEMP_MONITOR_ALERT_TIP,0x6060FF,(4<<24),L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowTooltip",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_TOOLTIP,IDS_TEMP_MONITOR_TOOLTIP_TIP,1,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+
 {L"Metro",CSetting::TYPE_GROUP,IDS_METRO_SETTINGS},
 	{L"SkipMetro",CSetting::TYPE_BOOL,IDS_SKIP_METRO,IDS_SKIP_METRO_TIP,1,CSetting::FLAG_BASIC},
 	{L"SkipMetroCount",CSetting::TYPE_INT,0,0,10,CSetting::FLAG_HIDDEN|CSetting::FLAG_NOSAVE},
@@ -5238,6 +5256,14 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 	UpdateButtons(false);
 	ResetHotCorners();
 	RedrawTaskbars();
+	if (command==IDOK)
+	{
+		// The settings dialog can run in StartMenu.exe; reload the values
+		// inside Explorer once they have been committed to the registry.
+		HWND taskbar=FindWindowEx(NULL,NULL,L"Shell_TrayWnd",NULL);
+		if (taskbar)
+			PostMessage(taskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),MSG_RELOADSETTINGS,0);
+	}
 }
 
 void SettingChangedCallback( const CSetting *pSetting )

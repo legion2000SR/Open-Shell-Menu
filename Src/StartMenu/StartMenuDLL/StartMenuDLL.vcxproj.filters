@@ -21,6 +21,7 @@
     <ClCompile Include="StartButton.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="NativeTemperatureTaskbar.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="StartMenuDLL.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -80,6 +81,7 @@
     <ClInclude Include="StartButton.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="NativeTemperatureTaskbar.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="StartMenuDLL.h">
       <Filter>Header Files</Filter>
     </ClInclude>

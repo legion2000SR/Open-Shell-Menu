@@ -70,6 +70,7 @@
   <ItemGroup>
     <ClCompile Include="Accessibility.cpp" />
     <ClCompile Include="StartButton.cpp" />
+    <ClCompile Include="NativeTemperatureTaskbar.cpp" />
     <ClCompile Include="StartMenuDLL.cpp" />
     <ClCompile Include="CustomMenu.cpp" />
     <ClCompile Include="dllmain.cpp" />
@@ -93,6 +94,7 @@
   <ItemGroup>
     <ClInclude Include="Accessibility.h" />
     <ClInclude Include="StartButton.h" />
+    <ClInclude Include="NativeTemperatureTaskbar.h" />
     <ClInclude Include="StartMenuDLL.h" />
     <ClInclude Include="CustomMenu.h" />
     <ClInclude Include="dllmain.h" />

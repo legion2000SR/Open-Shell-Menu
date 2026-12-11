@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
 #include "MenuContainer.h"
 #include "SettingsParser.h"
@@ -1827,6 +1828,10 @@ static LRESULT CALLBACK SubclassTrayButtonProc( HWND hWnd, UINT uMsg, WPARAM wPa
 
 static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )
 {
+	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
+		NativeTemperatureTaskbar::Detach();
+	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_WINDOWPOSCHANGED || uMsg==WM_DISPLAYCHANGE))
+		NativeTemperatureTaskbar::Reposition();
 	if (uMsg==WM_MOUSEACTIVATE && (HIWORD(lParam)==WM_MBUTTONDOWN || GetWinVersion()>=WIN_VER_WIN10))
 	{
 		if (GetWinVersion()>=WIN_VER_WIN10 && CMenuContainer::IsMenuOpened() && CMenuContainer::HasInputHandler() && GetFocus())
@@ -3170,8 +3175,14 @@ static void InitStartMenuDLL( void )
 	}
 	FindTaskBar();
 	g_ProgWin=FindWindowEx(NULL,NULL,L"Progman",NULL);
-	DWORD progThread=GetWindowThreadProcessId(g_ProgWin,NULL);
-	g_ProgHook=SetWindowsHookEx(WH_GETMESSAGE,HookProgManThread,NULL,progThread);
+	DWORD progProcess=0;
+	DWORD progThread=g_ProgWin?GetWindowThreadProcessId(g_ProgWin,&progProcess):0;
+	// A zero thread ID installs a global hook. Never do that if Explorer's
+	// Progman window is unavailable or belongs to another process.
+	if (progThread && progProcess==GetCurrentProcessId())
+		g_ProgHook=SetWindowsHookEx(WH_GETMESSAGE,HookProgManThread,NULL,progThread);
+	else
+		LogToFile(STARTUP_LOG,L"Skipping Progman hook: Explorer desktop window unavailable");
 	g_StartHook=SetWindowsHookEx(WH_GETMESSAGE,HookDesktopThread,NULL,GetCurrentThreadId());
 	if (IsWin11())
 	{
@@ -3277,6 +3288,8 @@ static void InitStartMenuDLL( void )
 	HandleTaskbarParts(taskBar,true);
 if (!g_bTrimHooks)
 	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
+	// The taskbar temperature display is drawn by a separate process over the
+	// actual taskbar surface. Do not inject an obscured child into Explorer.
 	taskBar.startButton=g_WinStartButton;
 
 #ifdef HOOK_DROPTARGET
@@ -3412,6 +3425,7 @@ static void CleanStartMenuDLL( void )
 
 	// close the menu and the settings before the managers. an open menu calls g_SearchManager.CloseMenu() when it is destroyed,
 	// and after CloseManagers that would use the search manager's deleted lock and crash Explorer (exiting with the menu open)
+	NativeTemperatureTaskbar::Detach();
 	if (g_Owner.m_hWnd) g_Owner.DestroyWindow();
 	CloseSettings();
 	CMenuContainer::CloseStartMenu();
@@ -3879,6 +3893,7 @@ if (!g_bTrimHooks)
 				else if (msg->wParam==MSG_RELOADSETTINGS)
 				{
 					LoadSettings();
+					NativeTemperatureTaskbar::ReloadSettings();
 					UpdateTaskBars(TASKBAR_RECREATE_BUTTONS);
 					UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
 					ResetHotCorners();
@@ -4220,6 +4235,7 @@ if (!g_bTrimHooks)
 						CMD_OPEN_PINNED,
 						CMD_RELOAD,
 						CMD_WINX,
+						CMD_TOGGLE_TEMPERATURE,
 					};
 
 					// right-click on the start button - open the context menu (Settings, Help, Exit)
@@ -4256,6 +4272,18 @@ if (!g_bTrimHooks)
 						AppendMenu(menu,MF_SEPARATOR,0,0);
 					if (GetSettingBool(L"EnableSettings"))
 						AppendMenu(menu,MF_STRING,CMD_SETTINGS,FindTranslation(L"Menu.MenuSettings",L"Settings"));
+					if (IsWin11())
+					{
+						// Read the live registry setting: the tray helper may have changed it
+						// without updating Explorer's cached settings.
+						DWORD enabled=GetSettingBool(L"EnableTemperatureMonitor")?1:0;
+						CRegKey temperatureKey;
+						if (temperatureKey.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\StartMenu\\Settings",KEY_QUERY_VALUE)==ERROR_SUCCESS)
+							temperatureKey.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
+						UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
+						if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
+						AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+					}
 					if (HasHelp())
 						AppendMenu(menu,MF_STRING,CMD_HELP,FindTranslation(L"Menu.MenuHelp",L"Help"));
 					if (GetSettingBool(L"EnableExit"))
@@ -4289,6 +4317,21 @@ if (!g_bTrimHooks)
 						if (res==CMD_SETTINGS)
 						{
 							EditSettings(false,0);
+						}
+						if (res==CMD_TOGGLE_TEMPERATURE && !IsSettingLocked(L"EnableTemperatureMonitor"))
+						{
+							// Persist the live setting used by Open-Shell Settings and the tray helper.
+							CRegKey registry;
+							DWORD enabled=GetSettingBool(L"EnableTemperatureMonitor")?1:0;
+							const wchar_t *path=L"Software\\OpenShell\\StartMenu\\Settings";
+							LONG result=registry.Open(HKEY_CURRENT_USER,path,KEY_QUERY_VALUE|KEY_SET_VALUE);
+							if (result==ERROR_SUCCESS)
+								registry.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
+							if (result!=ERROR_SUCCESS)
+								result=registry.Create(HKEY_CURRENT_USER,path);
+							if (result==ERROR_SUCCESS && registry.SetDWORDValue(L"EnableTemperatureMonitor",
+								enabled?0:1)==ERROR_SUCCESS)
+								PostMessage(g_TaskBar,g_StartMenuMsg,MSG_RELOADSETTINGS,0);
 						}
 						if (res==CMD_HELP)
 						{

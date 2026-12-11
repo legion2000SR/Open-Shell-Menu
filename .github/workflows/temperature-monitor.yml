@@ -1,0 +1,44 @@
+name: Temperature Monitor (experimental)
+
+on:
+  push:
+    branches:
+      - feature/native-temperature-monitor
+    paths:
+      - 'Tools/TemperatureMonitor/NativeSensorHost/**'
+      - 'Tools/TemperatureMonitor/StagePawnIo.ps1'
+      - '.github/workflows/temperature-monitor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-host:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore packages
+        run: dotnet restore Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj
+      - name: Build and publish experimental widget
+        shell: pwsh
+        run: |
+          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj --no-restore -c Release -r win-x64 --self-contained true -o temperature-output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path temperature-output/NativeSensorHost.exe)) { throw "Expected executable missing" }
+      - name: Stage and verify official PawnIO 2.2.0 installer
+        shell: pwsh
+        run: |
+          & ./Tools/TemperatureMonitor/StagePawnIo.ps1 -OutputPath 'temperature-output/PawnIO_setup.exe'
+          $check = Start-Process -FilePath (Resolve-Path "temperature-output/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Official driver bundle integrity check failed" }
+      - name: Upload test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenShell-TemperatureMonitor-experimental-win-x64
+          path: temperature-output/
+          retention-days: 7

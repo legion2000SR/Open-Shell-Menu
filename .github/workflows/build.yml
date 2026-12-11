@@ -7,10 +7,9 @@ on:
   push:
     branches:
       - 'fix/windows11-mixed-dpi-positioning-20261203'
-    paths:
-      - 'Src/**'
-      - 'Localization/**'
-      - '.github/workflows/build.yml'
+      - 'feature/native-temperature-monitor'
+    # Deliberately no path filter: every commit on the native-monitor branch
+    # must exercise the installer, including settings, helper and build changes.
   pull_request:
     branches:
       - master
@@ -19,7 +18,7 @@ on:
       - 'Localization/**'
       - '.github/workflows/build.yml'
 
-  workflow_dispatch:  # allows manual trigger for main/master
+  workflow_dispatch:  # manual validation builds can use the native-temperature-monitor branch
 
 jobs:
   build:
@@ -49,6 +48,21 @@ jobs:
           } else {
             $baseVersion = '0.0.1'
             Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
+          }
+
+          # Every experimental build needs a monotonically increasing MSI
+          # ProductVersion. Reusing 0.0.1 makes Windows Installer treat the new
+          # sensor/taskbar binaries like the old test build during upgrades.
+          # 4.9.x also upgrades supported 4.4.x Open-Shell installations.
+          $isNativeBranch = "${{ github.ref }}" -eq "refs/heads/feature/native-temperature-monitor" -or
+            ("${{ github.event_name }}" -eq "pull_request" -and
+             "${{ github.event.pull_request.head.ref }}" -eq "feature/native-temperature-monitor")
+          if ($isNativeBranch) {
+            $sequence = [int]"${{ github.run_number }}"
+            if ($sequence -lt 1 -or $sequence -gt 65535) {
+              throw "Native test version sequence is outside the MSI version range"
+            }
+            $baseVersion = "4.9.$sequence"
           }
 
           # Handle PR Suffix
@@ -95,11 +109,52 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: 'Src/Setup/Output/'
 
+      - name: Set up .NET for bundled sensor monitor
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Stage signed official PawnIO driver setup
+        shell: pwsh
+        run: |
+          & ./Tools/TemperatureMonitor/StagePawnIo.ps1 -OutputPath 'Src/Setup/Output/x64/PawnIO_setup.exe'
+
+      - name: Publish x64 temperature sensor host into installer payload
+        shell: pwsh
+        run: |
+          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hostExecutable = "sensor-publish/NativeSensorHost.exe"
+          if (-not (Test-Path $hostExecutable)) { throw "Sensor executable missing from publish output" }
+          Copy-Item $hostExecutable "Src/Setup/Output/x64/NativeSensorHost.exe" -Force
+          if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
+          $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Bundled PawnIO driver failed sensor-host integrity smoke test" }
+
       - name: Build installers
         shell: cmd
         env:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\_BuildEnglish.bat
+
+      - name: Verify x64 MSI build inputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # WiX has already linked the cabinets into the MSI. Testing MSI
+          # administrative installation here was runner-dependent and prevented
+          # the final bootstrapper and clean-install test from ever running.
+          $msi = 'Src/Setup/Temp/Setup64.msi'
+          $output = 'Src/Setup/Output/x64'
+          if (-not (Test-Path $msi -PathType Leaf)) { throw "Missing x64 MSI" }
+          if ((Get-Item $msi).Length -lt 100000) { throw "x64 MSI is unexpectedly small" }
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
+            $source = Join-Path $output $name
+            if (-not (Test-Path $source -PathType Leaf) -or (Get-Item $source).Length -le 0) {
+              throw "Missing x64 MSI input: $source"
+            }
+            Write-Host "MSI SOURCE VERIFIED: $source"
+          }
 
       - name: Upload installers
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
@@ -130,6 +185,69 @@ jobs:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\BuildArchives.bat
 
+      - name: Upload setup
+        id: upload-setup
+        uses: actions/upload-artifact@v7
+        with:
+          path: |
+            Src/Setup/Final/OpenShellSetup*.exe
+          archive: false
+
+      - name: Verify final setup bootstrapper extracts x64 MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          if ($setup.Count -ne 1) { throw "Expected one final setup executable; found $($setup.Count)" }
+          if ((Get-Item $setup[0].Path).Length -lt 100000) { throw "Final setup EXE is unexpectedly small" }
+          $audit = Join-Path $env:RUNNER_TEMP 'bootstrapper-audit'
+          New-Item -ItemType Directory -Force -Path $audit | Out-Null
+          Push-Location $audit
+          try {
+            # Setup.exe is a Windows GUI-subsystem executable. Direct invocation
+            # from PowerShell can leave $LASTEXITCODE unset and return before
+            # extraction finishes. Wait for the real process and use ExitCode.
+            $process = Start-Process -FilePath $setup[0].Path -ArgumentList @('extract64', '/qn') -WorkingDirectory $audit -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Setup bootstrapper failed to extract x64 MSI (exit $($process.ExitCode))" }
+            $extractedMsi = @(Get-ChildItem $audit -Filter '*.msi' -File)
+            if ($extractedMsi.Count -lt 1) { throw "Bootstrapper did not emit x64 MSI" }
+            $validMsi = @($extractedMsi | Where-Object { $_.Length -gt 100000 })
+            if ($validMsi.Count -lt 1) { throw "Extracted MSI payload is empty or unexpectedly small" }
+            $validMsi | ForEach-Object { Write-Host "BOOTSTRAPPER PAYLOAD VERIFIED: $($_.FullName) ($($_.Length) bytes)" }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Smoke test actual Start Menu installation on clean Windows runner
+        if: github.ref == 'refs/heads/feature/native-temperature-monitor' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/native-temperature-monitor')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          if ($setup.Count -ne 1) { throw "Expected one installer executable" }
+          $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
+          $args = @('/qn', 'NOSTART=1', '/L*v', $log)
+          $proc = Start-Process -FilePath $setup[0].Path -ArgumentList $args -PassThru
+          if (-not $proc.WaitForExit(180000)) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            throw "Open-Shell installation timed out"
+          }
+          if ($proc.ExitCode -ne 0) {
+            if (Test-Path $log) { Get-Content $log -Tail 120 }
+            throw "Open-Shell installer failed with exit code $($proc.ExitCode)"
+          }
+          $appFolder = Join-Path $env:ProgramFiles 'Open-Shell'
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
+            $candidate = Join-Path $appFolder $name
+            if (!(Test-Path -Path $candidate -PathType Leaf)) {
+              if (Test-Path $log) { Get-Content $log -Tail 120 }
+              throw "Installed Open-Shell is missing $candidate"
+            }
+            $item = Get-Item $candidate
+            if ($item.Length -le 0) { throw "Installed $candidate is empty" }
+            Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
+          }
+
       - name: Upload symbols
         uses: actions/upload-artifact@v7
         with:
@@ -142,14 +260,6 @@ jobs:
         with:
           path: |
             Src/Setup/Final/Utility.exe
-          archive: false
-
-      - name: Upload setup
-        id: upload-setup
-        uses: actions/upload-artifact@v7
-        with:
-          path: |
-            Src/Setup/Final/OpenShellSetup*.exe
           archive: false
 
       - name: Sign setup with SignPath

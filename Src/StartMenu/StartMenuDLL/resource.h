@@ -846,6 +846,30 @@
 #define IDS_STRING7110                  7110
 #define IDS_STRING7111                  7111
 
+#define IDS_TEMP_MONITOR_SETTINGS            7200
+#define IDS_TEMP_MONITOR_ENABLE              7201
+#define IDS_TEMP_MONITOR_ENABLE_TIP          7202
+#define IDS_TEMP_MONITOR_CPU                 7203
+#define IDS_TEMP_MONITOR_CPU_TIP             7204
+#define IDS_TEMP_MONITOR_GPU                 7205
+#define IDS_TEMP_MONITOR_GPU_TIP             7206
+#define IDS_TEMP_MONITOR_REFRESH             7207
+#define IDS_TEMP_MONITOR_REFRESH_TIP         7208
+#define IDS_TEMP_MONITOR_WARNING             7209
+#define IDS_TEMP_MONITOR_WARNING_TIP         7210
+#define IDS_TEMP_MONITOR_TEXT                7211
+#define IDS_TEMP_MONITOR_TEXT_TIP            7212
+#define IDS_TEMP_MONITOR_ALERT               7213
+#define IDS_TEMP_MONITOR_ALERT_TIP           7214
+#define IDS_TEMP_MONITOR_TOOLTIP             7215
+#define IDS_TEMP_MONITOR_TOOLTIP_TIP         7216
+#define IDS_TEMP_MONITOR_CPU_COLOR           7217
+#define IDS_TEMP_MONITOR_CPU_COLOR_TIP       7218
+#define IDS_TEMP_MONITOR_GPU_COLOR           7219
+#define IDS_TEMP_MONITOR_GPU_COLOR_TIP       7220
+#define IDS_TEMP_MONITOR_AUTOSTART           7221
+#define IDS_TEMP_MONITOR_AUTOSTART_TIP       7222
+
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED

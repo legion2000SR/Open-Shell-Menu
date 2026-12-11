@@ -1,0 +1,210 @@
+# Changelog
+
+This changelog covers changes developed in the `legion2000SR/Open-Shell-Menu`
+fork from **3 December 2026** onwards. It records the **resulting functionality**
+rather than treating every experimental commit as a shipped feature. Entries
+distinguish work already merged into `master` from development changes still
+under review. Upstream Open-Shell history predating these changes is not
+duplicated here.
+
+## Unreleased — native CPU/GPU temperature monitoring (8–11 December 2026)
+
+**Status:** development branch `feature/native-temperature-monitor`,
+[draft PR #18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18);
+**not merged into `master`**. Windows build and installer checks have
+passed, but real-machine behaviour (especially unattended elevated startup)
+still requires verification. The latest validated installer at the time of
+this entry is the PR build `OpenShellSetup_4_9_218-pr-23ced91.exe`.
+
+### Temperature monitoring and Windows 11 integration
+
+- Added an integrated x64 CPU/GPU temperature monitor using a bundled,
+  out-of-process `NativeSensorHost.exe` and `LibreHardwareMonitorLib 0.9.6`.
+  The ordinary monitor does not require an additional desktop application,
+  HWiNFO installation or .NET injection into Explorer.
+- Added a **Temperature Monitor** page inside Open-Shell Settings with
+  enable/disable, individual CPU/GPU visibility, refresh interval (1–30
+  seconds), high-temperature threshold, warning colour and tooltip options.
+- Replaced experimental taskbar-adjacent floating/overlay displays and native
+  Explorer taskbar-child rendering as the normal UI with **two real Windows
+  notification-area icons**. The old display implementations remain for
+  manual diagnostics, but are not launched during normal operation.
+- Added compact, bold, outlined temperature numerals on fully transparent
+  icon backgrounds, with DPI-aware rendering and no coloured square tiles.
+  Missing readings display `--` instead of removing the icons.
+- Added independently configurable **CPU number colour** and **GPU number
+  colour** in Open-Shell Settings (not the tray context menu). Defaults are
+  vivid blue `#3B82F6` for CPU and neon green `#39FF14` for GPU; the
+  warning colour takes precedence above the configured threshold.
+- Fixed the Settings tree's colour-preview swatches by assigning independent
+  image-list palette slots to CPU, GPU and warning colours. Previously all
+  three preview squares could display the last edited (often red) colour
+  even though the tray icons used the selected values correctly.
+- Added hover tooltips with the hardware sensor name and temperature in
+  degrees Celsius, plus icon double-click/right-click options.
+- Added a **Show CPU/GPU temperatures** toggle to the Open-Shell Start-button
+  context menu, synchronized with the saved temperature-monitor enable
+  setting. Disabling removes both tray icons and stops sensor polling.
+- Fixed **Open Open-Shell Settings** from the tray menu when the sensor helper
+  is elevated. It now sends the existing settings command to Open-Shell's
+  normal-privilege Start menu process instead of showing an administrator
+  warning or starting an elevated Start menu.
+
+### CPU sensor access, privileges and security
+
+- Added CPU package/die and nested-core sensor discovery, diagnostics for
+  missing temperature sources, and safeguards against substituting arbitrary
+  motherboard/ACPI temperature readings for actual CPU temperatures.
+- Isolated CPU sensor failures from working GPU readings so CPU `N/A` does
+  not repeatedly reset the LibreHardwareMonitor backend or interrupt GPU
+  monitoring.
+- Bundled the **official PawnIO 2.2.0 driver installer** as an optional,
+  dormant payload within the Open-Shell x64 installer. The driver is **not
+  installed automatically**. Its integrity is checked against a pinned
+  SHA-256 and Authenticode signature during packaging; installation requires
+  explicit consent and Windows UAC approval.
+- Added a one-time PawnIO installation offer after repeated successful sensor
+  polls return no CPU temperature, with a manual retry command in the
+  notification-area menu and persisted decline preference. A failed hardware
+  backend does not itself trigger driver installation.
+- Added **Run temperature monitor as administrator...** for one-session CPU
+  sensor access. Only the isolated sensor helper is elevated; Explorer and
+  the Start menu are not elevated.
+- Added opt-in **Run temperature monitor as administrator at sign-in** in the
+  Temperature Monitor settings page. After confirmation and initial UAC
+  approval it registers a per-user, highest-privilege, interactive Windows
+  Task Scheduler logon task using the built-in COM API (no stored password,
+  second monitoring application, external script or service).
+- Added scheduled elevated-helper takeover signalling to release an existing
+  normal-privilege tray instance and reduce duplicate tray icons at logon.
+  The task can be removed by disabling the setting, with the required Windows
+  approval. Automatic startup is designed for administrator accounts with
+  Open-Shell installed in a protected Program Files directory.
+- Protected the privileged helper from launching Open-Shell Settings as an
+  elevated child process. PawnIO device permissions are not globally relaxed
+  for non-administrator processes.
+
+### Reliability and diagnostics
+
+- Reworked tray startup and single-instance handling so an installer upgrade
+  can wait briefly for the previous sensor helper to exit instead of silently
+  losing both tray icons.
+- Handled notification-area icon rendering, Windows token inspection,
+  driver-setup dialog and sensor-reader errors more defensively, with
+  fallbacks that preserve the tray where possible.
+- Kept hardware polling on a worker thread rather than blocking Start menu
+  startup or Explorer. Closing or disabling monitoring releases the
+  LibreHardwareMonitor hardware backend.
+- Added local sensor startup, missing CPU/GPU sensor, permissions and setup
+  diagnostics under
+  `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log` (no network telemetry).
+- Improved recovery and registry synchronization when monitoring is toggled
+  from Open-Shell Settings or the Start-button context menu.
+
+### Build, packaging and test infrastructure
+
+- Integrated the x64 sensor helper and the optional PawnIO installer payload
+  into the **existing Open-Shell setup** rather than requiring a separate
+  temperature-monitor installer.
+- Added a dedicated experimental Windows temperature-monitor workflow and
+  expanded the full Windows build workflow to run on development-branch
+  pushes and draft pull requests.
+- Added installer smoke checks for the final GUI bootstrapper/MSI payload,
+  including `StartMenu.exe`, `StartMenuDLL.dll` and
+  `NativeSensorHost.exe`, as well as driver-payload integrity checks.
+- Fixed fragile MSI extraction/waiting logic, development-build installer
+  versioning, WiX source paths, branch build triggers and workflow/PowerShell
+  issues encountered during iteration.
+- Updated `Tools/TemperatureMonitor/README.md` with architecture, usage,
+  driver security boundaries, installation requirements and troubleshooting.
+
+### Superseded experiments — not active in the normal monitor
+
+- The early floating-window, taskbar overlay and native taskbar-child
+  temperature displays were replaced by system-tray icons.
+- The experimental HAWK sensor backend was rolled back after it caused
+  missing CPU/GPU readings; the monitor returned to the proven bundled
+  LibreHardwareMonitor backend.
+- An external LibreHardwareMonitor WMI polling fallback was removed so
+  ordinary operation is self-contained and cannot disrupt the GPU reader.
+- An early colour picker in the icon's right-click menu was removed in
+  favour of the built-in **Temperature Monitor** Settings controls.
+
+**Remaining verification:** Passing CI confirms compilation and packaging,
+not CPU sensor support on every system, one-time UAC behaviour, successful
+Task Scheduler startup after reboot, or Windows 11 UI interaction on actual
+hardware. The per-user elevated startup option must be disabled before
+uninstalling Open-Shell if its scheduled task is to be removed.
+
+## 4 December 2026 — Windows 11 follow-up (development branch only)
+
+**Status:** included in `feature/native-temperature-monitor`; **not in the
+3 December `master` merge**.
+
+### Fixed and improved
+
+- Resynchronized Start-button bitmap and position after Windows display,
+  scaling, DPI, settings and theme changes.
+- Tightened Explorer integration so a missing `Progman` desktop window
+  cannot accidentally trigger a global desktop hook.
+- Guarded Explorer initialization against failed worker-thread creation.
+- Made build failures more explicit for missing MSBuild tools, package
+  restoration and required installer payloads.
+
+### Removed
+
+- Removed the experimental **LegionSkin** dark/charcoal/red theme, its
+  project/assets, installer integration and CI artifacts after compatibility
+  problems with the Classic single-column Start menu. The separate
+  [LegionSkin PR #17](https://github.com/legion2000SR/Open-Shell-Menu/pull/17)
+  was closed without merging. LegionSkin is **not a currently shipped
+  feature**.
+
+## 3 December 2026 — Windows 11 compatibility and hardening
+
+**Status:** merged into `master` via
+[PRs #10–#15](https://github.com/legion2000SR/Open-Shell-Menu/pulls?q=is%3Apr+is%3Amerged).
+
+### Start menu, taskbar and multiple monitors
+
+- Improved Start-button placement using each taskbar's actual monitor
+  bounds and live dimensions, including mixed-DPI setups.
+- Refreshed Start-button graphics and fonts on per-monitor DPI changes.
+- Rescanned secondary taskbars after display topology changes and monitor
+  hot-plug events; removed stale taskbar records and avoided duplicate
+  secondary-taskbar hooks.
+- Strengthened ownership checks before using Explorer/taskbar integration
+  fallbacks, avoiding attachment to windows not owned by Explorer.
+
+### Explorer and resource safety
+
+- Verified Explorer process identity before hook setup and handled failed
+  process inspection or desktop-name discovery without assuming success.
+- Added defensive handling for failed Start-button bitmap loads and
+  malformed animation metadata to reduce crashes and invalid resource use.
+- Improved Windows 11 initialization safety around Start menu and taskbar
+  integration.
+
+### Build and validation
+
+- Added `docs/windows11-validation.md` with Windows 11 regression cases,
+  multi-monitor/mixed-DPI checks, Explorer-restart safety and performance
+  measurements.
+- Repaired Windows GitHub Actions YAML/PowerShell syntax, no-tag PR builds
+  and feature-branch validation. The CI improvements were merged with the
+  Windows 11 hardening work.
+- Defined a validation baseline for Start menu responsiveness, Explorer
+  stability, resource usage and installer behaviour; performance gains
+  should not be claimed without corresponding measurements.
+
+---
+
+### Development and release policy
+
+- The December 3 changes above are in `master`. The December 4–11 work is
+  present in the experimental temperature-monitor branch, not yet merged.
+- The closed, unmerged
+  [taskbar recovery PR #16](https://github.com/legion2000SR/Open-Shell-Menu/pull/16)
+  is **not** listed as a shipped improvement.
+- This file summarizes fork-specific changes. Consult Git commits and pull
+  requests for the individual intermediate experiments and reversions.
