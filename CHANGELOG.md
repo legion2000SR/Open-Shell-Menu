@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — installer extraction repair (11 December 2026)
+
+- Fixed the bootstrapper attempting to write its unpacked MSI to the shared `C:\\ProgramData` folder, which may be unwritable for ordinary Windows users.
+- Extracts to a uniquely reserved `.msi` path in the invoking user's temporary directory and deletes it after installation.
+- Checks for failed or partial MSI writes and cleans up incomplete files.
+- Adds a non-installing Windows CI smoke test of the **normal** extraction path, in addition to the existing explicit `extract64` payload test.
+- The already-published v0.0.1 EXE is not changed by this source fix; use a successfully validated newer build.
+
+
 ## Unreleased — Start-button quick tools (11 December 2026)
 
 - Added **Run...** and **Task Manager** to the Open-Shell Start-button context menu.

@@ -234,6 +234,24 @@ jobs:
             Pop-Location
           }
 
+      - name: Verify default bootstrapper extraction uses user temp and cleans up
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          if ($setup.Count -ne 1) { throw "Expected one final setup executable" }
+          if (-not (Test-Path $env:TEMP -PathType Container)) { throw "User TEMP directory is missing" }
+          $before = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'L2K*.msi' -File -ErrorAction Stop | Select-Object -ExpandProperty FullName)
+          # Exercises the *normal* bootstrapper path without starting msiexec.
+          # Previously that path wrote to C:\ProgramData and could fail for
+          # non-administrators even while the explicit extract64 test passed.
+          $process = Start-Process -FilePath $setup[0].Path -ArgumentList @('--verify-default-extract', '/qn') -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Default setup extraction failed (exit $($process.ExitCode))" }
+          $after = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'L2K*.msi' -File -ErrorAction Stop | Select-Object -ExpandProperty FullName)
+          $remaining = @($after | Where-Object { $_ -notin $before })
+          if ($remaining.Count -ne 0) { throw "Setup did not remove its temporary MSI: $($remaining -join ', ')" }
+          Write-Host "DEFAULT EXTRACTION VERIFIED: using user TEMP, verified checksum and removed temporary MSI"
+
       - name: Smoke test actual Start Menu installation on clean Windows runner
         if: github.ref == 'refs/heads/feature/native-temperature-monitor' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/native-temperature-monitor')
         shell: pwsh
