@@ -35,7 +35,7 @@ These improvements are merged, but individual Windows 11 Explorer builds, displa
 
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
-The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with Open-Shell; it does **not** require a second desktop monitor installation, HWiNFO, or a floating widget.
+The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with Open-Shell; it uses the bundled sensor helper and needs no additional desktop monitoring application.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **Open-Shell Settings → Temperature Monitor**.
@@ -77,14 +77,12 @@ For development, clone this repository and follow the Visual Studio/Windows SDK 
 
 ## Documentation and support
 
-- [Fork changelog](CHANGELOG.md) — merged improvements, experimental features, reversions and known verification gaps.
+- [Fork changelog](CHANGELOG.md) — feature history, improvements and verification notes.
 - [Temperature monitoring](Tools/TemperatureMonitor/README.md) — setup, colours, permissions, PawnIO and troubleshooting.
 - [Windows 11 validation](docs/windows11-validation.md) — regression and stability checks.
 - [Fork issues](https://github.com/legion2000SR/Open-Shell-Menu/issues) — report problems specifically with this fork.
 - [Original Open-Shell homepage](https://open-shell.github.io/Open-Shell-Menu) and [upstream project](https://github.com/Open-Shell/Open-Shell-Menu).
 - [Legacy translations](https://coddec.github.io/Classic-Shell/www.classicshell.net/translations/index.html): place the language DLL in the Open-Shell installation folder or `%ALLUSERSPROFILE%\OpenShell\Languages`.
 - [Start menu skin tutorial](https://coddec.github.io/Classic-Shell/www.classicshell.net/tutorials/skintutorial.html) · [Custom Start buttons](https://coddec.github.io/Classic-Shell/www.classicshell.net/tutorials/buttontutorial.html) · [Classic Shell archive mirror](https://coddec.github.io/Classic-Shell/www.classicshell.net/).
-
-**Not currently included:** The experimental LegionSkin was removed; the older overlay/taskbar-child temperature displays are not active in normal use; the experimental HAWK sensor backend was reverted. See the changelog for details.
 
 Upstream's SignPath signing arrangements and upstream badges do not imply that this fork's development installers are signed or released under the same process.
