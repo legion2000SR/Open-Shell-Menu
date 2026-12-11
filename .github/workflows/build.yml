@@ -77,6 +77,19 @@ jobs:
           "NEW_VERSION=$finalVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Building version: $finalVersion"
 
+      - name: Validate L2K performance benchmark PowerShell syntax
+        shell: pwsh
+        run: |
+          $errors = $null
+          $tokens = $null
+          $path = (Resolve-Path 'Tools/Performance/Measure-OpenShell.ps1').Path
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw "L2K performance benchmark has PowerShell syntax errors"
+          }
+          Write-Host "L2K performance benchmark syntax passed"
+
       - name: Build binaries
         shell: cmd
         env:
