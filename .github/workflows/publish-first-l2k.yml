@@ -1,0 +1,70 @@
+name: Publish first L2K preview
+
+on:
+  push:
+    branches:
+      - release/first-l2k-v0.0.1
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: first-l2k-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release sources
+        uses: actions/checkout@v6
+
+      - name: Verify original validated installer build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48806739368 --jq .head_sha)"
+          test "$actual" = "8d6fc3fa953b089f419966a9d851f05c1cbc68dc"
+          outcome="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/48806739368 --jq .conclusion)"
+          test "$outcome" = "success"
+          echo "Validated build SHA $actual; CI result $outcome"
+
+      - name: Download validated Windows x64 installer
+        uses: actions/download-artifact@v8
+        with:
+          name: OpenShellSetup_0_0_1-pr-8d6fc3f.exe
+          run-id: 48806739368
+          github-token: ${{ github.token }}
+          path: release-asset
+
+      - name: Verify installer asset and record SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="release-asset/OpenShellSetup_0_0_1-pr-8d6fc3f.exe"
+          test -f "$exe"
+          test "$(stat -c%s "$exe")" -gt 10000000
+          sha256sum "$exe" | tee release-asset/SHA256SUMS.txt
+          test -s RELEASE_NOTES.md
+
+      - name: Create public preview release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v0.0.1 >/dev/null 2>&1; then
+            echo "v0.0.1 exists already; refusing to replace it."
+            exit 0
+          fi
+          gh release create v0.0.1 \
+            release-asset/OpenShellSetup_0_0_1-pr-8d6fc3f.exe \
+            release-asset/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --title "Open-Shell L2K Fork v0.0.1 — First preview" \
+            --notes-file RELEASE_NOTES.md \
+            --prerelease \
+            --verify-tag
