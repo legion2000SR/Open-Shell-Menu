@@ -11,6 +11,8 @@ internal sealed class MonitorOptions
     public bool ShowTooltip { get; private set; } = true;
     public bool PawnIoAutoOfferDismissed { get; private set; }
     public bool ElevationAutoOfferDismissed { get; private set; }
+    public bool ElevatedStartupEnabled { get; private set; }
+    public bool ElevatedStartupConfigured { get; private set; }
     public int RefreshSeconds { get; private set; } = 2;
     public int WarningThreshold { get; private set; } = 85;
     public Color TextColor { get; private set; } = Color.White;
@@ -30,6 +32,8 @@ internal sealed class MonitorOptions
             result.ShowTooltip = Value(key, "TempShowTooltip", 1) != 0;
             result.PawnIoAutoOfferDismissed = Value(key, "TempPawnIoAutoOfferDismissed", 0) != 0;
             result.ElevationAutoOfferDismissed = Value(key, "TempElevationAutoOfferDismissed", 0) != 0;
+            result.ElevatedStartupEnabled = Value(key, "TempElevatedStartup", 0) != 0;
+            result.ElevatedStartupConfigured = Value(key, "TempElevatedStartupConfigured", 0) != 0;
             result.RefreshSeconds = Math.Clamp(Value(key, "TempRefreshSeconds", 2), 1, 30);
             result.WarningThreshold = Math.Clamp(Value(key, "TempWarningThreshold", 85), 30, 115);
             result.TextColor = FromColorRef(Value(key, "TempTextColor", 0xFFFFFF));
