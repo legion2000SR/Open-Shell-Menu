@@ -110,7 +110,9 @@ internal sealed class TemperatureTray : ApplicationContext
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
         menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
             new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
-            new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
+            new ToolStripSeparator(), new ToolStripMenuItem("System Information...",
+                null, (_, _) => SystemInformationForm.ShowWindow()),
+            new ToolStripMenuItem("Open Open-Shell Settings",
                 null, (_, _) => OpenSettings()) });
 
         cpuIcon = new NotifyIcon

@@ -1,5 +1,12 @@
 # Open-Shell CPU/GPU temperature monitor (Windows 11 experimental)
 
+## System Information (tray context menu)
+
+Right-click **either** L2K CPU or GPU temperature tray icon and choose **System Information...** to open a read-only hardware summary within the bundled sensor helper. The tabbed view covers Windows/architecture, processor name and core/thread counts, graphics adapters, memory modules/speeds, motherboard/BIOS, physical and logical disks, and network adapter names. Use **Refresh** to re-enumerate or **Copy summary** to put the visible information on the clipboard.
+
+This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
+
+
 The Windows 11 integration now uses real **notification-area icons** rather
 than a taskbar overlay or a custom Explorer child window. Two small icons
 show live CPU and GPU temperatures (or "--" if the reading is unavailable).
