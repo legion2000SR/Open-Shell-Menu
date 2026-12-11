@@ -20,7 +20,6 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem enabledItem;
     private readonly ToolStripMenuItem cpuItem;
     private readonly ToolStripMenuItem gpuItem;
-    private readonly ToolStripMenuItem coloursItem;
     private readonly ToolStripMenuItem pawnIoItem;
     private readonly ToolStripMenuItem elevateReaderItem;
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
@@ -78,14 +77,6 @@ internal sealed class TemperatureTray : ApplicationContext
         enabledItem = new ToolStripMenuItem("Enable temperature monitor");
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
-        coloursItem = new ToolStripMenuItem("Number colours");
-        coloursItem.DropDownItems.Add(
-            "CPU number colour...", null, (_, _) => ChooseNumberColour(cpu: true));
-        coloursItem.DropDownItems.Add(
-            "GPU number colour...", null, (_, _) => ChooseNumberColour(cpu: false));
-        coloursItem.DropDownItems.Add(new ToolStripSeparator());
-        coloursItem.DropDownItems.Add(
-            "Reset default colours", null, (_, _) => ResetNumberColours());
         pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
         elevateReaderItem = new ToolStripMenuItem("Run temperature monitor as administrator...");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
@@ -94,7 +85,6 @@ internal sealed class TemperatureTray : ApplicationContext
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
         menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
-            new ToolStripSeparator(), coloursItem,
             new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
             new ToolStripSeparator(), new ToolStripMenuItem("Open Open-Shell Settings",
                 null, (_, _) => OpenSettings()) });
@@ -188,59 +178,6 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         MonitorOptions.Save(name, value ? 1 : 0);
         settingsChanged.Set();
-        UpdateDisplay();
-    }
-
-    private void ChooseNumberColour(bool cpu)
-    {
-        if (exiting)
-            return;
-
-        try
-        {
-            settings = MonitorOptions.Load();
-            using var picker = new ColorDialog
-            {
-                Color = cpu ? settings.CpuNumberColor : settings.GpuNumberColor,
-                FullOpen = true,
-                AllowFullOpen = true,
-                AnyColor = true
-            };
-
-            if (picker.ShowDialog() != DialogResult.OK)
-                return;
-
-            // Save an independent Windows COLORREF (not an ARGB value).
-            // The UI redraws immediately without restarting sensor polling.
-            if (!MonitorOptions.TrySaveNumberColor(cpu, picker.Color))
-                throw new InvalidOperationException("Could not save the colour preference.");
-
-            UpdateDisplay();
-        }
-        catch (Exception error)
-        {
-            TemperatureDiagnostics.Log("Tray number-colour selection failed: " + error);
-            MessageBox.Show("The number colour could not be saved. " + error.Message,
-                "Open-Shell temperature colours", MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-        }
-    }
-
-    private void ResetNumberColours()
-    {
-        if (exiting)
-            return;
-
-        if (!MonitorOptions.TryResetNumberColors())
-        {
-            MessageBox.Show("Could not reset the saved number colours.",
-                "Open-Shell temperature colours", MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-            return;
-        }
-
-        // Deleting overrides restores aqua CPU/gold GPU (or a previously
-        // selected shared colour from older Open-Shell installations).
         UpdateDisplay();
     }
 
