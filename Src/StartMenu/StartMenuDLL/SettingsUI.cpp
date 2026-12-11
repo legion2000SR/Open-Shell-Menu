@@ -4494,6 +4494,7 @@ CSetting g_Settings[]={
 
 {L"TemperatureMonitor",CSetting::TYPE_GROUP,IDS_TEMP_MONITOR_SETTINGS,0,0,CSetting::FLAG_BASIC},
     {L"EnableTemperatureMonitor",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_ENABLE,IDS_TEMP_MONITOR_ENABLE_TIP,1,CSetting::FLAG_BASIC},
+    {L"TempElevatedStartup",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_AUTOSTART,IDS_TEMP_MONITOR_AUTOSTART_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowCpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_CPU,IDS_TEMP_MONITOR_CPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowGpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_GPU,IDS_TEMP_MONITOR_GPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempRefreshSeconds",CSetting::TYPE_INT,IDS_TEMP_MONITOR_REFRESH,IDS_TEMP_MONITOR_REFRESH_TIP,2,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
