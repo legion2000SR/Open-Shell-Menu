@@ -12,7 +12,13 @@ size, and the existing warning-colour threshold still applies.
 ## Usage
 
 - Enable the temperature monitor in Open-Shell Settings -> Temperature Monitor.
-- Select CPU and/or GPU, 1-30-second refresh, warning threshold and colours.
+- Select CPU and/or GPU, 1-30-second refresh and warning threshold.
+- Set **CPU number colour** and **GPU number colour** independently in
+  Open-Shell Settings -> Temperature Monitor. Both use the built-in colour
+  picker, take effect on the next tray redraw without restarting sensor
+  polling, and persist after Windows restarts. The defaults are aqua for
+  CPU and gold for GPU; the existing warning colour overrides either when
+  the temperature exceeds its configured threshold.
 - Right-click a temperature icon to toggle the CPU/GPU readings, enable or
   disable monitoring, or open Open-Shell Settings.
 - Double-click a temperature icon to open Open-Shell Settings.
