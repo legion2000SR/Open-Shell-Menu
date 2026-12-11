@@ -361,7 +361,21 @@ static int ExtractMsi( HINSTANCE hInstance, const wchar_t *msiName, ExtractType 
 	{
 		writeOk=WriteFileXOR(hFile,pRes32,size32) && writeOk;
 	}
-	CloseHandle(hFile) && writeOk;
+	if (!CloseHandle(hFile))
+		writeOk=false;
+	if (!writeOk)
+	{
+		DeleteFileW(msiName);
+		if (!bQuiet)
+		{
+			wchar_t title[256];
+			if (!LoadString(hInstance,IDS_APP_TITLE,title,_countof(title))) title[0]=0;
+			wchar_t message[512];
+			Sprintf(message,_countof(message),L"Failed while writing the temporary installer '%s'. Check free disk space and TEMP folder permissions.",msiName);
+			MessageBox(NULL,message,title,MB_OK|MB_ICONERROR);
+		}
+		return ERR_MSI_EXTRACTFAIL;
+	}
 
 	return 0;
 }
