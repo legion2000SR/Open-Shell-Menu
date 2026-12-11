@@ -99,7 +99,11 @@ confirm taskbar corner-overflow pinning, which needs desktop testing.
 
 The old overlay and native taskbar child implementation are retained
 for manual diagnostics only; neither is launched during normal operation.
-Keep this feature branch unmerged until verified on Windows 11.
+The monitor and its installer integration were merged into `master` through
+PR #18 on 11 December 2026. CI builds do not establish hardware compatibility:
+verify temperatures, one-time driver consent, elevated logon startup and
+uninstallation on a Windows 11 desktop before treating the feature as
+production-ready.
 
 ## Troubleshooting CPU N/A
 
