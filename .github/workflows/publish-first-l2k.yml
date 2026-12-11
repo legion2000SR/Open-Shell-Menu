@@ -66,5 +66,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Open-Shell L2K Fork v0.0.1 — First preview" \
             --notes-file RELEASE_NOTES.md \
-            --prerelease \
-            --verify-tag
+            --prerelease
