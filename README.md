@@ -9,9 +9,9 @@ Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https:
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
 
-**Current status (11 December 2026):** The Windows 11 hardening and x64 CPU/GPU temperature-monitor changes are merged into `master` (including [PR #18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18)). The latest validated **development installer** was named `OpenShellSetup_4_9_218-pr-23ced91.exe`; this is **not** a published stable fork release or a guarantee of compatibility on every machine. The project contains 4.9.218 development packaging, but version numbers on draft CI installers should not be confused with an official tagged release.
+**First L2K preview release:** [v0.0.1](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.1) (Windows x64). The initial installer is an experimental preview; real-machine sensor support and interactive Windows 11 performance still require verification. See [release notes](RELEASE_NOTES.md) for a comparison with upstream Open-Shell and validated build details.
 
-**Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases (when published)](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
+**Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
 ## Features
 
@@ -49,9 +49,7 @@ The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, 
 
 ## Install and download
 
-This fork currently has **no public tagged release**. Do not mistake the [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases) for builds containing these fork features.
-
-To test this fork, use a suitable Windows x64 installer artifact from [the fork's GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml), if a downloadable artifact is available and unexpired, or build from source. CI-generated installers are development/test builds. Back up your settings before replacing an existing Open-Shell installation.
+The first L2K preview is available from the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.1). This is distinct from [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases). The preview installer is for **Windows x64**. Back up your settings before replacing an existing Open-Shell installation. See the [release notes](RELEASE_NOTES.md) for its validation status and changes compared with upstream.
 
 Windows 11 may initially hide the temperature icons under the notification-area overflow menu; use Windows taskbar settings to show them.
 
