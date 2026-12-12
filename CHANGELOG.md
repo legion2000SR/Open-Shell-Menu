@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Show all graphics adapters in System Information Overview (12 December 2026)
+
+- Show every graphics adapter returned by Windows `Win32_VideoController` in the **Overview** tab, rather than taking only the first. Preserve numbered labels for multiple devices (including identical GPU models) and keep their detailed driver information in the **Graphics** tab.
+- Reuse the existing isolated WMI graphics query; no extra sensor polling, background processes, or display-driver access is added.
+- Add a deterministic Windows CI check with integrated and multiple discrete adapter examples to prevent the Overview from silently hiding additional GPUs.
+
+## Unreleased — CPU/GPU tray icon recovery after Windows 11 upgrades (12 December 2026)
+
+- Add **Restore missing CPU icon** to the surviving GPU tray's context menu: re-enable the CPU display preference and re-register both icons on demand, even if the CPU setting was disabled.
+- Add **Refresh temperature tray icons** to either notification icon's context menu. Re-register CPU and GPU icons after Explorer restarts or upgrades without resetting sensors, changing user preferences or requiring administrator elevation.
+- Preserve both icons when CPU or GPU sensor readings are unavailable, displaying `--` instead of hiding a device.
+- Add a regression check that constructs real CPU/GPU notification icons on an STA Windows thread with no hardware access, and invokes the real refresh command.
+- Record selected visibility settings and the re-registration result in the existing local diagnostic log. Windows 11 can independently place icons in the hidden overflow; users must pin them through Taskbar settings.
+
 ## Unreleased — L2K GitHub release update checker (12 December 2026)
 
 - Redirect the in-app update checker and update-dialog web link from upstream Open-Shell to `legion2000SR/Open-Shell-Menu` GitHub Releases.
