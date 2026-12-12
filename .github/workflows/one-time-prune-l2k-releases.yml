@@ -1,0 +1,54 @@
+name: One-time cleanup - keep only latest L2K GitHub Release
+
+on:
+  push:
+    branches:
+      - maintenance/prune-older-l2k-releases-20261212
+
+permissions:
+  contents: write
+
+jobs:
+  remove-older-releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify latest release and remove older release entries only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          expected_repo='legion2000SR/Open-Shell-Menu'
+          expected_latest='v0.0.4'
+          if [[ "$GITHUB_REPOSITORY" != "$expected_repo" ]]; then
+            echo "Unexpected repository; refusing cleanup" >&2
+            exit 1
+          fi
+
+          # Refuse to delete anything if a newer release has appeared.
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq 'map(select(.draft == false)) | sort_by(.published_at) | reverse | .[0].tag_name')"
+          if [[ "$latest" != "$expected_latest" ]]; then
+            echo "Newest release changed to '$latest'; refusing cleanup" >&2
+            exit 1
+          fi
+
+          # Delete only the three explicitly approved older GitHub Releases.
+          # Leave Git tags and history untouched.
+          for tag in v0.0.1 v0.0.2 v0.0.3; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release delete "$tag" --yes
+              echo "Deleted old release and its assets: $tag"
+            else
+              echo "Already absent: $tag"
+            fi
+          done
+
+          # Verify no other published release entries remain.
+          remaining="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft == false) | .tag_name] | join(",")')"
+          [[ "$remaining" == "$expected_latest" ]] || {
+            echo "Unexpected remaining release entries: $remaining" >&2
+            exit 1
+          }
+          echo "Confirmed: $expected_latest is the only published release; old tags retained."
