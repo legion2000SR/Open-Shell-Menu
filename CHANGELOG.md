@@ -2,6 +2,7 @@
 
 ## Unreleased — CPU/GPU tray icon recovery after Windows 11 upgrades (12 December 2026)
 
+- Add **Restore missing CPU icon** to the surviving GPU tray's context menu: re-enable the CPU display preference and re-register both icons on demand, even if the CPU setting was disabled.
 - Add **Refresh temperature tray icons** to either notification icon's context menu. Re-register CPU and GPU icons after Explorer restarts or upgrades without resetting sensors, changing user preferences or requiring administrator elevation.
 - Preserve both icons when CPU or GPU sensor readings are unavailable, displaying `--` instead of hiding a device.
 - Add a regression check that constructs real CPU/GPU notification icons on an STA Windows thread with no hardware access, and invokes the real refresh command.
