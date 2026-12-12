@@ -53,19 +53,31 @@ jobs:
             Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
           }
 
-          # Every experimental build needs a monotonically increasing MSI
-          # ProductVersion. Reusing 0.0.1 makes Windows Installer treat the new
-          # sensor/taskbar binaries like the old test build during upgrades.
-          # 4.9.x also upgrades supported 4.4.x Open-Shell installations.
+          # GitHub's PR SHA suffix is not part of Windows Installer's
+          # ProductVersion. Earlier independent PR builds ALL installed as
+          # 0.0.5; a new EXE could therefore leave the previous sensor helper
+          # installed or running. Use the workflow's monotonic run number as
+          # the numeric patch for ALL development/master builds.
+          # Do not publish Releases automatically: this is only an installer
+          # build number so every new tested EXE can replace older test MSIs.
+          $sequence = [int]"${{ github.run_number }}"
+          if ($sequence -lt 1 -or $sequence -gt 65534) {
+            throw "CI build sequence is outside the Windows Installer patch range"
+          }
           $isNativeBranch = "${{ github.ref }}" -eq "refs/heads/feature/native-temperature-monitor" -or
             ("${{ github.event_name }}" -eq "pull_request" -and
              "${{ github.event.pull_request.head.ref }}" -eq "feature/native-temperature-monitor")
           if ($isNativeBranch) {
-            $sequence = [int]"${{ github.run_number }}"
-            if ($sequence -lt 1 -or $sequence -gt 65535) {
-              throw "Native test version sequence is outside the MSI version range"
-            }
+            # Preserve the preexisting compatibility version line for legacy
+            # native-temperature test installers (4.9.x / upstream 4.4.x).
             $baseVersion = "4.9.$sequence"
+          } else {
+            $parts = $baseVersion.Split('.')
+            $newPatch = [Math]::Max([int]$parts[2], $sequence)
+            if ($newPatch -gt 65534) {
+              throw "CI patch version is outside the Windows Installer range"
+            }
+            $baseVersion = "$($parts[0]).$($parts[1]).$newPatch"
           }
 
           # Handle PR Suffix
@@ -138,7 +150,9 @@ jobs:
       - name: Publish x64 temperature sensor host into installer payload
         shell: pwsh
         run: |
-          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish
+          # Stamp the exact CI build in the bundled managed EXE so users and
+          # support can identify a stale helper from its System Information tab.
+          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish -p:InformationalVersion="${{ steps.versioning.outputs.NEW_VERSION }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hostExecutable = "sensor-publish/NativeSensorHost.exe"
           if (-not (Test-Path $hostExecutable)) { throw "Sensor executable missing from publish output" }
@@ -183,6 +197,39 @@ jobs:
               throw "Missing x64 MSI input: $source"
             }
             Write-Host "MSI SOURCE VERIFIED: $source"
+          }
+
+      - name: Verify MSI numeric product version matches the unique CI build
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = ($env:EXPECTED_VERSION -split '-')[0]
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $null
+          $view = $null
+          $row = $null
+          try {
+            $database = $installer.OpenDatabase($msi, 0)
+            $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')
+            $view.Execute()
+            $row = $view.Fetch()
+            if ($null -eq $row) { throw 'MSI ProductVersion property missing' }
+            $actual = [string]$row.StringData(1)
+            if ($actual -ne $expected) {
+              throw "Installer ProductVersion mismatch: expected $expected, compiled $actual"
+            }
+            Write-Host "NUMERIC MSI VERSION VERIFIED: $actual (CI build $env:EXPECTED_VERSION)"
+          }
+          finally {
+            if ($null -ne $view) { try { $view.Close() } catch {} }
+            foreach ($obj in @($row, $view, $database, $installer)) {
+              if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+              }
+            }
           }
 
       - name: Verify L2K GitHub attribution is embedded in installer agreement
@@ -395,6 +442,24 @@ jobs:
             }
           }
           Write-Host "INSTALLED START SHORTCUT VERIFIED: $shortcutPath"
+          # The installed helper must be exactly the one compiled in this run.
+          # Previous test installers sometimes reused 0.0.5, so Windows could
+          # leave an obsolete NativeSensorHost.exe on the user's machine.
+          $stagedSensor = (Resolve-Path 'Src/Setup/Output/x64/NativeSensorHost.exe').Path
+          $expectedHash = (Get-FileHash -LiteralPath $stagedSensor -Algorithm SHA256).Hash
+          $actualHash = (Get-FileHash -LiteralPath $sensor -Algorithm SHA256).Hash
+          if ($actualHash -ne $expectedHash) {
+            throw "Installed NativeSensorHost.exe differs from the bundled helper; stale binary detected"
+          }
+          Write-Host "INSTALLED SENSOR HASH VERIFIED: exactly matches current CI build"
+          $buildText = (Get-Item -LiteralPath $sensor).VersionInfo.ProductVersion
+          Write-Host "INSTALLED SENSOR VERSION: $buildText"
+          if ([string]::IsNullOrWhiteSpace($buildText) -or $buildText -notlike "*${{ steps.versioning.outputs.NEW_VERSION }}*") {
+            # FileVersion may differ from managed InformationalVersion on some
+            # self-contained EXE hosts. The exact installed binary hash check
+            # above remains authoritative; this is only a diagnostics note.
+            Write-Warning "Win32 ProductVersion does not expose managed informational version"
+          }
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7

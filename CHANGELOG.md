@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
+
+- Fixed test installers repeatedly reporting the same numeric MSI ProductVersion (`0.0.5`) despite different PR suffixes. Windows Installer only compares three numeric version components when deciding upgrades.
+- Assign every Windows CI build a **unique, monotonic numeric MSI patch** derived from the workflow run sequence, permitting new development builds to upgrade previous test installs without creating a GitHub Release.
+- Verify that the MSI ProductVersion matches the workflow version, and that the **installed** `NativeSensorHost.exe` SHA-256 matches the exact helper staged into that installer.
+- Show the sensor helper's **real build identity and executing file path** in System Information, to identify a leftover old process or installed EXE. Embed the CI version in the bundled managed executable.
+- Existing automatic release publishing remains disabled. No public GitHub Release is created by these changes.
+
+
 ## Unreleased — Prevent System Information WMI loading hangs (12 December 2026)
 
 - Fixed the hardware viewer waiting indefinitely for a single blocked Windows Management Instrumentation query before showing any details.
