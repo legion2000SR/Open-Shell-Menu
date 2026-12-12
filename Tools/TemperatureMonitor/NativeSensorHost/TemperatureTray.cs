@@ -14,6 +14,7 @@ using LibreHardwareMonitor.Hardware;
 internal sealed class TemperatureTray : ApplicationContext
 {
     private readonly int parentPid;
+    private readonly bool verifyIconsOnly;
     private readonly NotifyIcon cpuIcon;
     private readonly NotifyIcon gpuIcon;
     private readonly ContextMenuStrip menu = new();
@@ -81,9 +82,10 @@ internal sealed class TemperatureTray : ApplicationContext
     private static extern bool PostMessage(IntPtr window, uint message,
         UIntPtr wParam, IntPtr lParam);
 
-    internal TemperatureTray(int parentPid, bool verifyMenuOnly = false)
+    internal TemperatureTray(int parentPid, bool verifyMenuOnly = false, bool verifyIconsOnly = false)
     {
         this.parentPid = parentPid;
+        this.verifyIconsOnly = verifyIconsOnly;
         if (!isElevated)
         {
             try
@@ -116,6 +118,8 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
             new ToolStripSeparator(),
             enabledItem, cpuItem, gpuItem,
+            new ToolStripMenuItem("Refresh temperature tray icons", null,
+                (_, _) => RefreshTrayIcons()),
             new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
             new ToolStripSeparator(),
             new ToolStripMenuItem("System Information...",
@@ -143,9 +147,11 @@ internal sealed class TemperatureTray : ApplicationContext
 
         // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
-        if (verifyMenuOnly)
+        if (verifyMenuOnly || verifyIconsOnly)
         {
             sensorThread = new Thread(() => { });
+            if (verifyIconsOnly)
+                UpdateDisplay(); // No hardware access; show both -- placeholders.
             return;
         }
 
@@ -738,10 +744,44 @@ internal sealed class TemperatureTray : ApplicationContext
         }
     }
 
+    // Re-register icons if the Windows notification area loses one of its
+    // records across an Explorer restart or an in-place MSI upgrade. Does
+    // not alter the user's CPU/GPU preferences or reset sensor access.
+    private void RefreshTrayIcons()
+    {
+        if (exiting) return;
+        cpuIcon.Visible = false;
+        gpuIcon.Visible = false;
+        cpuState = gpuState = "";
+        UpdateDisplay();
+        TemperatureDiagnostics.Log(
+            $"Manual tray refresh: enabled={settings.Enabled}, CPU requested={settings.ShowCpu}, " +
+            $"GPU requested={settings.ShowGpu}, CPU icon visible={cpuIcon.Visible}, " +
+            $"GPU icon visible={gpuIcon.Visible}. Windows may still hide icons in overflow.");
+    }
+
+    // Runs under an STA thread without hardware drivers or a WinForms message
+    // pump. It verifies the app still registers two independent visible icons
+    // when both are enabled, including when the CPU value is unavailable.
+    internal bool VerifyTrayIconRecovery()
+    {
+        bool BothVisible() => cpuIcon.Visible && gpuIcon.Visible &&
+            !string.IsNullOrWhiteSpace(cpuState) && !string.IsNullOrWhiteSpace(gpuState);
+        if (!BothVisible())
+            return false;
+        var command = menu.Items.OfType<ToolStripMenuItem>()
+            .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
+        if (command == null)
+            return false;
+        command.PerformClick();
+        return BothVisible() && cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
+            gpuIcon.Text.Contains("N/A", StringComparison.Ordinal);
+    }
+
     private void UpdateDisplay()
     {
         if (exiting) return;
-        settings = MonitorOptions.Load();
+        settings = verifyIconsOnly ? new MonitorOptions() : MonitorOptions.Load();
         enabledItem.Checked = settings.Enabled;
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
