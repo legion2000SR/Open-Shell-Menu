@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Show all graphics adapters in System Information Overview (12 December 2026)
+
+- Show every graphics adapter returned by Windows `Win32_VideoController` in the **Overview** tab, rather than taking only the first. Preserve numbered labels for multiple devices (including identical GPU models) and keep their detailed driver information in the **Graphics** tab.
+- Reuse the existing isolated WMI graphics query; no extra sensor polling, background processes, or display-driver access is added.
+- Add a deterministic Windows CI check with integrated and multiple discrete adapter examples to prevent the Overview from silently hiding additional GPUs.
+
 ## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
 
 - Fixed test installers repeatedly reporting the same numeric MSI ProductVersion (`0.0.5`) despite different PR suffixes. Windows Installer only compares three numeric version components when deciding upgrades.
