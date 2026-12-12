@@ -58,6 +58,17 @@ if (args.Contains("--verify-system-info-timeout", StringComparer.OrdinalIgnoreCa
     return;
 }
 
+// CI regression: Overview must include every graphics adapter returned by
+// Windows WMI, not just the first adapter, without starting sensor polling.
+if (args.Contains("--verify-system-info-gpus", StringComparer.OrdinalIgnoreCase))
+{
+    bool complete = SystemInformationForm.VerifyOverviewGraphicsAdapters();
+    Environment.ExitCode = complete ? 0 : 1;
+    TemperatureDiagnostics.Log("System Information multi-GPU overview regression: " +
+        (complete ? "passed" : "FAILED"));
+    return;
+}
+
 // A standalone, on-demand hardware information viewer. This launches no
 // temperature monitoring and does not compete for the tray mutex. Use an STA
 // UI thread so Windows Forms clipboard operations work correctly.
