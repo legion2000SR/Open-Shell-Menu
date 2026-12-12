@@ -3,6 +3,7 @@
 ## Unreleased — Windows 11 Explorer restart and hook recovery (12 December 2026)
 
 - Retry attaching the Open-Shell Start-menu hook after a transient Explorer startup failure instead of exiting or waiting indefinitely for another `TaskbarCreated` broadcast.
+- On Windows 11, limit the initial blocking wait for Explorer to approximately five seconds (rather than one minute); after that, keep retrying from the message loop so startup remains responsive.
 - Rehook after Explorer recreates the taskbar; stop unhooking on every retry and lower retry frequency from 100 ms to a controlled 500–1000 ms interval.
 - Check every three seconds on Windows 11 that the hook targets a live taskbar owned by the current desktop Explorer process. Recover when that association is lost, including if the taskbar notification was missed.
 - Respect explicit `WM_CLEAR` unhook requests and normal shutdown; the watchdog must not reactivate a deliberately suspended hook.
