@@ -1,6 +1,9 @@
 name: Publish L2K v0.0.5 system information visibility release
 
 on:
+  push:
+    branches:
+      - release/publish-l2k-v0.0.5-20261212
   workflow_dispatch:
 
 permissions:
@@ -38,7 +41,7 @@ jobs:
             exit 1
           }
           master_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/master" --jq .sha)"
-          # Pin reviewed merge SHA for PR #28 before enabling publication.
+          test "$master_sha" = "53d54518ddc8cc850777583b4b4e0c9ca921dcee" || { echo "master changed after PR #28; refuse unreviewed binary" >&2; exit 1; }
           echo "master_sha=$master_sha" >> "$GITHUB_OUTPUT"
           run_id=""
           for attempt in $(seq 1 75); do
