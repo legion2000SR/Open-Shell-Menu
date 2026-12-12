@@ -53,19 +53,31 @@ jobs:
             Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
           }
 
-          # Every experimental build needs a monotonically increasing MSI
-          # ProductVersion. Reusing 0.0.1 makes Windows Installer treat the new
-          # sensor/taskbar binaries like the old test build during upgrades.
-          # 4.9.x also upgrades supported 4.4.x Open-Shell installations.
+          # GitHub's PR SHA suffix is not part of Windows Installer's
+          # ProductVersion. Earlier independent PR builds ALL installed as
+          # 0.0.5; a new EXE could therefore leave the previous sensor helper
+          # installed or running. Use the workflow's monotonic run number as
+          # the numeric patch for ALL development/master builds.
+          # Do not publish Releases automatically: this is only an installer
+          # build number so every new tested EXE can replace older test MSIs.
+          $sequence = [int]"${{ github.run_number }}"
+          if ($sequence -lt 1 -or $sequence -gt 65534) {
+            throw "CI build sequence is outside the Windows Installer patch range"
+          }
           $isNativeBranch = "${{ github.ref }}" -eq "refs/heads/feature/native-temperature-monitor" -or
             ("${{ github.event_name }}" -eq "pull_request" -and
              "${{ github.event.pull_request.head.ref }}" -eq "feature/native-temperature-monitor")
           if ($isNativeBranch) {
-            $sequence = [int]"${{ github.run_number }}"
-            if ($sequence -lt 1 -or $sequence -gt 65535) {
-              throw "Native test version sequence is outside the MSI version range"
-            }
+            # Preserve the preexisting compatibility version line for legacy
+            # native-temperature test installers (4.9.x / upstream 4.4.x).
             $baseVersion = "4.9.$sequence"
+          } else {
+            $parts = $baseVersion.Split('.')
+            $newPatch = [Math]::Max([int]$parts[2], $sequence)
+            if ($newPatch -gt 65534) {
+              throw "CI patch version is outside the Windows Installer range"
+            }
+            $baseVersion = "$($parts[0]).$($parts[1]).$newPatch"
           }
 
           # Handle PR Suffix
