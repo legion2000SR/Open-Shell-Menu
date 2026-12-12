@@ -125,7 +125,9 @@ internal sealed class SystemInformationForm : Form
         status.Text = "System overview ready. Reading hardware details...";
         try
         {
-            using var concurrency = new SemaphoreSlim(MaxConcurrentProbes);
+            // The form may close while probe tasks are still unwinding. Do
+            // not dispose this semaphore until those tasks have released it.
+            var concurrency = new SemaphoreSlim(MaxConcurrentProbes);
             var remaining = Enumerable.Range(0, ProbeCategories.Length)
                 .Select(index => ProbeWithLimitAsync(index, concurrency, token))
                 .ToList();
