@@ -15,6 +15,13 @@ internal sealed class TemperatureTray : ApplicationContext
 {
     private readonly int parentPid;
     private readonly bool verifyIconsOnly;
+    // This lightweight, private per-session event lets the native Start
+    // button show the existing prewarmed window in this process. No WMI
+    // inventory or second managed process is needed until requested.
+    private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShow";
+    private EventWaitHandle? systemInfoShowEvent;
+    private RegisteredWaitHandle? systemInfoShowWait;
+    private readonly Control systemInfoDispatcher = new();
     private readonly NotifyIcon cpuIcon;
     private readonly NotifyIcon gpuIcon;
     private readonly ContextMenuStrip menu = new();
@@ -152,10 +159,38 @@ internal sealed class TemperatureTray : ApplicationContext
         // A failed prewarm must never prevent temperature icons from starting.
         if (!verifyIconsOnly)
         {
-            try { SystemInformationForm.Prewarm(); }
+            try
+            {
+                SystemInformationForm.Prewarm();
+                _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
+                systemInfoShowEvent = new EventWaitHandle(
+                    false, EventResetMode.AutoReset, SystemInfoShowEvent);
+                systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
+                    systemInfoShowEvent,
+                    (_, timedOut) =>
+                    {
+                        if (timedOut || exiting) return;
+                        try
+                        {
+                            systemInfoDispatcher.BeginInvoke((Action)(() =>
+                            {
+                                if (!exiting)
+                                    SystemInformationForm.ShowWindow();
+                            }));
+                        }
+                        catch (InvalidOperationException) { /* tray exiting */ }
+                        catch (ObjectDisposedException) { /* tray exiting */ }
+                    }, null, Timeout.Infinite, executeOnlyOnce: false);
+            }
             catch (Exception error)
             {
-                TemperatureDiagnostics.Log("System Information prewarm failed: " + error);
+                // An unavailable IPC event must not prevent the tray icons
+                // or the fallback standalone System Information from working.
+                TemperatureDiagnostics.Log("System Information prewarm/IPC unavailable: " + error);
+                systemInfoShowWait?.Unregister(null);
+                systemInfoShowEvent?.Dispose();
+                systemInfoShowWait = null;
+                systemInfoShowEvent = null;
             }
         }
 
@@ -294,7 +329,24 @@ internal sealed class TemperatureTray : ApplicationContext
             if (!opened)
                 return false;
         }
-        return true;
+        // Simulate the native Start-button's SetEvent request. This must
+        // show a window on the *first* signal, without another helper EXE.
+        if (systemInfoShowEvent == null)
+            return false;
+        systemInfoShowEvent.Set();
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            Application.DoEvents();
+            var viewer = Application.OpenForms.Cast<Form>()
+                .OfType<SystemInformationForm>().FirstOrDefault();
+            if (viewer != null && viewer.Visible)
+            {
+                viewer.Close();
+                return true;
+            }
+            Thread.Sleep(20);
+        }
+        return false;
     }
 
     private static bool ParentAlive(int pid)
@@ -979,6 +1031,9 @@ internal sealed class TemperatureTray : ApplicationContext
             settingsChanged.Set();
             displayTimer.Stop();
             displayTimer.Dispose();
+            systemInfoShowWait?.Unregister(null);
+            systemInfoShowEvent?.Dispose();
+            systemInfoDispatcher.Dispose();
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;
