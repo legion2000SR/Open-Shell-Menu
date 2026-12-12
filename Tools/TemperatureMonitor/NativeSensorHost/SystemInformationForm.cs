@@ -156,6 +156,17 @@ internal sealed class SystemInformationForm : Form
             ShowWindow();
     }
 
+    internal static bool IsReadyHidden =>
+        current != null && !current.IsDisposed &&
+        current.IsHandleCreated && !current.Visible;
+
+    internal static void CloseWithTray()
+    {
+        if (current != null && !current.IsDisposed)
+            current.Close();
+        current = null;
+    }
+
     internal static void ShowWindow()
     {
         Prewarm();
@@ -178,10 +189,10 @@ internal sealed class SystemInformationForm : Form
     // Do not silently undo a size the user has chosen by dragging the frame.
     private void FitSelectedTab()
     {
-        if (IsDisposed || tabs.SelectedTab?.Controls.Count != 1)
+        var page = tabs.SelectedTab;
+        if (IsDisposed || page == null || page.Controls.Count != 1)
             return;
-        if (tabs.SelectedTab.Controls[0] is not ListView list ||
-            list.Columns.Count < 2)
+        if (page.Controls[0] is not ListView list || list.Columns.Count < 2)
             return;
 
         static int Measure(string text, System.Drawing.Font font) =>
