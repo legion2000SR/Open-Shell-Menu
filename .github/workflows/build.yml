@@ -146,6 +146,12 @@ jobs:
           if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
           $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Bundled PawnIO driver failed sensor-host integrity smoke test" }
+          # Verify the actual menus attached to both NotifyIcons. This must
+          # fail if the System Information action is missing from the helper,
+          # even if the viewer's source file exists in the repository.
+          $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
+          if ($menuCheck.ExitCode -ne 0) { throw "Packaged sensor host is missing System Information on its CPU/GPU tray menus" }
+          Write-Host "TRAY MENU VERIFIED: System Information is present in both actual icon menus"
 
       - name: Build installers
         shell: cmd
