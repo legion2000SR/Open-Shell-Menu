@@ -4393,15 +4393,30 @@ if (!g_bTrimHooks)
 						}
 						if (res==CMD_SYSTEM_INFORMATION)
 						{
-							// Resolve the trusted bundled helper beside this DLL, rather
-							// than relying on PATH or elevating the Explorer process.
-							wchar_t sensorHost[_MAX_PATH]={};
-							DWORD hostLen=GetModuleFileName(g_Instance,sensorHost,_countof(sensorHost));
-							if (hostLen && hostLen<_countof(sensorHost) &&
-								PathRemoveFileSpec(sensorHost) && PathAppend(sensorHost,L"NativeSensorHost.exe") &&
-								PathFileExists(sensorHost))
+							// Reuse the System Information form prewarmed by our
+							// running sensor tray, if available. This avoids launching a
+							// second .NET process (and its cold-start delay) on first click.
+							// No elevation or synchronous wait is needed in Explorer.
+							bool shownByTray=false;
+							HANDLE showEvent=OpenEvent(EVENT_MODIFY_STATE,FALSE,
+								L"Local\\OpenShellL2KSystemInfoShow");
+							if (showEvent)
 							{
-								ShellExecute(NULL,L"open",sensorHost,L"--system-info",NULL,SW_SHOWNORMAL);
+								shownByTray=SetEvent(showEvent)!=FALSE;
+								CloseHandle(showEvent);
+							}
+							if (!shownByTray)
+							{
+								// No active tray, or insufficient permission to signal it:
+								// retain the safe standalone read-only viewer.
+								wchar_t sensorHost[_MAX_PATH]={};
+								DWORD hostLen=GetModuleFileName(g_Instance,sensorHost,_countof(sensorHost));
+								if (hostLen && hostLen<_countof(sensorHost) &&
+									PathRemoveFileSpec(sensorHost) && PathAppend(sensorHost,L"NativeSensorHost.exe") &&
+									PathFileExists(sensorHost))
+								{
+									ShellExecute(NULL,L"open",sensorHost,L"--system-info",NULL,SW_SHOWNORMAL);
+								}
 							}
 						}
 						if (res==CMD_SETTINGS)
