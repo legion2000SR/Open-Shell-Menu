@@ -168,6 +168,11 @@ jobs:
           $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
           if ($menuCheck.ExitCode -ne 0) { throw "Packaged sensor host is missing System Information on its CPU/GPU tray menus" }
           Write-Host "TRAY MENU VERIFIED: both icons expose System Information and clicking opens the viewer"
+          # Verify the System Information Overview includes every GPU, not
+          # just the first one returned by Win32_VideoController.
+          $gpuOverview = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-gpus' -Wait -PassThru
+          if ($gpuOverview.ExitCode -ne 0) { throw "System Information Overview multi-GPU regression check failed" }
+          Write-Host "SYSTEM INFO OVERVIEW VERIFIED: all graphics adapters are represented"
           # Simulate a WMI provider that never responds. The hardware window
           # must time out and terminate only the isolated child worker.
           $wmiTimeout = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-timeout' -Wait -PassThru
