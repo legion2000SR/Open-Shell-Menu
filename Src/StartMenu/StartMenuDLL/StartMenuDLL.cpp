@@ -4236,6 +4236,7 @@ if (!g_bTrimHooks)
 						CMD_RELOAD,
 						CMD_WINX,
 						CMD_TOGGLE_TEMPERATURE,
+						CMD_SYSTEM_INFORMATION,
 						CMD_RUN_DIALOG,
 						CMD_TASK_MANAGER,
 						CMD_COMMAND_PROMPT,
@@ -4299,6 +4300,16 @@ if (!g_bTrimHooks)
 						UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
 						if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
 						AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+						// A second path to the same L2K hardware information window;
+						// useful when the temperature tray icons are hidden or disabled.
+						wchar_t sensorHost[_MAX_PATH]={};
+						DWORD hostLen=GetModuleFileName(g_Instance,sensorHost,_countof(sensorHost));
+						if (hostLen && hostLen<_countof(sensorHost) &&
+							PathRemoveFileSpec(sensorHost) && PathAppend(sensorHost,L"NativeSensorHost.exe") &&
+							PathFileExists(sensorHost))
+						{
+							AppendMenu(menu,MF_STRING,CMD_SYSTEM_INFORMATION,L"System Information...");
+						}
 					}
 					if (HasHelp())
 						AppendMenu(menu,MF_STRING,CMD_HELP,FindTranslation(L"Menu.MenuHelp",L"Help"));
@@ -4352,6 +4363,19 @@ if (!g_bTrimHooks)
 						case CMD_POWERSHELL_ADMIN:
 							ShellExecute(NULL,L"runas",L"powershell.exe",NULL,NULL,SW_SHOWNORMAL);
 							break;
+						}
+						if (res==CMD_SYSTEM_INFORMATION)
+						{
+							// Resolve the trusted bundled helper beside this DLL, rather
+							// than relying on PATH or elevating the Explorer process.
+							wchar_t sensorHost[_MAX_PATH]={};
+							DWORD hostLen=GetModuleFileName(g_Instance,sensorHost,_countof(sensorHost));
+							if (hostLen && hostLen<_countof(sensorHost) &&
+								PathRemoveFileSpec(sensorHost) && PathAppend(sensorHost,L"NativeSensorHost.exe") &&
+								PathFileExists(sensorHost))
+							{
+								ShellExecute(NULL,L"open",sensorHost,L"--system-info",NULL,SW_SHOWNORMAL);
+							}
 						}
 						if (res==CMD_SETTINGS)
 						{
