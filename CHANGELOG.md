@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — System Information accessibility and installer validation (12 December 2026)
+
+- Added **System Information...** to the Open-Shell Start-button context menu, as a fallback when the CPU/GPU tray icons are hidden, disabled, or still running an outdated helper.
+- Added a standalone `NativeSensorHost.exe --system-info` entry point to open the hardware overview independently of temperature monitoring.
+- Added a **packaged-helper CI check** verifying that both actual `NotifyIcon` context menus contain the System Information action. Builds now fail if it disappears from the sensor helper.
+- Improved diagnostics to log the active helper path and presence of the menu action, aiding detection of stale installations. Existing hardware inventory remains read-only and on-demand.
+- Source and CI changes require a new, higher-versioned installer for reliable upgrades from earlier test builds; historic v0.0.2/v0.0.3 installers are not retroactively modified.
+
+
 ## v0.0.3 — Maintenance reissue (12 December 2026)
 
 - **No new application features** since v0.0.2; versioned rebuild and release documentation update.
