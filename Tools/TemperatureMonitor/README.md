@@ -2,6 +2,11 @@
 
 ## System Information (tray context menu)
 
+**Diagnosing an outdated helper:** The earlier development EXEs reused MSI product version `0.0.5`, even when their filenames ended in different PR commit hashes. If System Information still reports **"Could not read hardware inventory"**, that specific wording belongs to the older sequential WMI implementation: the current isolated-worker viewer uses different status messages. In **Task Manager → Details**, locate `NativeSensorHost.exe`, right-click **Open file location**, and check it is the expected installed program. Close that process and restart the L2K helper (sign out/in if necessary) after installing a newer build. If Windows has retained the old executable, install a development EXE with a strictly newer numeric build version; the current CI workflow now generates these automatically.
+
+The hardware viewer now displays **L2K helper build** and **Running executable** in the Overview tab and identifies the build in its window title. These are local diagnostic fields; they are only copied if you deliberately use Copy summary. GitHub CI validates that the installed executable exactly matches the built sensor-host binary. This is a **development** fix, not a new public Release.
+
+
 **Hardware-loading reliability:** The window now displays basic Windows, architecture and logical-processor information immediately, without waiting for WMI. Each WMI hardware category runs in a short-lived, isolated helper process with a **4-second per-query deadline** and a maximum of **3 simultaneous queries**. Results appear as individual sections finish. A stalled GPU, motherboard, disk or network WMI provider is terminated without blocking the window or the CPU/GPU tray; missing categories are labelled *Timed out* or *Unavailable*. Refresh retries the categories, and closing the viewer cancels outstanding queries. No hardware information is transmitted.
 
 **WMI regression test:** `NativeSensorHost.exe --verify-system-info-timeout` creates a deliberately unresponsive worker process and verifies that it is stopped at the deadline. GitHub Actions checks both the staged helper and the helper installed by the x64 MSI. This is a functional reliability test rather than a hardware-compatibility guarantee.
