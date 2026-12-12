@@ -213,8 +213,8 @@ LRESULT CStartHookWindow::OnClear( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 
 LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_HookingSuspended) return 0; // WM_CLEAR requires a deliberate stop.
 	DllLogToFile(STARTUP_LOG,L"StartMenu: Taskbar Created; scheduling Explorer hook recovery");
-	m_HookingSuspended=false;
 	// Discard the previous Explorer thread hook exactly once; do not repeatedly
 	// detach a healthy new hook while a newly created taskbar is settling.
 	UnhookStartMenu();
