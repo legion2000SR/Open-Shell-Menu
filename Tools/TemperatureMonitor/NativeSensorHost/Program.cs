@@ -117,6 +117,40 @@ if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// Regression for missing CPU icons after MSI upgrades. The test uses
+// predictable -- placeholders (no sensor drivers) and invokes the real
+// Refresh temperature tray icons menu command on an STA thread.
+if (args.Contains("--verify-tray-icons", StringComparer.OrdinalIgnoreCase))
+{
+    int verificationExitCode = 1;
+    var verifyThread = new Thread(() =>
+    {
+        try
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var tray = new TemperatureTray(0, verifyIconsOnly: true);
+            try
+            {
+                bool valid = tray.VerifyTrayIconRecovery();
+                TemperatureDiagnostics.Log("CPU/GPU tray icon recovery self-check: " +
+                    (valid ? "passed" : "FAILED"));
+                verificationExitCode = valid ? 0 : 1;
+            }
+            finally { tray.ExitThread(); }
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("CPU/GPU tray icon regression check failed: " + error);
+        }
+    });
+    verifyThread.SetApartmentState(ApartmentState.STA);
+    verifyThread.Start();
+    verifyThread.Join();
+    Environment.ExitCode = verificationExitCode;
+    return;
+}
+
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
 bool taskbarMode = args.Contains("--taskbar", StringComparer.OrdinalIgnoreCase);
