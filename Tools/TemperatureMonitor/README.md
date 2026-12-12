@@ -1,5 +1,15 @@
 # Open-Shell CPU/GPU temperature monitor (Windows 11 experimental)
 
+### CPU monitor icon missing after an upgrade
+
+If the green GPU temperature is visible but the blue CPU number is missing, right-click the **Open-Shell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
+
+If checked but missing, choose **Refresh temperature tray icons** in the same menu. This re-registers both icons without restarting Explorer, changing device settings, or resetting the sensor driver. On Windows 11, open the hidden-icons (up-arrow) overflow and, if necessary, **Settings → Personalization → Taskbar → Other system tray icons** to pin the CPU icon. Applications cannot reliably override Windows' per-icon visibility choice.
+
+An icon showing `--` means it is present but no CPU temperature can be read. Open **Set up CPU sensor access (PawnIO)...** or **Run temperature monitor as administrator...** as needed. The local log at `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` records startup `ShowCpu` and `ShowGpu` settings, and reports missing CPU sensor names. No hardware details are uploaded.
+
+For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Windows. It simulates missing readings and checks that both icons and manual recovery work without accessing real sensors.
+
 ## System Information (tray context menu)
 
 **Diagnosing an outdated helper:** The earlier development EXEs reused MSI product version `0.0.5`, even when their filenames ended in different PR commit hashes. If System Information still reports **"Could not read hardware inventory"**, that specific wording belongs to the older sequential WMI implementation: the current isolated-worker viewer uses different status messages. In **Task Manager → Details**, locate `NativeSensorHost.exe`, right-click **Open file location**, and check it is the expected installed program. Close that process and restart the L2K helper (sign out/in if necessary) after installing a newer build. If Windows has retained the old executable, install a development EXE with a strictly newer numeric build version; the current CI workflow now generates these automatically.
