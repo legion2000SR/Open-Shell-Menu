@@ -80,6 +80,7 @@
 				<?if $(var.x64)=1 ?>
 				<ComponentRef Id="NativeSensorHost.exe" />
 				<ComponentRef Id="PawnIoSetup" />
+				<ComponentRef Id="SystemInformationLink" />
 				<?endif ?>
 				<ComponentRef Id="StartMenuL10N.ini" />
 				<ComponentRef Id="StartMenuHelper32.dll" />
@@ -637,6 +638,16 @@
 				<CreateFolder />
 				<Condition>START_MENU_FOLDER=1</Condition>
 			</Component>
+			<?if $(var.x64)=1 ?>
+			<!-- Searchable Windows Start > All apps shortcut, independent of tray visibility. -->
+			<Component Id="SystemInformationLink" Guid="D8BEB20A-2745-4514-A0DB-8DB3145A4080" Win64="yes">
+				<Shortcut Id="SystemInformationLink" Name="System Information (L2K)" Advertise="no"
+					Description="View local CPU, GPU, memory, motherboard, disk and network details"
+					Target="[APPLICATIONFOLDER]NativeSensorHost.exe" Arguments="--system-info" WorkingDirectory="APPLICATIONFOLDER" />
+				<CreateFolder />
+				<Condition>START_MENU_FOLDER=1</Condition>
+			</Component>
+			<?endif ?>
 			<Component Id="MenuSettingsLink" Guid="F2B638D3-EBE1-4C8F-9C53-08A4F21ACFA3">
 				<Shortcut Id="MenuSettingsLink" Name="!(loc.StartMenuItem)" Advertise="no" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER" Arguments="-settings">
 					<ShortcutProperty Key="System.AppUserModel.ID" Value="OpenShell.StartMenu.Settings" />
