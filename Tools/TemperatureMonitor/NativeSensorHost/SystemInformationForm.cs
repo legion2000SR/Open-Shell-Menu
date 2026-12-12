@@ -281,8 +281,10 @@ internal sealed class SystemInformationForm : Form
                 return new() { ProbeUnavailable(index, "Unavailable (hardware query failed)") };
 
             string json = await File.ReadAllTextAsync(outputPath, token).ConfigureAwait(false);
-            return JsonSerializer.Deserialize<List<Entry>>(json)
-                ?? new() { ProbeUnavailable(index, "Unavailable (empty hardware response)") };
+            var parsed = JsonSerializer.Deserialize<List<Entry>>(json);
+            return parsed is { Count: > 0 }
+                ? parsed
+                : new() { ProbeUnavailable(index, "Unavailable (no hardware data reported)") };
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception error)
@@ -320,6 +322,12 @@ internal sealed class SystemInformationForm : Form
             Thread.Sleep(TimeSpan.FromSeconds(25));
             return 1;
         }
+        if (index == -2) // CI checks the actual worker-process JSON round trip.
+        {
+            File.WriteAllText(destination, JsonSerializer.Serialize(
+                new List<Entry> { new("Overview", "Worker probe", "Ready") }));
+            return 0;
+        }
 
         if (index < 0 || index >= ProbeCategories.Length)
             return 2;
@@ -341,8 +349,15 @@ internal sealed class SystemInformationForm : Form
     {
         var timer = Stopwatch.StartNew();
         var result = await ProbeChildAsync(-1, CancellationToken.None);
-        return timer.Elapsed < TimeSpan.FromSeconds(ProbeTimeoutSeconds + 4) &&
+        bool bounded = timer.Elapsed < TimeSpan.FromSeconds(ProbeTimeoutSeconds + 4) &&
             result.Any(e => e.Value.StartsWith("Timed out", StringComparison.OrdinalIgnoreCase));
+        if (!bounded)
+            return false;
+
+        // Confirm that a successful child result also reaches the parent
+        // intact; otherwise every category could misleadingly be "Unavailable".
+        var roundTrip = await ProbeChildAsync(-2, CancellationToken.None);
+        return roundTrip.Any(e => e.Property == "Worker probe" && e.Value == "Ready");
     }
 
     private void CopySummary()
