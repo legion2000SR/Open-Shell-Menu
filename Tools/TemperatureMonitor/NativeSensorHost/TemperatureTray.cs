@@ -108,12 +108,21 @@ internal sealed class TemperatureTray : ApplicationContext
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        menu.Items.AddRange(new ToolStripItem[] { enabledItem, cpuItem, gpuItem,
+        // Like a conventional tray app, make the information viewer easily
+        // discoverable under "Show Window", while retaining the explicit
+        // System Information action for users familiar with older builds.
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
+            new ToolStripSeparator(),
+            enabledItem, cpuItem, gpuItem,
             new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
-            new ToolStripSeparator(), new ToolStripMenuItem("System Information...",
-                null, (_, _) => SystemInformationForm.ShowWindow()),
+            new ToolStripSeparator(),
+            new ToolStripMenuItem("System Information...",
+                null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Open Open-Shell Settings",
-                null, (_, _) => OpenSettings()) });
+                null, (_, _) => OpenSettings())
+        });
 
         cpuIcon = new NotifyIcon
         {
@@ -127,8 +136,10 @@ internal sealed class TemperatureTray : ApplicationContext
             Text = "Open-Shell GPU temperature",
             ContextMenuStrip = menu
         };
-        cpuIcon.DoubleClick += (_, _) => OpenSettings();
-        gpuIcon.DoubleClick += (_, _) => OpenSettings();
+        // The tray temperature numbers are direct entry points to the
+        // information window; Settings remains available from the menu.
+        cpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
+        gpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
 
         // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
@@ -205,6 +216,27 @@ internal sealed class TemperatureTray : ApplicationContext
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
     }
 
+    private static void ShowHardwareWindow()
+    {
+        try
+        {
+            SystemInformationForm.ShowWindow();
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Could not show L2K hardware information: " + error);
+            MessageBox.Show("Could not open the hardware information window. " +
+                "Check the Open-Shell temperature-monitor log for details.",
+                "Open-Shell L2K Fork", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    internal bool HasShowWindowMenu =>
+        ReferenceEquals(cpuIcon.ContextMenuStrip, menu) &&
+        ReferenceEquals(gpuIcon.ContextMenuStrip, menu) &&
+        menu.Items.OfType<ToolStripMenuItem>()
+            .Any(item => item.Text == "Show Window" && item.Enabled);
+
     internal bool HasSystemInformationMenu =>
         ReferenceEquals(cpuIcon.ContextMenuStrip, menu) &&
         ReferenceEquals(gpuIcon.ContextMenuStrip, menu) &&
@@ -215,18 +247,26 @@ internal sealed class TemperatureTray : ApplicationContext
     // only inspected menu text; it never actually invoked the click handler.
     internal bool VerifySystemInformationClick()
     {
-        if (!HasSystemInformationMenu)
+        if (!HasSystemInformationMenu || !HasShowWindowMenu)
             return false;
 
-        var action = menu.Items.OfType<ToolStripMenuItem>()
-            .First(item => item.Text == "System Information...");
-        action.PerformClick();
-        var viewer = Application.OpenForms.Cast<Form>()
-            .OfType<SystemInformationForm>().FirstOrDefault();
-        bool opened = viewer != null && viewer.Visible &&
-            viewer.Text.Contains("System Information", StringComparison.Ordinal);
-        viewer?.Close();
-        return opened;
+        // Exercise both visible user actions on the actual tray menus, not
+        // only the existence of their labels in source.
+        foreach (string command in new[] { "Show Window", "System Information..." })
+        {
+            var action = menu.Items.OfType<ToolStripMenuItem>()
+                .First(item => item.Text == command);
+            action.PerformClick();
+            var viewer = Application.OpenForms.Cast<Form>()
+                .OfType<SystemInformationForm>().FirstOrDefault();
+            bool opened = viewer != null && viewer.Visible &&
+                viewer.Text.Contains("System Information", StringComparison.Ordinal) &&
+                viewer.WindowState != FormWindowState.Minimized;
+            viewer?.Close();
+            if (!opened)
+                return false;
+        }
+        return true;
     }
 
     private static bool ParentAlive(int pid)
