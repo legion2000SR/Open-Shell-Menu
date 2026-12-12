@@ -146,12 +146,14 @@ jobs:
           if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
           $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Bundled PawnIO driver failed sensor-host integrity smoke test" }
+          # On an STA UI thread, click the actual menu command and require the
+          # System Information window to open. It must work without sensor polling.
           # Verify the actual menus attached to both NotifyIcons. This must
           # fail if the System Information action is missing from the helper,
           # even if the viewer's source file exists in the repository.
           $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
           if ($menuCheck.ExitCode -ne 0) { throw "Packaged sensor host is missing System Information on its CPU/GPU tray menus" }
-          Write-Host "TRAY MENU VERIFIED: System Information is present in both actual icon menus"
+          Write-Host "TRAY MENU VERIFIED: both icons expose System Information and clicking opens the viewer"
 
       - name: Build installers
         shell: cmd
@@ -205,6 +207,34 @@ jobs:
               if (-not $license.Contains($required)) { throw "MSI EULA missing required text: $required" }
             }
             Write-Host "MSI EULA VERIFIED: fork GitHub, contributions and original licence terms"
+          }
+          finally {
+            if ($null -ne $view) { try { $view.Close() } catch {} }
+            foreach ($obj in @($row, $view, $db, $installer)) {
+              if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+              }
+            }
+          }
+
+      - name: Verify MSI creates searchable System Information shortcut
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $null
+          $view = $null
+          $row = $null
+          try {
+            $db = $installer.OpenDatabase($msi, 0)
+            $view = $db.OpenView('SELECT `Arguments` FROM `Shortcut` WHERE `Shortcut` = ''SystemInformationLink''')
+            $view.Execute()
+            $row = $view.Fetch()
+            if ($null -eq $row) { throw "System Information shortcut is not in the x64 MSI" }
+            $arguments = [string]$row.StringData(1)
+            if ($arguments -ne '--system-info') { throw "System Information shortcut has wrong arguments: $arguments" }
+            Write-Host "MSI SHORTCUT VERIFIED: System Information (L2K) launches --system-info"
           }
           finally {
             if ($null -ne $view) { try { $view.Close() } catch {} }
@@ -296,14 +326,17 @@ jobs:
           Write-Host "DEFAULT EXTRACTION VERIFIED: using user TEMP, verified checksum and removed temporary MSI"
 
       - name: Smoke test actual Start Menu installation on clean Windows runner
-        if: github.ref == 'refs/heads/feature/native-temperature-monitor' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/native-temperature-monitor')
+        # The old native-temperature branch-only condition skipped this test
+        # for master releases. A packaged file's mere existence did not show
+        # it would actually be installed or launch on a user machine.
+        if: github.ref == 'refs/heads/master' || github.event_name == 'pull_request'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one installer executable" }
           $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
-          $args = @('/qn', 'NOSTART=1', '/L*v', $log)
+          $args = @('/qn', 'NOSTART=1', 'START_MENU_FOLDER=1', '/L*v', $log)
           $proc = Start-Process -FilePath $setup[0].Path -ArgumentList $args -PassThru
           if (-not $proc.WaitForExit(180000)) {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
@@ -324,6 +357,36 @@ jobs:
             if ($item.Length -le 0) { throw "Installed $candidate is empty" }
             Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
           }
+
+          # Invoke the *installed* program, not the staging-area copy. This
+          # exercises Show Window + System Information clicks on an STA thread
+          # and fails if the viewer cannot create a visible WinForms window.
+          $sensor = Join-Path $appFolder 'NativeSensorHost.exe'
+          $viewerCheck = Start-Process -FilePath $sensor -ArgumentList '--verify-tray-menu' -Wait -PassThru
+          if ($viewerCheck.ExitCode -ne 0) {
+            throw "Installed sensor helper cannot open its System Information window"
+          }
+          Write-Host "INSTALLED VIEWER VERIFIED: Show Window and System Information click actions opened a visible window"
+
+          # Validate the installed shortcut as well as the MSI Shortcut table.
+          $commonPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
+          $shortcutPath = Join-Path $commonPrograms 'Open-Shell\System Information (L2K).lnk'
+          if (-not (Test-Path -LiteralPath $shortcutPath -PathType Leaf)) {
+            throw "System Information Windows shortcut was not installed: $shortcutPath"
+          }
+          $shell = New-Object -ComObject WScript.Shell
+          try {
+            $shortcut = $shell.CreateShortcut($shortcutPath)
+            if ($shortcut.TargetPath -ne $sensor -or $shortcut.Arguments -ne '--system-info') {
+              throw "System Information installed shortcut has wrong target or arguments"
+            }
+          }
+          finally {
+            if ([System.Runtime.InteropServices.Marshal]::IsComObject($shell)) {
+              [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+            }
+          }
+          Write-Host "INSTALLED START SHORTCUT VERIFIED: $shortcutPath"
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7
