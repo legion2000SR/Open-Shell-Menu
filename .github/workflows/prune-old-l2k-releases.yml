@@ -1,0 +1,50 @@
+name: One-time prune superseded L2K releases
+
+on:
+  push:
+    branches:
+      - maintenance/prune-old-l2k-releases-20261212
+    paths:
+      - .github/workflows/prune-old-l2k-releases.yml
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep v0.0.4 and delete superseded GitHub Release entries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "legion2000SR/Open-Shell-Menu"
+          mapfile -t tags < <(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')
+          printf 'Current releases:\n%s\n' "${tags[@]}"
+          # Explicitly safeguard the latest published v0.0.4 and do not
+          # touch any unexpected release (including possible new v0.0.5).
+          if [[ "${tags[0]-}" != "v0.0.4" ]]; then
+            echo "Latest published release has changed. Aborting." >&2
+            exit 1
+          fi
+          for tag in "${tags[@]}"; do
+            case "$tag" in
+              v0.0.4|v0.0.1|v0.0.2|v0.0.3) ;;
+              *) echo "Unexpected release $tag. Aborting." >&2; exit 1 ;;
+            esac
+          done
+          for tag in v0.0.1 v0.0.2 v0.0.3; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release delete "$tag" --yes
+              echo "Removed superseded release $tag (git tag preserved)"
+            fi
+          done
+          remaining="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name')"
+          if [[ "$remaining" != "v0.0.4" ]]; then
+            echo "Release cleanup incomplete; remaining: $remaining" >&2
+            exit 1
+          fi
+          echo "Success: v0.0.4 is the only published release; Git history and version tags preserved."
