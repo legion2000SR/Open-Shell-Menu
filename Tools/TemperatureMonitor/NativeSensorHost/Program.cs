@@ -28,6 +28,36 @@ if (args.Contains("--verify-pawnio-payload", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// A single, whitelisted WMI query in an isolated helper process. The
+// regular tray window launches this worker for each hardware category and
+// kills it at a deadline if the WMI provider becomes unresponsive.
+int systemInfoProbeIndex = Array.FindIndex(args,
+    arg => arg.Equals("--system-info-probe", StringComparison.OrdinalIgnoreCase));
+if (systemInfoProbeIndex >= 0)
+{
+    if (systemInfoProbeIndex + 2 >= args.Length ||
+        !int.TryParse(args[systemInfoProbeIndex + 1], out int probe))
+    {
+        Environment.ExitCode = 2;
+        return;
+    }
+    Environment.ExitCode = SystemInformationForm.WriteProbeResult(
+        probe, args[systemInfoProbeIndex + 2]);
+    return;
+}
+
+// CI regression: a simulated hung WMI provider must stop at the deadline,
+// with a valid timeout status, instead of permanently holding the viewer.
+if (args.Contains("--verify-system-info-timeout", StringComparer.OrdinalIgnoreCase))
+{
+    bool timedOutSafely = SystemInformationForm.VerifyTimeoutAsync()
+        .GetAwaiter().GetResult();
+    Environment.ExitCode = timedOutSafely ? 0 : 1;
+    TemperatureDiagnostics.Log("WMI timeout regression check: " +
+        (timedOutSafely ? "passed" : "FAILED"));
+    return;
+}
+
 // A standalone, on-demand hardware information viewer. This launches no
 // temperature monitoring and does not compete for the tray mutex. Use an STA
 // UI thread so Windows Forms clipboard operations work correctly.

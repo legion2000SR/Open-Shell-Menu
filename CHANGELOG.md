@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Prevent System Information WMI loading hangs (12 December 2026)
+
+- Fixed the hardware viewer waiting indefinitely for a single blocked Windows Management Instrumentation query before showing any details.
+- Display Windows/CPU baseline information immediately and incrementally populate each hardware tab as its queries finish.
+- Isolate each WMI query in a separate, bounded-lifetime subprocess, run at most three simultaneously, and terminate a nonresponsive worker after four seconds. Show explicit **Timed out** or **Unavailable** values without hanging the UI.
+- Ensure Refresh and closing the form can cancel pending queries while the CPU/GPU temperature monitor continues unaffected.
+- Add deterministic GitHub Actions tests simulating a 25-second blocked WMI provider. Verify both staged and installed executables finish the probe within the four-second deadline.
+- **Development fix only:** do not automatically publish new GitHub Releases; release publication is manual by request.
+
+
 ## Unreleased — Hardware viewer visible launcher and UI-thread fix (12 December 2026)
 
 - Studied TrayTemps' WinForms approach: added **Show Window** as the first CPU/GPU tray-menu option and made **double-clicking either temperature icon** open the local hardware viewer. The existing System Information entry remains available.
