@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Hardware viewer visible launcher and UI-thread fix (12 December 2026)
+
+- **Fixed Windows Forms threading:** the actual CPU/GPU tray notification menus run on an STA message-pump thread, needed for reliable desktop UI and clipboard handling.
+- **New searchable Windows shortcut:** `System Information (L2K)` under the Open-Shell Start-menu program group (x64 install), accessible even when the tray context menu is hidden or an old helper remains active.
+- **Stronger CI regression check:** clicks the real `System Information...` tray-menu item and verifies a visible hardware viewer opens; earlier CI only checked the presence of menu text.
+- **Installer validation:** verifies the x64 MSI actually includes the new Windows Start shortcut with `--system-info` arguments.
+- **Documentation:** distinguishes our two notification icons from other monitoring apps and explains the standalone hardware-viewer route.
+
+
 ## Unreleased — System Information accessibility and installer validation (12 December 2026)
 
 - Added **System Information...** to the Open-Shell Start-button context menu, as a fallback when the CPU/GPU tray icons are hidden, disabled, or still running an outdated helper.
