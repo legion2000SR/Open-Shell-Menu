@@ -197,6 +197,39 @@ jobs:
             Write-Host "MSI SOURCE VERIFIED: $source"
           }
 
+      - name: Verify MSI numeric product version matches the unique CI build
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = ($env:EXPECTED_VERSION -split '-')[0]
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $null
+          $view = $null
+          $row = $null
+          try {
+            $database = $installer.OpenDatabase($msi, 0)
+            $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')
+            $view.Execute()
+            $row = $view.Fetch()
+            if ($null -eq $row) { throw 'MSI ProductVersion property missing' }
+            $actual = [string]$row.StringData(1)
+            if ($actual -ne $expected) {
+              throw "Installer ProductVersion mismatch: expected $expected, compiled $actual"
+            }
+            Write-Host "NUMERIC MSI VERSION VERIFIED: $actual (CI build $env:EXPECTED_VERSION)"
+          }
+          finally {
+            if ($null -ne $view) { try { $view.Close() } catch {} }
+            foreach ($obj in @($row, $view, $database, $installer)) {
+              if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+              }
+            }
+          }
+
       - name: Verify L2K GitHub attribution is embedded in installer agreement
         shell: pwsh
         run: |
@@ -407,6 +440,16 @@ jobs:
             }
           }
           Write-Host "INSTALLED START SHORTCUT VERIFIED: $shortcutPath"
+          # The installed helper must be exactly the one compiled in this run.
+          # Previous test installers sometimes reused 0.0.5, so Windows could
+          # leave an obsolete NativeSensorHost.exe on the user's machine.
+          $stagedSensor = (Resolve-Path 'Src/Setup/Output/x64/NativeSensorHost.exe').Path
+          $expectedHash = (Get-FileHash -LiteralPath $stagedSensor -Algorithm SHA256).Hash
+          $actualHash = (Get-FileHash -LiteralPath $sensor -Algorithm SHA256).Hash
+          if ($actualHash -ne $expectedHash) {
+            throw "Installed NativeSensorHost.exe differs from the bundled helper; stale binary detected"
+          }
+          Write-Host "INSTALLED SENSOR HASH VERIFIED: exactly matches current CI build"
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7
