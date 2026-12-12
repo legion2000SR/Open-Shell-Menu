@@ -2,6 +2,12 @@
 
 ## System Information (tray context menu)
 
+**Updated access (newer builds):** In Windows Start, search for **System Information (L2K)** or open **All apps → Open-Shell → System Information (L2K)**. The installer creates this dedicated shortcut so hardware information is accessible even when a tray-menu entry is not visible. It launches the bundled helper with `--system-info` without starting temperature polling. The shortcut is installed when the **Start Menu folder** installer option is enabled.
+
+The CPU and GPU temperature notification icons are the **Open-Shell** tray icons, with tooltips "Open-Shell CPU temperature" and "Open-Shell GPU temperature". Right-click one of those icons to see **System Information...**; other monitoring icons or Windows' taskbar context menu do not use our code. These menus and their System Information click handler now run on a Windows Forms **STA thread**, as the Windows desktop expects.
+
+
+
 Right-click **either** L2K CPU or GPU temperature tray icon and choose **System Information...** to open a read-only hardware summary within the bundled sensor helper. The tabbed view covers Windows/architecture, processor name and core/thread counts, graphics adapters, memory modules/speeds, motherboard/BIOS, physical and logical disks, and network adapter names. Use **Refresh** to re-enumerate or **Copy summary** to put the visible information on the clipboard.
 
 This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
@@ -10,7 +16,7 @@ This view uses Windows Management Instrumentation (WMI) on a background worker *
 
 **If the item is missing from the CPU/GPU tray menu:** Verify that the icons actually belong to Open-Shell (their tooltip begins `Open-Shell CPU temperature` or `Open-Shell GPU temperature`). Close any stale `NativeSensorHost.exe` process after installing the newer build, then restart Open-Shell or sign out and back in. Previous test MSI builds can share the same product version as a later release and prevent the helper from being refreshed: install a genuinely newer version. The current helper records its executable path and whether both tray menus contain the command in `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log`.
 
-For build maintainers, `NativeSensorHost.exe --verify-tray-menu` returns exit code `0` only when the command exists in the menus **actually assigned to both CPU and GPU notification icons**. CI executes that check against the staged installer helper.
+For build maintainers, `NativeSensorHost.exe --verify-tray-menu` returns exit code `0` only when the command exists on both icons **and its click action actually opens a visible System Information window**. CI executes that check against the staged installer helper.
 
 
 
