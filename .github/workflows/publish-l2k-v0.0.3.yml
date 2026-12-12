@@ -3,7 +3,7 @@ name: Publish L2K v0.0.3 maintenance release
 on:
   push:
     branches:
-      - release/publish-l2k-v0.0.3-20261211
+      - release/publish-l2k-v0.0.3-20261212
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: l2k-v0.0.3-feature-release
+  group: l2k-v0.0.3-maintenance-release
   cancel-in-progress: false
 
 jobs:
