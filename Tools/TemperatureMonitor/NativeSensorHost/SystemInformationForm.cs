@@ -211,16 +211,16 @@ internal sealed class SystemInformationForm : Form
         new("Windows", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString())
     };
 
-    private void RenderEntries(List<Entry> entries)
+    // WMI exposes every graphics adapter as "Graphics adapter", "Graphics
+    // adapter (2)", etc. Unlike CPU and motherboard, all of these belong in
+    // Overview. Keep each adapter's original label so matching GPU models
+    // remain separately visible rather than being silently deduplicated.
+    private static List<Entry> BuildDisplayedEntries(IReadOnlyList<Entry> entries)
     {
-        if (IsDisposed)
-            return;
-
         var displayed = new List<Entry>(entries);
         foreach (var mapping in new[]
         {
             ("Processor", "Model", "Processor"),
-            ("Graphics", "Graphics adapter", "Graphics adapter"),
             ("Motherboard", "Model", "Motherboard")
         })
         {
@@ -230,6 +230,54 @@ internal sealed class SystemInformationForm : Form
                 displayed.Add(new Entry("Overview", mapping.Item3, value));
         }
 
+        foreach (var adapter in entries.Where(e =>
+            e.Category == "Graphics" &&
+            (e.Property == "Graphics adapter" ||
+             (e.Property.StartsWith("Graphics adapter (", StringComparison.Ordinal) &&
+              e.Property.EndsWith(")", StringComparison.Ordinal))) &&
+            !string.IsNullOrWhiteSpace(e.Value)))
+        {
+            displayed.Add(new Entry("Overview", adapter.Property, adapter.Value));
+        }
+
+        return displayed;
+    }
+
+    // Deterministic CI regression without WMI: every adapter must appear in
+    // Overview, even when several devices share the same model name.
+    internal static bool VerifyOverviewGraphicsAdapters()
+    {
+        var sample = new List<Entry>
+        {
+            new("Overview", "Operating system", "Windows 11"),
+            new("Processor", "Model", "Test processor"),
+            new("Graphics", "Graphics adapter", "Intel integrated GPU"),
+            new("Graphics", "Driver version", "1.0"),
+            new("Graphics", "Graphics adapter (2)", "NVIDIA discrete GPU"),
+            new("Graphics", "Graphics adapter (3)", "NVIDIA discrete GPU"),
+            new("Motherboard", "Model", "Test motherboard")
+        };
+        var overview = BuildDisplayedEntries(sample)
+            .Where(e => e.Category == "Overview").ToList();
+        var graphics = overview
+            .Where(e => e.Property.StartsWith("Graphics adapter", StringComparison.Ordinal))
+            .ToList();
+        return graphics.Count == 3 &&
+            graphics[0] == new Entry("Overview", "Graphics adapter", "Intel integrated GPU") &&
+            graphics[1] == new Entry("Overview", "Graphics adapter (2)", "NVIDIA discrete GPU") &&
+            graphics[2] == new Entry("Overview", "Graphics adapter (3)", "NVIDIA discrete GPU") &&
+            overview.Count(e => e.Property == "Processor") == 1 &&
+            overview.Count(e => e.Property == "Motherboard") == 1 &&
+            !overview.Any(e => e.Property == "Driver version") &&
+            BuildDisplayedEntries(sample).Count == sample.Count + 5;
+    }
+
+    private void RenderEntries(List<Entry> entries)
+    {
+        if (IsDisposed)
+            return;
+
+        var displayed = BuildDisplayedEntries(entries);
         foreach (TabPage page in tabs.TabPages)
         {
             if (page.Controls.Count == 0)
