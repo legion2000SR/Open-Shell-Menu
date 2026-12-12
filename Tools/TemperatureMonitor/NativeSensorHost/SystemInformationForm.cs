@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using System.Management;
 using System.Windows.Forms;
 
@@ -14,14 +16,21 @@ internal sealed class SystemInformationForm : Form
         Height = 28,
         TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
         Padding = new Padding(10, 0, 0, 0),
-        Text = "Collecting hardware details..."
+        Text = "Preparing system overview..."
     };
     private readonly Button refresh = new() { Text = "Refresh", Width = 92 };
     private readonly Button copy = new() { Text = "Copy summary", Width = 115 };
     private CancellationTokenSource? request;
     private bool collecting;
 
-    private sealed record Entry(string Category, string Property, string Value);
+    internal sealed record Entry(string Category, string Property, string Value);
+    private const int ProbeTimeoutSeconds = 4;
+    private const int MaxConcurrentProbes = 3;
+    private static readonly string[] ProbeCategories =
+    {
+        "Windows", "Processor", "Graphics", "Motherboard", "Motherboard",
+        "Memory", "Storage", "Storage", "Network", "Overview"
+    };
 
     internal SystemInformationForm()
     {
@@ -93,52 +102,245 @@ internal sealed class SystemInformationForm : Form
         current.Activate();
     }
 
+    // Windows Management Instrumentation providers can block indefinitely in
+    // ManagementObjectSearcher.Get(). A single Task.Run around the entire
+    // inventory only hides the UI freeze; its awaited result never arrives.
+    // Each WMI query now executes in a short-lived, independently killable
+    // helper process, with a per-query deadline and concurrency limit.
     private async Task ReloadAsync()
     {
         if (collecting || IsDisposed)
             return;
+
         collecting = true;
         refresh.Enabled = false;
-        status.Text = "Reading hardware information locally...";
+        request?.Cancel();
         request?.Dispose();
         request = new CancellationTokenSource();
         var token = request.Token;
+
+        // Show useful information instantly, without waiting for WMI.
+        var entries = CollectBaseline();
+        RenderEntries(entries);
+        status.Text = "System overview ready. Reading hardware details...";
         try
         {
-            var entries = await Task.Run(() => Collect(token), token);
-            if (IsDisposed || token.IsCancellationRequested)
-                return;
-            foreach (TabPage page in tabs.TabPages)
+            using var concurrency = new SemaphoreSlim(MaxConcurrentProbes);
+            var remaining = Enumerable.Range(0, ProbeCategories.Length)
+                .Select(index => ProbeWithLimitAsync(index, concurrency, token))
+                .ToList();
+
+            int completed = 0;
+            while (remaining.Count > 0 && !token.IsCancellationRequested)
             {
-                var list = (ListView)page.Controls[0];
-                list.BeginUpdate();
-                try
-                {
-                    list.Items.Clear();
-                    foreach (var row in entries.Where(e => e.Category == page.Text))
-                        list.Items.Add(new ListViewItem(new[] { row.Property, row.Value }));
-                    if (list.Items.Count == 0)
-                        list.Items.Add(new ListViewItem(new[] { "Information", "Unavailable" }));
-                }
-                finally { list.EndUpdate(); }
+                var completedTask = await Task.WhenAny(remaining);
+                remaining.Remove(completedTask);
+                var incoming = await completedTask;
+                if (token.IsCancellationRequested || IsDisposed)
+                    return;
+                entries.AddRange(incoming);
+                completed++;
+                RenderEntries(entries);
+                status.Text = $"Reading hardware: {completed}/{ProbeCategories.Length} sections checked...";
             }
-            status.Text = "Hardware information is shown locally. No data is uploaded.";
+
+            if (token.IsCancellationRequested || IsDisposed)
+                return;
+
+            int unavailable = entries.Count(e =>
+                e.Property == "Information" &&
+                (e.Value.StartsWith("Timed out", StringComparison.OrdinalIgnoreCase) ||
+                 e.Value.StartsWith("Unavailable", StringComparison.OrdinalIgnoreCase)));
+            status.Text = unavailable == 0
+                ? "Hardware details loaded locally. No data is uploaded."
+                : $"Finished. {unavailable} hardware queries unavailable/timed out; other details are shown.";
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            if (!IsDisposed)
-                status.Text = "Could not read hardware inventory: " + error.Message;
             TemperatureDiagnostics.Log("System information collection failed: " + error);
+            if (!IsDisposed)
+                status.Text = "Some hardware details could not be read. Available information is shown.";
         }
         finally
         {
+            collecting = false;
             if (!IsDisposed)
-            {
-                collecting = false;
                 refresh.Enabled = true;
-            }
         }
+    }
+
+    private static List<Entry> CollectBaseline() => new()
+    {
+        new("Overview", "Operating system", Environment.OSVersion.VersionString),
+        new("Overview", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString()),
+        new("Overview", "Logical processors", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)),
+        new("Overview", "Installed .NET runtime", Environment.Version.ToString()),
+        new("Windows", "OS version", Environment.OSVersion.VersionString),
+        new("Windows", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString())
+    };
+
+    private void RenderEntries(List<Entry> entries)
+    {
+        if (IsDisposed)
+            return;
+
+        var displayed = new List<Entry>(entries);
+        foreach (var mapping in new[]
+        {
+            ("Processor", "Model", "Processor"),
+            ("Graphics", "Graphics adapter", "Graphics adapter"),
+            ("Motherboard", "Model", "Motherboard")
+        })
+        {
+            string? value = entries.FirstOrDefault(e =>
+                e.Category == mapping.Item1 && e.Property == mapping.Item2)?.Value;
+            if (!string.IsNullOrWhiteSpace(value))
+                displayed.Add(new Entry("Overview", mapping.Item3, value));
+        }
+
+        foreach (TabPage page in tabs.TabPages)
+        {
+            if (page.Controls.Count == 0)
+                continue;
+            var list = (ListView)page.Controls[0];
+            list.BeginUpdate();
+            try
+            {
+                list.Items.Clear();
+                foreach (var entry in displayed.Where(e => e.Category == page.Text))
+                    list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value }));
+                if (list.Items.Count == 0)
+                    list.Items.Add(new ListViewItem(new[] { "Information", "Checking..." }));
+            }
+            finally { list.EndUpdate(); }
+        }
+    }
+
+    private static async Task<List<Entry>> ProbeWithLimitAsync(
+        int index, SemaphoreSlim concurrency, CancellationToken token)
+    {
+        bool entered = false;
+        try
+        {
+            await concurrency.WaitAsync(token).ConfigureAwait(false);
+            entered = true;
+            return await ProbeChildAsync(index, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new List<Entry>();
+        }
+        finally
+        {
+            if (entered)
+                concurrency.Release();
+        }
+    }
+
+    private static Entry ProbeUnavailable(int index, string reason) =>
+        new(index < 0 ? "Overview" : ProbeCategories[index], "Information", reason);
+
+    private static async Task<List<Entry>> ProbeChildAsync(int index, CancellationToken token)
+    {
+        string outputPath = Path.Combine(Path.GetTempPath(),
+            "L2K-system-info-" + Guid.NewGuid().ToString("N") + ".json");
+        using var process = new Process();
+        process.StartInfo = new ProcessStartInfo
+        {
+            FileName = Environment.ProcessPath ?? Application.ExecutablePath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden
+        };
+        process.StartInfo.ArgumentList.Add("--system-info-probe");
+        process.StartInfo.ArgumentList.Add(index.ToString(CultureInfo.InvariantCulture));
+        process.StartInfo.ArgumentList.Add(outputPath);
+
+        try
+        {
+            if (!process.Start())
+                return new() { ProbeUnavailable(index, "Unavailable (could not launch WMI worker)") };
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(ProbeTimeoutSeconds));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                TemperatureDiagnostics.Log($"System information probe {index} exceeded {ProbeTimeoutSeconds}s; stopping worker.");
+                return new() { ProbeUnavailable(index, $"Timed out after {ProbeTimeoutSeconds}s") };
+            }
+
+            token.ThrowIfCancellationRequested();
+            if (process.ExitCode != 0 || !File.Exists(outputPath))
+                return new() { ProbeUnavailable(index, "Unavailable (hardware query failed)") };
+
+            string json = await File.ReadAllTextAsync(outputPath, token).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<List<Entry>>(json)
+                ?? new() { ProbeUnavailable(index, "Unavailable (empty hardware response)") };
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log($"System information probe {index} failed: {error}");
+            return new() { ProbeUnavailable(index, "Unavailable (" + error.GetType().Name + ")") };
+        }
+        finally
+        {
+            // A blocked WMI provider cannot be reliably interrupted in-process.
+            // Terminating only this separate child keeps the real tray alive
+            // and prevents abandoned background WMI threads on Refresh.
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) { }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("Could not stop WMI worker: " + error.GetType().Name);
+            }
+
+            try { File.Delete(outputPath); } catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    // This runs only in the dedicated, non-UI child process. The index is
+    // whitelisted; arbitrary WMI queries from command-line input are rejected.
+    internal static int WriteProbeResult(int index, string destination)
+    {
+        if (index == -1) // CI simulation of an indefinitely unresponsive WMI provider.
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(25));
+            return 1;
+        }
+
+        if (index < 0 || index >= ProbeCategories.Length)
+            return 2;
+        try
+        {
+            File.WriteAllText(destination, JsonSerializer.Serialize(CollectProbe(index)));
+            return 0;
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log($"WMI worker {index} failed: {error}");
+            return 1;
+        }
+    }
+
+    // A deterministic regression check: an intentionally sleeping child must
+    // be terminated by the deadline, not leave the UI waiting indefinitely.
+    internal static async Task<bool> VerifyTimeoutAsync()
+    {
+        var timer = Stopwatch.StartNew();
+        var result = await ProbeChildAsync(-1, CancellationToken.None);
+        return timer.Elapsed < TimeSpan.FromSeconds(ProbeTimeoutSeconds + 4) &&
+            result.Any(e => e.Value.StartsWith("Timed out", StringComparison.OrdinalIgnoreCase));
     }
 
     private void CopySummary()
@@ -164,7 +366,7 @@ internal sealed class SystemInformationForm : Form
         }
     }
 
-    private static List<Entry> Collect(CancellationToken token)
+    private static List<Entry> CollectProbe(int index)
     {
         var rows = new List<Entry>();
         void Add(string category, string label, string? value)
@@ -173,59 +375,69 @@ internal sealed class SystemInformationForm : Form
                 rows.Add(new Entry(category, label, value.Trim()));
         }
 
-        Add("Overview", "Operating system", Environment.OSVersion.VersionString);
-        Add("Overview", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString());
-        Add("Overview", "Logical processors", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture));
-        Add("Overview", "Installed .NET runtime", Environment.Version.ToString());
-        Add("Windows", "OS version", Environment.OSVersion.VersionString);
-        Add("Windows", "OS architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString());
-
-        // Windows Management Instrumentation is queried only when this form
-        // opens or the user clicks Refresh. Missing classes and access-denied
-        // queries report Unavailable without breaking other categories.
-        Query("Win32_OperatingSystem", "Windows",
-            new[] { ("Caption", "Edition"), ("Version", "Version"), ("BuildNumber", "Build"),
-                    ("OSArchitecture", "Architecture"), ("LastBootUpTime", "Last boot (WMI)") },
-            Add, token);
-        Query("Win32_Processor", "Processor",
-            new[] { ("Name", "Model"), ("Manufacturer", "Manufacturer"),
-                    ("NumberOfCores", "Cores"), ("NumberOfLogicalProcessors", "Threads"),
-                    ("MaxClockSpeed", "Maximum clock (MHz)") }, Add, token);
-        Query("Win32_VideoController", "Graphics",
-            new[] { ("Name", "Graphics adapter"), ("DriverVersion", "Driver version"),
-                    ("VideoProcessor", "Processor") }, Add, token);
-        Query("Win32_BaseBoard", "Motherboard",
-            new[] { ("Manufacturer", "Manufacturer"), ("Product", "Model"), ("Version", "Revision") },
-            Add, token);
-        Query("Win32_BIOS", "Motherboard",
-            new[] { ("Manufacturer", "BIOS vendor"), ("SMBIOSBIOSVersion", "BIOS version") },
-            Add, token);
-        Query("Win32_PhysicalMemory", "Memory",
-            new[] { ("BankLabel", "Slot", false), ("Manufacturer", "Manufacturer", false),
-                    ("PartNumber", "Module", false), ("Capacity", "Capacity", true),
-                    ("Speed", "Rated speed (MT/s)", false), ("ConfiguredClockSpeed", "Configured speed (MT/s)", false) },
-            Add, token);
-        Query("Win32_DiskDrive", "Storage",
-            new[] { ("Model", "Disk", false), ("Size", "Capacity", true),
-                    ("InterfaceType", "Interface", false), ("MediaType", "Media", false) },
-            Add, token);
-        Query("Win32_LogicalDisk WHERE DriveType=3", "Storage",
-            new[] { ("DeviceID", "Volume", false), ("Size", "Volume capacity", true),
-                    ("FreeSpace", "Available space", true) },
-            Add, token);
-        Query("Win32_NetworkAdapter WHERE PhysicalAdapter=True", "Network",
-            new[] { ("Name", "Adapter"), ("NetEnabled", "Enabled"), ("Speed", "Speed (bps)") },
-            Add, token);
-
-        // Overview stays concise and avoids machine-unique identifiers.
-        string? firstCpu = rows.FirstOrDefault(r => r.Category == "Processor" && r.Property == "Model")?.Value;
-        string? firstGpu = rows.FirstOrDefault(r => r.Category == "Graphics" && r.Property == "Graphics adapter")?.Value;
-        string? board = rows.FirstOrDefault(r => r.Category == "Motherboard" && r.Property == "Model")?.Value;
-        Add("Overview", "Processor", firstCpu);
-        Add("Overview", "Graphics adapter", firstGpu);
-        Add("Overview", "Motherboard", board);
-        Query("Win32_ComputerSystem", "Overview",
-            new[] { ("TotalPhysicalMemory", "Installed memory", true) }, Add, token);
+        // Each invocation runs exactly one WMI query in an isolated process.
+        // One broken GPU or storage WMI provider cannot delay other sections.
+        switch (index)
+        {
+            case 0:
+                Query("Win32_OperatingSystem", "Windows",
+                    new[] { ("Caption", "Edition"), ("Version", "Version"),
+                            ("BuildNumber", "Build"), ("OSArchitecture", "Architecture"),
+                            ("LastBootUpTime", "Last boot (WMI)") }, Add, CancellationToken.None);
+                break;
+            case 1:
+                Query("Win32_Processor", "Processor",
+                    new[] { ("Name", "Model"), ("Manufacturer", "Manufacturer"),
+                            ("NumberOfCores", "Cores"), ("NumberOfLogicalProcessors", "Threads"),
+                            ("MaxClockSpeed", "Maximum clock (MHz)") }, Add, CancellationToken.None);
+                break;
+            case 2:
+                Query("Win32_VideoController", "Graphics",
+                    new[] { ("Name", "Graphics adapter"), ("DriverVersion", "Driver version"),
+                            ("VideoProcessor", "Processor") }, Add, CancellationToken.None);
+                break;
+            case 3:
+                Query("Win32_BaseBoard", "Motherboard",
+                    new[] { ("Manufacturer", "Manufacturer"), ("Product", "Model"),
+                            ("Version", "Revision") }, Add, CancellationToken.None);
+                break;
+            case 4:
+                Query("Win32_BIOS", "Motherboard",
+                    new[] { ("Manufacturer", "BIOS vendor"), ("SMBIOSBIOSVersion", "BIOS version") },
+                    Add, CancellationToken.None);
+                break;
+            case 5:
+                Query("Win32_PhysicalMemory", "Memory",
+                    new[] { ("BankLabel", "Slot", false), ("Manufacturer", "Manufacturer", false),
+                            ("PartNumber", "Module", false), ("Capacity", "Capacity", true),
+                            ("Speed", "Rated speed (MT/s)", false),
+                            ("ConfiguredClockSpeed", "Configured speed (MT/s)", false) },
+                    Add, CancellationToken.None);
+                break;
+            case 6:
+                Query("Win32_DiskDrive", "Storage",
+                    new[] { ("Model", "Disk", false), ("Size", "Capacity", true),
+                            ("InterfaceType", "Interface", false), ("MediaType", "Media", false) },
+                    Add, CancellationToken.None);
+                break;
+            case 7:
+                Query("Win32_LogicalDisk WHERE DriveType=3", "Storage",
+                    new[] { ("DeviceID", "Volume", false), ("Size", "Volume capacity", true),
+                            ("FreeSpace", "Available space", true) }, Add, CancellationToken.None);
+                break;
+            case 8:
+                Query("Win32_NetworkAdapter WHERE PhysicalAdapter=True", "Network",
+                    new[] { ("Name", "Adapter"), ("NetEnabled", "Enabled"), ("Speed", "Speed (bps)") },
+                    Add, CancellationToken.None);
+                break;
+            case 9:
+                Query("Win32_ComputerSystem", "Overview",
+                    new[] { ("TotalPhysicalMemory", "Installed memory", true) },
+                    Add, CancellationToken.None);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(index));
+        }
         return rows;
     }
 
@@ -246,6 +458,9 @@ internal sealed class SystemInformationForm : Form
         {
             using var searcher = new ManagementObjectSearcher(
                 "root\\CIMV2", "SELECT * FROM " + win32Class);
+            // Cooperative timeout inside the worker as well. The parent
+            // process deadline is authoritative if the provider ignores it.
+            searcher.Options.Timeout = TimeSpan.FromSeconds(ProbeTimeoutSeconds);
             using var results = searcher.Get();
             int device = 0;
             foreach (ManagementBaseObject item in results)
