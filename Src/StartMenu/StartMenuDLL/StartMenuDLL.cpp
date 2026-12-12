@@ -4237,6 +4237,7 @@ if (!g_bTrimHooks)
 						CMD_WINX,
 						CMD_TOGGLE_TEMPERATURE,
 						CMD_SYSTEM_INFORMATION,
+						CMD_CHECK_L2K_UPDATES,
 						CMD_RUN_DIALOG,
 						CMD_TASK_MANAGER,
 						CMD_COMMAND_PROMPT,
@@ -4289,6 +4290,18 @@ if (!g_bTrimHooks)
 					AppendMenu(menu,MF_SEPARATOR,0,0);
 					if (GetSettingBool(L"EnableSettings"))
 						AppendMenu(menu,MF_STRING,CMD_SETTINGS,FindTranslation(L"Menu.MenuSettings",L"Settings"));
+					// Only show the L2K release checker when the matching
+					// Update.exe is actually installed beside this DLL. Never
+					// resolve an unrelated executable from PATH or invoke Windows Update.
+					wchar_t updateExe[_MAX_PATH]={};
+					DWORD updateLen=GetModuleFileName(g_Instance,updateExe,_countof(updateExe));
+					if (updateLen && updateLen<_countof(updateExe) &&
+						PathRemoveFileSpec(updateExe) && PathAppend(updateExe,L"Update.exe") &&
+						PathFileExists(updateExe))
+					{
+						AppendMenu(menu,MF_STRING,CMD_CHECK_L2K_UPDATES,
+							FindTranslation(L"Menu.CheckL2KUpdates",L"Check for L2K updates..."));
+					}
 					if (IsWin11())
 					{
 						// Read the live registry setting: the tray helper may have changed it
@@ -4363,6 +4376,20 @@ if (!g_bTrimHooks)
 						case CMD_POWERSHELL_ADMIN:
 							ShellExecute(NULL,L"runas",L"powershell.exe",NULL,NULL,SW_SHOWNORMAL);
 							break;
+						}
+						if (res==CMD_CHECK_L2K_UPDATES)
+						{
+							// Launch the bundled Update.exe directly with a visible
+							// manual check. Update.exe uses the L2K GitHub Releases API.
+							// Never elevate Explorer or install updates automatically.
+							wchar_t updateExe[_MAX_PATH]={};
+							DWORD updateLen=GetModuleFileName(g_Instance,updateExe,_countof(updateExe));
+							if (updateLen && updateLen<_countof(updateExe) &&
+								PathRemoveFileSpec(updateExe) && PathAppend(updateExe,L"Update.exe") &&
+								PathFileExists(updateExe))
+							{
+								ShellExecute(NULL,L"open",updateExe,L"-checknow",NULL,SW_SHOWNORMAL);
+							}
 						}
 						if (res==CMD_SYSTEM_INFORMATION)
 						{

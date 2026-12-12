@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — L2K GitHub release update checker (12 December 2026)
+
+- Redirect the in-app update checker and update-dialog web link from upstream Open-Shell to `legion2000SR/Open-Shell-Menu` GitHub Releases.
+- Select the most recently **published** eligible `vX.Y.Z` release by GitHub UTC `published_at` (with version as tie-breaker), then compare versions to avoid downgrade offers. This is independent of release-feed ordering. Ignore draft releases and artifacts that are not published release installers; verify downloads come from the fork's GitHub release URLs.
+- Rename the existing `Nightly` UI checkbox to **Include pre-release versions** (keep the existing preference value for upgrades). Stable-only checks do not offer preview releases; opting in includes them.
+- Embed the most recent Git release tag separately from the monotonically increasing Windows MSI build number, so development snapshots do not hide future published releases.
+- Preserve user choice over automatic weekly checks; downloading an offered release does not silently install it. **No automatic GitHub Releases.**
+
 ## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
 
 - Fixed test installers repeatedly reporting the same numeric MSI ProductVersion (`0.0.5`) despite different PR suffixes. Windows Installer only compares three numeric version components when deciding upgrades.

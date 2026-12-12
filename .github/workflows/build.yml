@@ -53,6 +53,23 @@ jobs:
             Write-Warning "No reachable vX.Y.Z tag; using validation version $baseVersion"
           }
 
+          # Embed the most recent RELEASE tag separately from the unique
+          # MSI build counter. Update.exe must compare published vX.Y.Z tags
+          # against this baseline rather than treating CI run 260 as v0.0.260.
+          # This generated file is intentionally untracked; local builds
+          # without it continue to use their executable file version.
+          $releaseBaseline = [int64]0
+          if ($tags.Count -gt 0) {
+            $releaseBaseline = ([int64]$version.Major * 16777216) +
+              ([int64]$version.Minor * 65536) + [int64]$version.Build
+          }
+          if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
+            throw "Published-release baseline exceeds supported version range"
+          }
+          $header = "#pragma once`n#define L2K_RELEASE_BASELINE_VERSION $($releaseBaseline)UL`n"
+          Set-Content -LiteralPath "Src/Lib/L2KReleaseBaseline.generated.h" -Value $header -Encoding ascii
+          Write-Host "Release baseline embedded in updater: $releaseBaseline"
+
           # GitHub's PR SHA suffix is not part of Windows Installer's
           # ProductVersion. Earlier independent PR builds ALL installed as
           # 0.0.5; a new EXE could therefore leave the previous sensor helper
