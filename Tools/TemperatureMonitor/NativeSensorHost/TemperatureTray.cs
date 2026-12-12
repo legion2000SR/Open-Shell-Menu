@@ -147,6 +147,18 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
         gpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
 
+        // Preconstruct the lightweight System Information UI while the tray
+        // starts. No WMI processes are launched and the viewer stays hidden.
+        // A failed prewarm must never prevent temperature icons from starting.
+        if (!verifyIconsOnly)
+        {
+            try { SystemInformationForm.Prewarm(); }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("System Information prewarm failed: " + error);
+            }
+        }
+
         // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
         if (verifyMenuOnly || verifyIconsOnly)
@@ -228,7 +240,10 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         try
         {
-            SystemInformationForm.ShowWindow();
+            // Dismiss the tray menu before activating the already-prewarmed
+            // viewer. Immediate foreground activation while a context menu
+            // still owns focus can make the first click appear to do nothing.
+            SystemInformationForm.ShowAfterMenu();
         }
         catch (Exception error)
         {
@@ -255,7 +270,8 @@ internal sealed class TemperatureTray : ApplicationContext
     // only inspected menu text; it never actually invoked the click handler.
     internal bool VerifySystemInformationClick()
     {
-        if (!HasSystemInformationMenu || !HasShowWindowMenu)
+        if (!HasSystemInformationMenu || !HasShowWindowMenu ||
+            !SystemInformationForm.IsReadyHidden)
             return false;
 
         // Exercise both visible user actions on the actual tray menus, not
@@ -265,9 +281,13 @@ internal sealed class TemperatureTray : ApplicationContext
             var action = menu.Items.OfType<ToolStripMenuItem>()
                 .First(item => item.Text == command);
             action.PerformClick();
+            // The viewer is activated after the context-menu callback has
+            // returned, so process queued WinForms messages (once, no sleep).
+            Application.DoEvents();
             var viewer = Application.OpenForms.Cast<Form>()
                 .OfType<SystemInformationForm>().FirstOrDefault();
             bool opened = viewer != null && viewer.Visible &&
+                viewer.Width < 850 && viewer.Height < 570 &&
                 viewer.Text.Contains("System Information", StringComparison.Ordinal) &&
                 viewer.WindowState != FormWindowState.Minimized;
             viewer?.Close();
@@ -959,6 +979,7 @@ internal sealed class TemperatureTray : ApplicationContext
             settingsChanged.Set();
             displayTimer.Stop();
             displayTimer.Dispose();
+            SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;
             cpuIcon.Dispose();
