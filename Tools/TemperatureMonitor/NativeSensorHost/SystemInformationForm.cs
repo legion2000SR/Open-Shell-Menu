@@ -197,7 +197,7 @@ internal sealed class SystemInformationForm : Form
 
         static int Measure(string text, System.Drawing.Font font) =>
             TextRenderer.MeasureText(text, font,
-                new System.Drawing.Size(int.MaxValue, int.MaxValue),
+                new System.Drawing.Size(16384, 16384),
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 22;
         int propertyWidth = Measure("Property", list.Font);
         int valueWidth = Measure("Value", list.Font);
