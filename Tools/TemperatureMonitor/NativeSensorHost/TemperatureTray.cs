@@ -118,6 +118,8 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
             new ToolStripSeparator(),
             enabledItem, cpuItem, gpuItem,
+            new ToolStripMenuItem("Restore missing CPU icon", null,
+                (_, _) => RestoreCpuIcon()),
             new ToolStripMenuItem("Refresh temperature tray icons", null,
                 (_, _) => RefreshTrayIcons()),
             new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
@@ -744,6 +746,21 @@ internal sealed class TemperatureTray : ApplicationContext
         }
     }
 
+    // An explicit recovery command on the still-visible GPU tray icon:
+    // re-enable CPU visibility if the user setting became disabled, then
+    // re-register both icons. Do not elevate, restart Explorer, or invent a
+    // sensor temperature when driver access is unavailable.
+    private void RestoreCpuIcon()
+    {
+        if (exiting) return;
+        if (!verifyIconsOnly)
+            MonitorOptions.Save("TempShowCpu", 1);
+        settingsChanged.Set();
+        RefreshTrayIcons();
+        TemperatureDiagnostics.Log(
+            "Restore CPU icon requested. Actual Windows taskbar placement remains user-controlled.");
+    }
+
     // Re-register icons if the Windows notification area loses one of its
     // records across an Explorer restart or an in-place MSI upgrade. Does
     // not alter the user's CPU/GPU preferences or reset sensor access.
@@ -771,9 +788,14 @@ internal sealed class TemperatureTray : ApplicationContext
             return false;
         var command = menu.Items.OfType<ToolStripMenuItem>()
             .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
-        if (command == null)
+        var restore = menu.Items.OfType<ToolStripMenuItem>()
+            .FirstOrDefault(item => item.Text == "Restore missing CPU icon");
+        if (command == null || restore == null)
             return false;
         command.PerformClick();
+        if (!BothVisible())
+            return false;
+        restore.PerformClick();
         return BothVisible() && cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
             gpuIcon.Text.Contains("N/A", StringComparison.Ordinal);
     }
