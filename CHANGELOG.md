@@ -6,7 +6,7 @@
 - On Windows 11, limit the initial blocking wait for Explorer to approximately five seconds (rather than one minute); after that, keep retrying from the message loop so startup remains responsive.
 - Rehook after Explorer recreates the taskbar; stop unhooking on every retry and lower retry frequency from 100 ms to a controlled 500–1000 ms interval.
 - Check every three seconds on Windows 11 that the hook targets a live taskbar owned by the current desktop Explorer process. Recover when that association is lost, including if the taskbar notification was missed.
-- Respect explicit `WM_CLEAR` unhook requests and normal shutdown; the watchdog must not reactivate a deliberately suspended hook.
+- Respect the DLL's `WM_CLEAR` **successful-injection acknowledgement**: release the temporary hook without misidentifying the running Explorer integration as failed. Retry unacknowledged injections only after a bounded delay, and stop monitoring on normal shutdown.
 - Windows Server CI checks compilation, but a physical Windows 11 test remains required for Explorer restart, taskbar auto-hide, multiple monitors, and mixed-DPI displays. No automatic GitHub Release.
 
 ## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
