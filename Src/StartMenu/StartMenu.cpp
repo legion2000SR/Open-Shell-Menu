@@ -146,18 +146,18 @@ const int WM_OPEN=WM_USER+10;
 const int TIMER_HOOK=1;
 const int TIMER_EXPLORER_WATCHDOG=2;
 
-// Explorer can replace its taskbar without leaving a usable hook behind.
-// Match the taskbar with the active desktop shell rather than only testing
-// the HWND, which could have been recycled after an Explorer restart.
-static bool IsExplorerHookActive( void )
+// The temporary WH_GETMESSAGE hook is deliberately unhooked when the
+// injected DLL reports WM_CLEAR. Track the Explorer/taskbar into which the
+// DLL was actually loaded rather than treating a null HHOOK as failure.
+static bool IsIntegratedTaskbarAlive( HWND taskbar, DWORD originalPid )
 {
-	if (!g_StartHook || !g_TaskBar || !::IsWindow(g_TaskBar)) return false;
+	if (!taskbar || !originalPid || !::IsWindow(taskbar)) return false;
 	HWND desktop=FindWindow(L"Progman",NULL);
 	if (!desktop) return false;
 	DWORD taskbarPid=0,desktopPid=0;
-	GetWindowThreadProcessId(g_TaskBar,&taskbarPid);
+	GetWindowThreadProcessId(taskbar,&taskbarPid);
 	GetWindowThreadProcessId(desktop,&desktopPid);
-	return taskbarPid!=0 && taskbarPid==desktopPid;
+	return taskbarPid==originalPid && desktopPid==originalPid;
 }
 
 class CStartHookWindow: public CWindowImpl<CStartHookWindow>
@@ -166,9 +166,18 @@ public:
 
 	DECLARE_WND_CLASS(L"OpenShellMenu.CStartHookWindow")
 
-	// WM_CLEAR deliberately suspends hooking (for shutdown and maintenance).
-	// The recovery watchdog must not undo that explicit request.
-	bool m_HookingSuspended=false;
+	// WM_CLEAR confirms that StartMenuDLL initialised inside Explorer.
+	// A successful injection clears the temporary HHOOK, but must not
+	// trigger repeated injections every time the watchdog runs.
+	bool m_DllInitialized=false;
+	bool m_Exiting=false;
+	HWND m_IntegratedTaskbar=NULL;
+	DWORD m_IntegratedPid=0;
+	ULONGLONG m_LastHookAttemptTick=0;
+	void MarkHookAttempt( void )
+	{
+		if (g_StartHook) m_LastHookAttemptTick=GetTickCount64();
+	}
 
 	BEGIN_MSG_MAP( CStartHookWindow )
 		MESSAGE_HANDLER( WM_OPEN, OnOpen )
@@ -198,7 +207,7 @@ LRESULT CStartHookWindow::OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL&
 
 LRESULT CStartHookWindow::OnClose( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
-	m_HookingSuspended=true;
+	m_Exiting=true;
 	KillTimer(TIMER_HOOK);
 	KillTimer(TIMER_EXPLORER_WATCHDOG);
 	UnhookStartMenu();
@@ -209,18 +218,30 @@ LRESULT CStartHookWindow::OnClose( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 
 LRESULT CStartHookWindow::OnClear( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
-	m_HookingSuspended=true;
-	KillTimer(TIMER_HOOK);
+	// StartMenuDLL sends WM_CLEAR after successful injection. The temporary
+	// WH_GETMESSAGE hook can now be removed; Explorer keeps the DLL loaded.
+	// Do not mistake this normal handshake for an Explorer hook failure.
 	UnhookStartMenu();
+	KillTimer(TIMER_HOOK);
+	m_IntegratedTaskbar=g_TaskBar;
+	m_IntegratedPid=0;
+	if (m_IntegratedTaskbar && ::IsWindow(m_IntegratedTaskbar))
+		GetWindowThreadProcessId(m_IntegratedTaskbar,&m_IntegratedPid);
+	m_DllInitialized=m_IntegratedPid!=0;
+	m_LastHookAttemptTick=0;
+	DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer DLL initialised; taskbar process=%u",m_IntegratedPid);
 	return 0;
 }
 
 LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
-	if (m_HookingSuspended) return 0; // WM_CLEAR requires a deliberate stop.
-	DllLogToFile(STARTUP_LOG,L"StartMenu: Taskbar Created; scheduling Explorer hook recovery");
-	// Discard the previous Explorer thread hook exactly once; do not repeatedly
-	// detach a healthy new hook while a newly created taskbar is settling.
+	if (m_Exiting) return 0;
+	DllLogToFile(STARTUP_LOG,L"StartMenu: Taskbar Created; scheduling Explorer reattachment");
+	m_DllInitialized=false;
+	m_IntegratedTaskbar=NULL;
+	m_IntegratedPid=0;
+	m_LastHookAttemptTick=0;
+	// The new Explorer thread needs one fresh injection hook.
 	UnhookStartMenu();
 	SetTimer(TIMER_HOOK,500);
 	return 0;
@@ -228,23 +249,37 @@ LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lPa
 
 LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_Exiting) return 0;
 	if (wParam==TIMER_EXPLORER_WATCHDOG)
 	{
-		// Win11 may recreate a taskbar without our recovery message arriving.
-		// This is a cheap check, not a periodic hook reinstall.
-		if (!m_HookingSuspended && !IsExplorerHookActive())
+		// A successful injection has a null HHOOK by design. Only reattach
+		// when the Explorer process/taskbar actually disappears or changes.
+		if (m_DllInitialized)
 		{
-			if (g_StartHook)
+			if (!IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid))
 			{
-				DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer taskbar changed; rehooking");
+				DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer taskbar replaced; recovering");
+				m_DllInitialized=false;
+				m_IntegratedTaskbar=NULL;
+				m_IntegratedPid=0;
+				m_LastHookAttemptTick=0;
 				UnhookStartMenu();
+				SetTimer(TIMER_HOOK,1000);
 			}
+		}
+		else if (!g_StartHook || (m_LastHookAttemptTick &&
+			GetTickCount64()-m_LastHookAttemptTick>=6000))
+		{
+			// An unacknowledged attempt may have targeted a dead Explorer
+			// thread. Release only that temporary hook and try again.
+			UnhookStartMenu();
+			m_LastHookAttemptTick=0;
 			SetTimer(TIMER_HOOK,1000);
 		}
 	}
 	else if (wParam==TIMER_HOOK)
 	{
-		if (m_HookingSuspended)
+		if (m_DllInitialized)
 		{
 			KillTimer(TIMER_HOOK);
 			return 0;
@@ -256,8 +291,9 @@ LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 		}
 		if (g_StartHook)
 		{
+			MarkHookAttempt();
 			KillTimer(TIMER_HOOK);
-			DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer hook recovered");
+			DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer injection requested");
 		}
 	}
 	return 0;
@@ -858,6 +894,8 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	}
 	if (initialHookReady)
 	{
+		if (bHookExplorer && g_StartHook)
+			window.MarkHookAttempt();
 		if (bHookExplorer && !g_StartHook)
 			window.SetTimer(TIMER_HOOK,1000);
 		if (bHookExplorer && IsWin11())
