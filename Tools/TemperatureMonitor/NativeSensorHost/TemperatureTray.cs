@@ -178,8 +178,8 @@ internal sealed class TemperatureTray : ApplicationContext
                                     SystemInformationForm.ShowWindow();
                             }));
                         }
-                        catch (InvalidOperationException) { /* tray exiting */ }
                         catch (ObjectDisposedException) { /* tray exiting */ }
+                        catch (InvalidOperationException) { /* tray exiting */ }
                     }, null, Timeout.Infinite, executeOnlyOnce: false);
             }
             catch (Exception error)
