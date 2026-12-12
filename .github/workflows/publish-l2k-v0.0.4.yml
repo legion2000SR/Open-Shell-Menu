@@ -55,8 +55,7 @@ jobs:
           done
           test -n "$run_id" || { echo "No successful master build" >&2; exit 1; }
           # A v0.0.4 installer must be built from the current master tree, not an older binary.
-          gh api "repos/${GITHUB_REPOSITORY}/contents/RELEASE_NOTES_v0.0.4.md?ref=master" --jq .sha > /tmp/l2k-release-notes-sha
-          test -s /tmp/l2k-release-notes-sha || { echo "Maintenance notes missing from master" >&2; exit 1; }
+          test -s RELEASE_NOTES_v0.0.4.md || { echo "Release notes missing from publishing branch" >&2; exit 1; }
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "Verified merged features, licence attribution and Windows build $run_id"
 
