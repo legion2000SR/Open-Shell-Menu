@@ -6,6 +6,13 @@ Right-click **either** L2K CPU or GPU temperature tray icon and choose **System 
 
 This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
 
+**Additional ways to open it in builds containing the accessibility fix:** Right-click the **Open-Shell Start button** and select **System Information...**; or run `"%ProgramFiles%\\Open-Shell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
+
+**If the item is missing from the CPU/GPU tray menu:** Verify that the icons actually belong to Open-Shell (their tooltip begins `Open-Shell CPU temperature` or `Open-Shell GPU temperature`). Close any stale `NativeSensorHost.exe` process after installing the newer build, then restart Open-Shell or sign out and back in. Previous test MSI builds can share the same product version as a later release and prevent the helper from being refreshed: install a genuinely newer version. The current helper records its executable path and whether both tray menus contain the command in `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log`.
+
+For build maintainers, `NativeSensorHost.exe --verify-tray-menu` returns exit code `0` only when the command exists in the menus **actually assigned to both CPU and GPU notification icons**. CI executes that check against the staged installer helper.
+
+
 
 The Windows 11 integration now uses real **notification-area icons** rather
 than a taskbar overlay or a custom Explorer child window. Two small icons

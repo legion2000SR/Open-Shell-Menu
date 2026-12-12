@@ -23,7 +23,7 @@ internal sealed class SystemInformationForm : Form
 
     private sealed record Entry(string Category, string Property, string Value);
 
-    private SystemInformationForm()
+    internal SystemInformationForm()
     {
         Text = "System Information - Open-Shell L2K Fork";
         StartPosition = FormStartPosition.CenterScreen;

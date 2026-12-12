@@ -28,6 +28,56 @@ if (args.Contains("--verify-pawnio-payload", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// A standalone, on-demand hardware information viewer. This launches no
+// temperature monitoring and does not compete for the tray mutex. Use an STA
+// UI thread so Windows Forms clipboard operations work correctly.
+if (args.Contains("--system-info", StringComparer.OrdinalIgnoreCase))
+{
+    var uiThread = new Thread(() =>
+    {
+        try
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new SystemInformationForm());
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("System Information viewer failed: " + error);
+            Environment.ExitCode = 1;
+        }
+    });
+    uiThread.SetApartmentState(ApartmentState.STA);
+    uiThread.Start();
+    uiThread.Join();
+    return;
+}
+
+// Smoke-test the actual CPU and GPU tray menus, not merely the existence
+// of the SystemInformationForm class in the compiled source.
+if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        Application.EnableVisualStyles();
+        var tray = new TemperatureTray(0, verifyMenuOnly: true);
+        try
+        {
+            bool valid = tray.HasSystemInformationMenu;
+            TemperatureDiagnostics.Log("Tray System Information menu self-check: " +
+                (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
+            Environment.ExitCode = valid ? 0 : 1;
+        }
+        finally { tray.ExitThread(); }
+    }
+    catch (Exception error)
+    {
+        TemperatureDiagnostics.Log("Tray menu verification failed: " + error);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Open-Shell owns this helper. Sensor polling stays outside Explorer.
 bool nativeMode = args.Contains("--native", StringComparer.OrdinalIgnoreCase);
 bool taskbarMode = args.Contains("--taskbar", StringComparer.OrdinalIgnoreCase);
