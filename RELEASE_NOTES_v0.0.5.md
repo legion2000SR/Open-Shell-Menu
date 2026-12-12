@@ -6,15 +6,17 @@ This update addresses user reports that **System Information...** was absent or 
 
 ## Changes since v0.0.4
 
+- **TrayTemps-style access:** **Show Window** is now the first Open-Shell CPU/GPU tray-menu item, and double-clicking either temperature icon opens the read-only hardware-information window. We retain the explicit System Information command and separate Settings option.
+- **Window visibility:** Restores, displays, brings forward and activates the information window with a normal taskbar entry. The independent WinForms implementation follows the same interaction pattern as TrayTemps; it does not copy TrayTemps source code.
 - **Fix Windows Forms tray threading:** The CPU/GPU notification-area icon context menus now run on a dedicated STA UI thread, the expected apartment type for Windows Forms desktop UI and clipboard interactions.
-- **Verified click path:** Windows CI invokes **System Information...** in the actual packaged sensor-host tray menu and verifies the hardware-information form becomes visible. A missing item or non-working click now fails the build.
+- **Verified click path:** Windows CI invokes **Show Window** and **System Information...** in the actual packaged sensor-host tray menu and verifies the hardware-information form becomes visible. A missing item or non-working click now fails the build.
 - **Searchable Windows shortcut:** **System Information (L2K)** is installed in the Open-Shell Start program group on x64, available from Windows Start search or All apps even if a temperature icon is hidden. It runs the existing bundled `NativeSensorHost.exe --system-info` command; no second download is needed.
 - **Installer validation:** CI checks the x64 MSI Shortcut table for this launcher and correct `--system-info` arguments.
 - **Documentation:** Clarifies the difference between the real **Open-Shell CPU/GPU temperature** notification icons and unrelated tray or taskbar menus.
 
 ## How to open System Information
 
-After installing, search in Windows Start for **System Information (L2K)** or open **All apps → Open-Shell → System Information (L2K)**. Alternatively, right-click an **Open-Shell CPU temperature** or **Open-Shell GPU temperature** notification icon and select **System Information...**, or right-click the custom Open-Shell Start button and use its System Information command.
+After installing, search in Windows Start for **System Information (L2K)** or open **All apps → Open-Shell → System Information (L2K)**. Alternatively, right-click an **Open-Shell CPU temperature** or **Open-Shell GPU temperature** notification icon and select **Show Window** (or **System Information...**), or double-click either icon, or right-click the custom Open-Shell Start button and use its System Information command.
 
 The window shows system overview and Windows version, CPU core/thread counts, GPU adapters and graphics drivers, RAM module size/model/speed, motherboard and BIOS, physical drives and volume capacity/free space, and network adapters. The information is read-only and gathered locally on demand, with Refresh and Copy summary controls.
 
