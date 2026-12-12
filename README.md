@@ -13,6 +13,16 @@ Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https:
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
+## L2K release update checker
+
+The bundled **Open-Shell Update** tool checks releases published at [this fork's GitHub Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases), **not** upstream Open-Shell. The existing **Automatically check for new versions** setting controls background checks (normally weekly); **Check now** performs a manual check.
+
+By default the checker shows only stable, non-draft GitHub releases. Enable **Include pre-release versions** in Open-Shell Update if you also want to be notified of preview releases. As of 12 December 2026, the fork's v0.0.4 release is marked **pre-release** on GitHub, so stable-only checks do not offer it.
+
+Only installer EXEs attached to explicitly published L2K GitHub releases are eligible. Pull-request builds, ordinary GitHub Actions artifacts, and draft releases are not advertised. The update dialog downloads an installer to your Downloads folder; it does **not** silently install or auto-publish releases. The fork's x64 installer is expected, not upstream builds.
+
+The Windows CI-generated version number (e.g. `0.0.261`) is used for unique MSI upgrades; it is **not** a published release version. CI embeds the latest reachable `vX.Y.Z` Git tag separately for update comparisons, so a future `v0.0.5` can still be offered to a development-build user. For locally compiled binaries without that generated metadata, the executable's normal file version is used. To distribute a public release reliably, tag the intended release before compiling its installer, and publish that build deliberately.
+
 ## Features
 
 ### Classic Open-Shell functionality
