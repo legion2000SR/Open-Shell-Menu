@@ -89,6 +89,20 @@ internal sealed class SystemInformationForm : Form
             page.Controls.Add(list);
             tabs.TabPages.Add(page);
         }
+        // A notification-area context menu can still own foreground activation
+        // while its click handler is running. Defer the second activation until
+        // the Windows message loop has returned and dismissed that menu.
+        // This avoids requiring a second click merely to bring the viewer up.
+        Shown += (_, _) => BeginInvoke((Action)(() =>
+        {
+            if (IsDisposed || !Visible)
+                return;
+            BringToFront();
+            Activate();
+            TemperatureDiagnostics.Log("System Information first-show activation: " +
+                "visible=" + Visible + ", focused=" + ContainsFocus +
+                ", executable=" + Environment.ProcessPath);
+        }));
         Shown += async (_, _) => await ReloadAsync();
         FormClosed += (_, _) =>
         {
