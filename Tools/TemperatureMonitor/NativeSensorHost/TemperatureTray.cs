@@ -81,7 +81,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private static extern bool PostMessage(IntPtr window, uint message,
         UIntPtr wParam, IntPtr lParam);
 
-    internal TemperatureTray(int parentPid)
+    internal TemperatureTray(int parentPid, bool verifyMenuOnly = false)
     {
         this.parentPid = parentPid;
         if (!isElevated)
@@ -129,6 +129,17 @@ internal sealed class TemperatureTray : ApplicationContext
         };
         cpuIcon.DoubleClick += (_, _) => OpenSettings();
         gpuIcon.DoubleClick += (_, _) => OpenSettings();
+
+        // CI inspects the REAL menu attached to both NotifyIcons, without
+        // reading sensors, showing tray icons, or requiring PawnIO permissions.
+        if (verifyMenuOnly)
+        {
+            sensorThread = new Thread(() => { });
+            return;
+        }
+
+        TemperatureDiagnostics.Log("System Information menu available on CPU/GPU tray: " +
+            HasSystemInformationMenu + "; helper=" + Environment.ProcessPath);
 
         // The icon state is set before hardware polling begins. Even if
         // hardware access fails, enabled icons must remain visible with "--".
@@ -193,6 +204,12 @@ internal sealed class TemperatureTray : ApplicationContext
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
     }
+
+    internal bool HasSystemInformationMenu =>
+        ReferenceEquals(cpuIcon.ContextMenuStrip, menu) &&
+        ReferenceEquals(gpuIcon.ContextMenuStrip, menu) &&
+        menu.Items.OfType<ToolStripMenuItem>()
+            .Any(item => item.Text == "System Information..." && item.Enabled);
 
     private static bool ParentAlive(int pid)
     {
