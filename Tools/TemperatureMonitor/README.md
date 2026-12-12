@@ -4,6 +4,8 @@
 
 If the green GPU temperature is visible but the blue CPU number is missing, right-click the **Open-Shell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
 
+If **Show CPU temperature** is not checked or the CPU icon is entirely absent, select **Restore missing CPU icon** from the green GPU icon's right-click menu. This explicitly enables the CPU icon and re-registers both tray icons. 
+
 If checked but missing, choose **Refresh temperature tray icons** in the same menu. This re-registers both icons without restarting Explorer, changing device settings, or resetting the sensor driver. On Windows 11, open the hidden-icons (up-arrow) overflow and, if necessary, **Settings → Personalization → Taskbar → Other system tray icons** to pin the CPU icon. Applications cannot reliably override Windows' per-icon visibility choice.
 
 An icon showing `--` means it is present but no CPU temperature can be read. Open **Set up CPU sensor access (PawnIO)...** or **Run temperature monitor as administrator...** as needed. The local log at `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` records startup `ShowCpu` and `ShowGpu` settings, and reports missing CPU sensor names. No hardware details are uploaded.
