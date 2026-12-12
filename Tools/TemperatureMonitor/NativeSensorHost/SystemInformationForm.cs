@@ -23,6 +23,7 @@ internal sealed class SystemInformationForm : Form
         Padding = new Padding(10, 0, 0, 0),
         Text = "Preparing system overview..."
     };
+    private readonly Button close = new() { Text = "Close", Width = 92, DialogResult = DialogResult.Cancel };
     private readonly Button refresh = new() { Text = "Refresh", Width = 92 };
     private readonly Button copy = new() { Text = "Copy summary", Width = 115 };
     private CancellationTokenSource? request;
@@ -45,6 +46,11 @@ internal sealed class SystemInformationForm : Form
         MinimumSize = new System.Drawing.Size(670, 420);
         Size = new System.Drawing.Size(850, 570);
         ShowIcon = false;
+        ControlBox = true;
+        MinimizeBox = true;
+        MaximizeBox = true;
+        KeyPreview = true;
+        CancelButton = close; // Escape closes this window, not the tray monitor.
 
         var bottom = new FlowLayoutPanel()
         {
@@ -53,11 +59,13 @@ internal sealed class SystemInformationForm : Form
             FlowDirection = FlowDirection.RightToLeft,
             Padding = new Padding(8, 4, 8, 4)
         };
+        bottom.Controls.Add(close);
         bottom.Controls.Add(refresh);
         bottom.Controls.Add(copy);
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(bottom);
+        close.Click += (_, _) => Close();
         refresh.Click += async (_, _) => await ReloadAsync();
         copy.Click += (_, _) => CopySummary();
 
@@ -81,6 +89,20 @@ internal sealed class SystemInformationForm : Form
             page.Controls.Add(list);
             tabs.TabPages.Add(page);
         }
+        // A notification-area context menu can still own foreground activation
+        // while its click handler is running. Defer the second activation until
+        // the Windows message loop has returned and dismissed that menu.
+        // This avoids requiring a second click merely to bring the viewer up.
+        Shown += (_, _) => BeginInvoke((Action)(() =>
+        {
+            if (IsDisposed || !Visible)
+                return;
+            BringToFront();
+            Activate();
+            TemperatureDiagnostics.Log("System Information first-show activation: " +
+                "visible=" + Visible + ", focused=" + ContainsFocus +
+                ", executable=" + Environment.ProcessPath);
+        }));
         Shown += async (_, _) => await ReloadAsync();
         FormClosed += (_, _) =>
         {
