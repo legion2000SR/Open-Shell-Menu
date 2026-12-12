@@ -11,7 +11,7 @@ This update addresses user reports that **System Information...** was absent or 
 - **Fix Windows Forms tray threading:** The CPU/GPU notification-area icon context menus now run on a dedicated STA UI thread, the expected apartment type for Windows Forms desktop UI and clipboard interactions.
 - **Verified click path:** Windows CI invokes **Show Window** and **System Information...** in the actual packaged sensor-host tray menu and verifies the hardware-information form becomes visible. A missing item or non-working click now fails the build.
 - **Searchable Windows shortcut:** **System Information (L2K)** is installed in the Open-Shell Start program group on x64, available from Windows Start search or All apps even if a temperature icon is hidden. It runs the existing bundled `NativeSensorHost.exe --system-info` command; no second download is needed.
-- **Installer validation:** CI checks the x64 MSI Shortcut table for this launcher and correct `--system-info` arguments.
+- **Installer validation:** CI checks the x64 MSI Shortcut table for this launcher and correct `--system-info` arguments, then runs a quiet install on a clean Windows runner, verifies the installed shortcut's target and executes the installed helper's click-through window test.
 - **Documentation:** Clarifies the difference between the real **Open-Shell CPU/GPU temperature** notification icons and unrelated tray or taskbar menus.
 
 ## How to open System Information
