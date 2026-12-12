@@ -211,6 +211,24 @@ internal sealed class TemperatureTray : ApplicationContext
         menu.Items.OfType<ToolStripMenuItem>()
             .Any(item => item.Text == "System Information..." && item.Enabled);
 
+    // Exercised in CI on an STA Windows Forms UI thread. The previous test
+    // only inspected menu text; it never actually invoked the click handler.
+    internal bool VerifySystemInformationClick()
+    {
+        if (!HasSystemInformationMenu)
+            return false;
+
+        var action = menu.Items.OfType<ToolStripMenuItem>()
+            .First(item => item.Text == "System Information...");
+        action.PerformClick();
+        var viewer = Application.OpenForms.Cast<Form>()
+            .OfType<SystemInformationForm>().FirstOrDefault();
+        bool opened = viewer != null && viewer.Visible &&
+            viewer.Text.Contains("System Information", StringComparison.Ordinal);
+        viewer?.Close();
+        return opened;
+    }
+
     private static bool ParentAlive(int pid)
     {
         try
