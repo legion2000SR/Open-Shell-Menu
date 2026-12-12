@@ -28,6 +28,7 @@ internal sealed class SystemInformationForm : Form
     private readonly Button copy = new() { Text = "Copy summary", Width = 115 };
     private CancellationTokenSource? request;
     private bool collecting;
+    private bool manuallySized;
 
     internal sealed record Entry(string Category, string Property, string Value);
     private const int ProbeTimeoutSeconds = 4;
@@ -43,14 +44,22 @@ internal sealed class SystemInformationForm : Form
         Text = "System Information - Open-Shell L2K Fork (" + HelperBuild + ")";
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
-        MinimumSize = new System.Drawing.Size(670, 420);
-        Size = new System.Drawing.Size(850, 570);
+        // Start compact. The selected tab can grow (within screen limits)
+        // to fit its rows, but a user's manual resize is always respected.
+        MinimumSize = new System.Drawing.Size(500, 330);
+        Size = new System.Drawing.Size(610, 390);
         ShowIcon = false;
         ControlBox = true;
         MinimizeBox = true;
         MaximizeBox = true;
         KeyPreview = true;
         CancelButton = close; // Escape closes this window, not the tray monitor.
+        ResizeEnd += (_, _) =>
+        {
+            if (Visible && WindowState == FormWindowState.Normal)
+                manuallySized = true;
+        };
+        tabs.SelectedIndexChanged += (_, _) => FitSelectedTab();
 
         var bottom = new FlowLayoutPanel()
         {
@@ -82,10 +91,11 @@ internal sealed class SystemInformationForm : Form
                 View = View.Details,
                 FullRowSelect = true,
                 GridLines = true,
-                HideSelection = false
+                HideSelection = false,
+                ShowItemToolTips = true
             };
-            list.Columns.Add("Property", 215);
-            list.Columns.Add("Value", 570);
+            list.Columns.Add("Property", 175);
+            list.Columns.Add("Value", 350);
             page.Controls.Add(list);
             tabs.TabPages.Add(page);
         }
@@ -103,7 +113,11 @@ internal sealed class SystemInformationForm : Form
                 "visible=" + Visible + ", focused=" + ContainsFocus +
                 ", executable=" + Environment.ProcessPath);
         }));
-        Shown += async (_, _) => await ReloadAsync();
+        Shown += async (_, _) =>
+        {
+            FitSelectedTab();
+            await ReloadAsync();
+        };
         FormClosed += (_, _) =>
         {
             request?.Cancel();
@@ -114,10 +128,39 @@ internal sealed class SystemInformationForm : Form
         };
     }
 
+    // Build the lightweight window and baseline rows as the tray starts.
+    // Do NOT query WMI here: ten hardware probe processes at every logon
+    // would hurt startup performance. The first visible Show starts the
+    // bounded, on-demand hardware scan.
+    internal static void Prewarm()
+    {
+        if (current != null && !current.IsDisposed)
+            return;
+
+        var viewer = new SystemInformationForm();
+        viewer.RenderEntries(CollectBaseline());
+        _ = viewer.Handle; // Allow asynchronous UI dispatch before first Show.
+        current = viewer;
+        TemperatureDiagnostics.Log("System Information window prewarmed, no hardware probes started.");
+    }
+
+    // A context-menu click may still own foreground activation. Queue the
+    // actual Show until Windows has processed the menu's dismissal; one
+    // physical click is enough even on the first request.
+    internal static void ShowAfterMenu()
+    {
+        Prewarm();
+        if (current != null && current.IsHandleCreated)
+            current.BeginInvoke((Action)ShowWindow);
+        else
+            ShowWindow();
+    }
+
     internal static void ShowWindow()
     {
+        Prewarm();
         if (current == null || current.IsDisposed)
-            current = new SystemInformationForm();
+            return;
 
         // Show a real, independently visible top-level window. Restore it
         // before showing/focusing it, as TrayTemps does with its main form.
@@ -125,8 +168,60 @@ internal sealed class SystemInformationForm : Form
         current.WindowState = FormWindowState.Normal;
         if (!current.Visible)
             current.Show();
+        current.FitSelectedTab();
         current.BringToFront();
         current.Activate();
+    }
+
+    // The selected tab determines a modest content-fitting size. Long paths
+    // and hardware names are capped and remain available in row tooltips.
+    // Do not silently undo a size the user has chosen by dragging the frame.
+    private void FitSelectedTab()
+    {
+        if (IsDisposed || tabs.SelectedTab?.Controls.Count != 1)
+            return;
+        if (tabs.SelectedTab.Controls[0] is not ListView list ||
+            list.Columns.Count < 2)
+            return;
+
+        static int Measure(string text, System.Drawing.Font font) =>
+            TextRenderer.MeasureText(text, font,
+                new System.Drawing.Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 22;
+        int propertyWidth = Measure("Property", list.Font);
+        int valueWidth = Measure("Value", list.Font);
+        foreach (ListViewItem item in list.Items)
+        {
+            propertyWidth = Math.Max(propertyWidth, Measure(item.Text, list.Font));
+            if (item.SubItems.Count > 1)
+                valueWidth = Math.Max(valueWidth,
+                    Measure(item.SubItems[1].Text, list.Font));
+        }
+        propertyWidth = Math.Clamp(propertyWidth, 140, 240);
+        valueWidth = Math.Clamp(valueWidth, 190, 510);
+        list.Columns[0].Width = propertyWidth;
+        list.Columns[1].Width = valueWidth;
+
+        if (!Visible || !IsHandleCreated || manuallySized ||
+            WindowState != FormWindowState.Normal ||
+            list.ClientSize.Width < 100 || list.ClientSize.Height < 100)
+            return;
+        var screen = Screen.FromControl(this).WorkingArea;
+        int chromeWidth = Math.Max(45, Width - list.ClientSize.Width);
+        int chromeHeight = Math.Max(110, Height - list.ClientSize.Height);
+        int desiredWidth = Math.Clamp(propertyWidth + valueWidth + chromeWidth + 18,
+            MinimumSize.Width, Math.Max(MinimumSize.Width, Math.Min(850, screen.Width - 32)));
+        int rows = Math.Clamp(list.Items.Count, 5, 15);
+        int desiredHeight = Math.Clamp(rows * Math.Max(21, list.Font.Height + 6) +
+            chromeHeight + 14, MinimumSize.Height,
+            Math.Max(MinimumSize.Height, Math.Min(585, screen.Height - 32)));
+        if (Math.Abs(Width - desiredWidth) > 8 ||
+            Math.Abs(Height - desiredHeight) > 8)
+            Size = new System.Drawing.Size(desiredWidth, desiredHeight);
+        // Fit the entire compact window within the current monitor.
+        Location = new System.Drawing.Point(
+            Math.Clamp(Left, screen.Left, Math.Max(screen.Left, screen.Right - Width)),
+            Math.Clamp(Top, screen.Top, Math.Max(screen.Top, screen.Bottom - Height)));
     }
 
     // Windows Management Instrumentation providers can block indefinitely in
@@ -288,12 +383,16 @@ internal sealed class SystemInformationForm : Form
             {
                 list.Items.Clear();
                 foreach (var entry in displayed.Where(e => e.Category == page.Text))
-                    list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value }));
+                    list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value })
+                    {
+                        ToolTipText = entry.Property + ": " + entry.Value
+                    });
                 if (list.Items.Count == 0)
                     list.Items.Add(new ListViewItem(new[] { "Information", "Checking..." }));
             }
             finally { list.EndUpdate(); }
         }
+        FitSelectedTab();
     }
 
     private static async Task<List<Entry>> ProbeWithLimitAsync(
