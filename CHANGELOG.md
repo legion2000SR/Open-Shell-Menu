@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.0.3 — Maintenance reissue (12 December 2026)
+
+- **No new application features** since v0.0.2; versioned rebuild and release documentation update.
+- Continues the v0.0.2 Start-button quick tools, System Information view, user-temp MSI extraction fix, and L2K/legion2000SR attribution in the installer licence screen.
+- Installer to be published only from a successful Windows master build; still a prerelease pending full real-device UI and upgrade testing.
+
+
 ## Unreleased — L2K installer licence attribution (11 December 2026)
 
 - Added **Open-Shell L2K Fork** identification, the official fork repository URL (`https://github.com/legion2000SR/Open-Shell-Menu`) and a concise list of fork-only improvements to the **English installer licence-agreement page**.
