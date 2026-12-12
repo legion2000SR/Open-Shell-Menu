@@ -168,6 +168,12 @@ jobs:
           $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
           if ($menuCheck.ExitCode -ne 0) { throw "Packaged sensor host is missing System Information on its CPU/GPU tray menus" }
           Write-Host "TRAY MENU VERIFIED: both icons expose System Information and clicking opens the viewer"
+          # A missing CPU temperature must display "--", not remove the
+          # CPU notification icon. Exercise actual icon creation and the
+          # manual re-registration command without querying sensors.
+          $trayIconCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-icons' -Wait -PassThru
+          if ($trayIconCheck.ExitCode -ne 0) { throw "CPU/GPU tray icons were not restored when readings were unavailable" }
+          Write-Host "TRAY ICONS VERIFIED: both CPU and GPU icons and manual refresh work with N/A readings"
           # Simulate a WMI provider that never responds. The hardware window
           # must time out and terminate only the isolated child worker.
           $wmiTimeout = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-timeout' -Wait -PassThru
