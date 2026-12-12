@@ -53,28 +53,37 @@ if (args.Contains("--system-info", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
-// Smoke-test the actual CPU and GPU tray menus, not merely the existence
-// of the SystemInformationForm class in the compiled source.
+// Exercise the real menu action on an STA thread, as in the running tray.
+// Testing only menu labels previously allowed a broken click or invisible
+// viewer to pass a Windows CI run.
 if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
 {
-    try
+    int verificationExitCode = 1;
+    var verifyThread = new Thread(() =>
     {
-        Application.EnableVisualStyles();
-        var tray = new TemperatureTray(0, verifyMenuOnly: true);
         try
         {
-            bool valid = tray.HasSystemInformationMenu;
-            TemperatureDiagnostics.Log("Tray System Information menu self-check: " +
-                (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
-            Environment.ExitCode = valid ? 0 : 1;
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var tray = new TemperatureTray(0, verifyMenuOnly: true);
+            try
+            {
+                bool valid = tray.VerifySystemInformationClick();
+                TemperatureDiagnostics.Log("System Information tray click self-check: " +
+                    (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
+                verificationExitCode = valid ? 0 : 1;
+            }
+            finally { tray.ExitThread(); }
         }
-        finally { tray.ExitThread(); }
-    }
-    catch (Exception error)
-    {
-        TemperatureDiagnostics.Log("Tray menu verification failed: " + error);
-        Environment.ExitCode = 1;
-    }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Tray menu click verification failed: " + error);
+        }
+    });
+    verifyThread.SetApartmentState(ApartmentState.STA);
+    verifyThread.Start();
+    verifyThread.Join();
+    Environment.ExitCode = verificationExitCode;
     return;
 }
 
@@ -158,21 +167,30 @@ for (int i = 0; i + 1 < args.Length; i++)
 
 if (trayMode)
 {
-    Application.EnableVisualStyles();
-    Application.SetCompatibleTextRenderingDefault(false);
-    Application.ThreadException += (_, error) =>
-        TemperatureDiagnostics.Log("Tray UI exception: " + error.Exception);
-    AppDomain.CurrentDomain.UnhandledException += (_, error) =>
-        TemperatureDiagnostics.Log("Tray unhandled exception: " + error.ExceptionObject);
-    TemperatureDiagnostics.Log($"Starting system tray monitor; parent={parentPid}, pid={Environment.ProcessId}");
-    try
+    // WinForms NotifyIcon menus and dialogs must live on a single STA
+    // message-pump thread. The previous top-level entry point could run MTA,
+    // which was not a reliable environment for showing the hardware viewer.
+    var trayThread = new Thread(() =>
     {
-        Application.Run(new TemperatureTray(parentPid));
-    }
-    catch (Exception error)
-    {
-        TemperatureDiagnostics.Log("Tray application failed: " + error);
-    }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.ThreadException += (_, error) =>
+            TemperatureDiagnostics.Log("Tray UI exception: " + error.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, error) =>
+            TemperatureDiagnostics.Log("Tray unhandled exception: " + error.ExceptionObject);
+        TemperatureDiagnostics.Log($"Starting STA system tray monitor; parent={parentPid}, pid={Environment.ProcessId}");
+        try
+        {
+            Application.Run(new TemperatureTray(parentPid));
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Tray application failed: " + error);
+        }
+    });
+    trayThread.SetApartmentState(ApartmentState.STA);
+    trayThread.Start();
+    trayThread.Join();
 }
 else if (nativeMode)
 {

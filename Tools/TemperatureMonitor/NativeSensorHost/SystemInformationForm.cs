@@ -27,6 +27,7 @@ internal sealed class SystemInformationForm : Form
     {
         Text = "System Information - Open-Shell L2K Fork";
         StartPosition = FormStartPosition.CenterScreen;
+        ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
         MinimumSize = new System.Drawing.Size(670, 420);
         Size = new System.Drawing.Size(850, 570);
         ShowIcon = false;
@@ -81,13 +82,15 @@ internal sealed class SystemInformationForm : Form
     {
         if (current == null || current.IsDisposed)
             current = new SystemInformationForm();
+
+        // Show a real, independently visible top-level window. Restore it
+        // before showing/focusing it, as TrayTemps does with its main form.
+        // Keep the window on the taskbar instead of only showing a tray icon.
+        current.WindowState = FormWindowState.Normal;
         if (!current.Visible)
             current.Show();
-        else
-            current.Activate();
-        if (current.WindowState == FormWindowState.Minimized)
-            current.WindowState = FormWindowState.Normal;
         current.BringToFront();
+        current.Activate();
     }
 
     private async Task ReloadAsync()
