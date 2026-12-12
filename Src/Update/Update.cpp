@@ -96,7 +96,7 @@ public:
 		RESIZE_CONTROL(IDCANCEL,MOVE_MOVE_X|MOVE_MOVE_Y)
 	END_RESIZE_MAP
 
-	void Run( void );
+	void Run( bool checkNow=false );
 	void UpdateData( void );
 
 protected:
@@ -356,13 +356,25 @@ void CUpdateDlg::UpdateUI( void )
 	Invalidate();
 }
 
-void CUpdateDlg::Run( void )
+void CUpdateDlg::Run( bool checkNow )
 {
 	if (m_hWnd)
+	{
+		// A manual check should still work if this same updater instance
+		// already has its dialog open.
+		if (checkNow)
+			PostMessage(WM_COMMAND,MAKEWPARAM(IDC_BUTTONCHECKNOW,BN_CLICKED),(LPARAM)GetDlgItem(IDC_BUTTONCHECKNOW).m_hWnd);
+		SetForegroundWindow(m_hWnd);
 		return;
+	}
 
 	DLGTEMPLATE *pTemplate=LoadDialogEx(IDD_UPDATE);
 	Create(NULL,pTemplate);
+	// Queue the existing Check now command after dialog initialization,
+	// so the user sees the real updater window before a network request.
+	// No silent install or external shell commands are involved.
+	if (checkNow)
+		PostMessage(WM_COMMAND,MAKEWPARAM(IDC_BUTTONCHECKNOW,BN_CLICKED),(LPARAM)GetDlgItem(IDC_BUTTONCHECKNOW).m_hWnd);
 	MSG msg;
 	while (m_hWnd && GetMessage(&msg,0,0,0))
 	{
@@ -477,7 +489,13 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 
 	UpdateToasts toasts;
 
-	if (wcsstr(lpstrCmdLine,L"-popup")!=NULL)
+	if (wcsstr(lpstrCmdLine,L"-checknow")!=NULL)
+	{
+		// Open-Shell Start button's "Check for L2K updates..." action.
+		// This uses the regular user-visible updater (and fork release feed).
+		g_UpdateDlg.Run(true);
+	}
+	else if (wcsstr(lpstrCmdLine,L"-popup")!=NULL)
 	{
 		g_UpdateDlg.UpdateData();
 		// wait at least 5 seconds before showing the balloon
