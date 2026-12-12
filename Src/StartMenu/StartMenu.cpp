@@ -64,7 +64,7 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 	DllLogToFile(STARTUP_LOG,L"StartMenu: hooking Explorer");
 	HWND progWin=NULL;
 	bool bFindAppManager=(mode==HOOK_STARTUP && GetWinVersion()>=WIN_VER_WIN8 && GetWinVersion()<=WIN_VER_WIN81);
-	for (int i=0;i<120;i++) // retry for 1 minute
+	// Windows 11 starts Explorer components asynchronously. Do not block the\n\t// Start-menu message loop for a full minute when the shell is late; the\n\t// recovery timer below will continue trying without holding up startup.\n\tconst int startupAttempts=IsWin11()?10:120;\n\tfor (int i=0;i<startupAttempts;i++) // 5s on Windows 11, legacy 60s otherwise
 	{
 		if (bFindAppManager)
 			bFindAppManager=!FindWindow(L"ApplicationManager_DesktopShellWindow",NULL);
