@@ -2,6 +2,9 @@
 
 ## Unreleased — Hardware viewer visible launcher and UI-thread fix (12 December 2026)
 
+- Studied TrayTemps' WinForms approach: added **Show Window** as the first CPU/GPU tray-menu option and made **double-clicking either temperature icon** open the local hardware viewer. The existing System Information entry remains available.
+- Updated the hardware window to restore before bringing forward and activating, with a normal taskbar entry, and expanded the click test to require both tray commands to open a visible window.
+
 - **Fixed Windows Forms threading:** the actual CPU/GPU tray notification menus run on an STA message-pump thread, needed for reliable desktop UI and clipboard handling.
 - **New searchable Windows shortcut:** `System Information (L2K)` under the Open-Shell Start-menu program group (x64 install), accessible even when the tray context menu is hidden or an old helper remains active.
 - **Stronger CI regression check:** clicks the real `System Information...` tray-menu item and verifies a visible hardware viewer opens; earlier CI only checked the presence of menu text.
