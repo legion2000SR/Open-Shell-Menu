@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using System.Management;
 using System.Windows.Forms;
@@ -9,6 +10,10 @@ using System.Windows.Forms;
 internal sealed class SystemInformationForm : Form
 {
     private static SystemInformationForm? current;
+    private static readonly string HelperBuild =
+        typeof(SystemInformationForm).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion ?? "unknown-build";
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private readonly Label status = new()
     {
@@ -34,7 +39,7 @@ internal sealed class SystemInformationForm : Form
 
     internal SystemInformationForm()
     {
-        Text = "System Information - Open-Shell L2K Fork";
+        Text = "System Information - Open-Shell L2K Fork (" + HelperBuild + ")";
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
         MinimumSize = new System.Drawing.Size(670, 420);
@@ -178,6 +183,8 @@ internal sealed class SystemInformationForm : Form
         new("Overview", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString()),
         new("Overview", "Logical processors", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)),
         new("Overview", "Installed .NET runtime", Environment.Version.ToString()),
+        new("Overview", "L2K helper build", HelperBuild),
+        new("Overview", "Running executable", Environment.ProcessPath ?? "unknown"),
         new("Windows", "OS version", Environment.OSVersion.VersionString),
         new("Windows", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString())
     };
