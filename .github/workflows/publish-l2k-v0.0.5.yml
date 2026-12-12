@@ -1,9 +1,8 @@
 name: Stop automatic L2K v0.0.5 publishing
 
+# No automatic GitHub Release publishing: must be an explicit user request.
 on:
-  push:
-    branches:
-      - release/publish-l2k-v0.0.5-20261212
+  workflow_dispatch:
 
 permissions:
   contents: read
