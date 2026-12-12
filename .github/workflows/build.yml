@@ -154,6 +154,11 @@ jobs:
           $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
           if ($menuCheck.ExitCode -ne 0) { throw "Packaged sensor host is missing System Information on its CPU/GPU tray menus" }
           Write-Host "TRAY MENU VERIFIED: both icons expose System Information and clicking opens the viewer"
+          # Simulate a WMI provider that never responds. The hardware window
+          # must time out and terminate only the isolated child worker.
+          $wmiTimeout = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-timeout' -Wait -PassThru
+          if ($wmiTimeout.ExitCode -ne 0) { throw "WMI timeout test failed; hardware details may hang indefinitely" }
+          Write-Host "WMI TIMEOUT VERIFIED: blocked child is terminated, UI can finish with partial data"
 
       - name: Build installers
         shell: cmd
@@ -367,6 +372,9 @@ jobs:
             throw "Installed sensor helper cannot open its System Information window"
           }
           Write-Host "INSTALLED VIEWER VERIFIED: Show Window and System Information click actions opened a visible window"
+          $installedTimeout = Start-Process -FilePath $sensor -ArgumentList '--verify-system-info-timeout' -Wait -PassThru
+          if ($installedTimeout.ExitCode -ne 0) { throw "Installed system information viewer WMI timeout regression failed" }
+          Write-Host "INSTALLED WMI TIMEOUT VERIFIED: hung provider cannot block hardware viewer indefinitely"
 
           # Validate the installed shortcut as well as the MSI Shortcut table.
           $commonPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
