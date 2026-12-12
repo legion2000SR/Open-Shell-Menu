@@ -58,6 +58,17 @@ if (args.Contains("--verify-system-info-timeout", StringComparer.OrdinalIgnoreCa
     return;
 }
 
+// CI regression: Overview must include every graphics adapter returned by
+// Windows WMI, not just the first adapter, without starting sensor polling.
+if (args.Contains("--verify-system-info-gpus", StringComparer.OrdinalIgnoreCase))
+{
+    bool complete = SystemInformationForm.VerifyOverviewGraphicsAdapters();
+    Environment.ExitCode = complete ? 0 : 1;
+    TemperatureDiagnostics.Log("System Information multi-GPU overview regression: " +
+        (complete ? "passed" : "FAILED"));
+    return;
+}
+
 // A standalone, on-demand hardware information viewer. This launches no
 // temperature monitoring and does not compete for the tray mutex. Use an STA
 // UI thread so Windows Forms clipboard operations work correctly.
@@ -108,6 +119,40 @@ if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
         catch (Exception error)
         {
             TemperatureDiagnostics.Log("Tray menu click verification failed: " + error);
+        }
+    });
+    verifyThread.SetApartmentState(ApartmentState.STA);
+    verifyThread.Start();
+    verifyThread.Join();
+    Environment.ExitCode = verificationExitCode;
+    return;
+}
+
+// Regression for missing CPU icons after MSI upgrades. The test uses
+// predictable -- placeholders (no sensor drivers) and invokes the real
+// Refresh temperature tray icons menu command on an STA thread.
+if (args.Contains("--verify-tray-icons", StringComparer.OrdinalIgnoreCase))
+{
+    int verificationExitCode = 1;
+    var verifyThread = new Thread(() =>
+    {
+        try
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var tray = new TemperatureTray(0, verifyIconsOnly: true);
+            try
+            {
+                bool valid = tray.VerifyTrayIconRecovery();
+                TemperatureDiagnostics.Log("CPU/GPU tray icon recovery self-check: " +
+                    (valid ? "passed" : "FAILED"));
+                verificationExitCode = valid ? 0 : 1;
+            }
+            finally { tray.ExitThread(); }
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("CPU/GPU tray icon regression check failed: " + error);
         }
     });
     verifyThread.SetApartmentState(ApartmentState.STA);
