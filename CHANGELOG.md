@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Windows 11 Explorer restart and hook recovery (12 December 2026)
+
+- Retry attaching the Open-Shell Start-menu hook after a transient Explorer startup failure instead of exiting or waiting indefinitely for another `TaskbarCreated` broadcast.
+- Rehook after Explorer recreates the taskbar; stop unhooking on every retry and lower retry frequency from 100 ms to a controlled 500–1000 ms interval.
+- Check every three seconds on Windows 11 that the hook targets a live taskbar owned by the current desktop Explorer process. Recover when that association is lost, including if the taskbar notification was missed.
+- Respect explicit `WM_CLEAR` unhook requests and normal shutdown; the watchdog must not reactivate a deliberately suspended hook.
+- Windows Server CI checks compilation, but a physical Windows 11 test remains required for Explorer restart, taskbar auto-hide, multiple monitors, and mixed-DPI displays. No automatic GitHub Release.
+
 ## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
 
 - Fixed test installers repeatedly reporting the same numeric MSI ProductVersion (`0.0.5`) despite different PR suffixes. Windows Installer only compares three numeric version components when deciding upgrades.
