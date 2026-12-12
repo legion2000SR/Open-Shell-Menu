@@ -697,7 +697,7 @@ VersionData::TLoadResult VersionData::Load(bool official)
 			return LOAD_BAD_FILE;
 
 		DWORD bestVersion=0;
-		std::string bestUrl, bestTitle, bestBody, bestPage;
+		std::string bestPublishedAt, bestUrl, bestTitle, bestBody, bestPage;
 		for (const auto& release : releases)
 		{
 			if (!release.is_object() || release.value("draft",false) ||
@@ -718,7 +718,25 @@ VersionData::TLoadResult VersionData::Load(bool official)
 
 			DWORD candidate=(static_cast<DWORD>(major)<<24) |
 				(static_cast<DWORD>(minor)<<16) | static_cast<DWORD>(patch);
-			if (candidate<=bestVersion)
+
+			// GitHub's release-list order is not a guaranteed published-at
+			// order. Select the most recently published eligible release.
+			// Version comparison against the installed build happens later,
+			// so republishing an older version must not offer a downgrade.
+			if (!release.contains("published_at") ||
+				!release["published_at"].is_string())
+				continue;
+			const std::string publishedAt=release["published_at"].get<std::string>();
+			if (publishedAt.size()!=20 || publishedAt[4]!='-' ||
+				publishedAt[7]!='-' || publishedAt[10]!='T' ||
+				publishedAt[13]!=':' || publishedAt[16]!=':' ||
+				publishedAt[19]!='Z')
+				continue;
+			// GitHub publishes UTC timestamps in a fixed ISO-8601 format,
+			// for which lexical comparison is chronological.
+			if (!bestPublishedAt.empty() &&
+				(publishedAt<bestPublishedAt ||
+				(publishedAt==bestPublishedAt && candidate<=bestVersion)))
 				continue;
 
 			if (!release.contains("assets") || !release["assets"].is_array())
@@ -748,6 +766,7 @@ VersionData::TLoadResult VersionData::Load(bool official)
 				continue;
 
 			bestVersion=candidate;
+			bestPublishedAt=publishedAt;
 			bestUrl=assetUrl;
 			bestTitle=release.value("name",std::string());
 			bestBody=release.value("body",std::string());
