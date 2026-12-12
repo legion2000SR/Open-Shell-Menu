@@ -2,6 +2,8 @@
 
 ## System Information (tray context menu)
 
+**TrayTemps-style access:** Right-click either L2K temperature notification icon and choose **Show Window** (the first option), or **double-click either icon**. Both routes restore and activate our own standalone read-only hardware-information window. The existing **System Information...** command is still supported. Settings remains available from the right-click menu. Unlike TrayTemps, our view currently uses information tabs rather than its separate component-detail popups.
+
 **Updated access (newer builds):** In Windows Start, search for **System Information (L2K)** or open **All apps → Open-Shell → System Information (L2K)**. The installer creates this dedicated shortcut so hardware information is accessible even when a tray-menu entry is not visible. It launches the bundled helper with `--system-info` without starting temperature polling. The shortcut is installed when the **Start Menu folder** installer option is enabled.
 
 The CPU and GPU temperature notification icons are the **Open-Shell** tray icons, with tooltips "Open-Shell CPU temperature" and "Open-Shell GPU temperature". Right-click one of those icons to see **System Information...**; other monitoring icons or Windows' taskbar context menu do not use our code. These menus and their System Information click handler now run on a Windows Forms **STA thread**, as the Windows desktop expects.
