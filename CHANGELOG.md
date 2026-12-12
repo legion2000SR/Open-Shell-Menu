@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — CPU/GPU tray icon recovery after Windows 11 upgrades (12 December 2026)
+
+- Add **Refresh temperature tray icons** to either notification icon's context menu. Re-register CPU and GPU icons after Explorer restarts or upgrades without resetting sensors, changing user preferences or requiring administrator elevation.
+- Preserve both icons when CPU or GPU sensor readings are unavailable, displaying `--` instead of hiding a device.
+- Add a regression check that constructs real CPU/GPU notification icons on an STA Windows thread with no hardware access, and invokes the real refresh command.
+- Record selected visibility settings and the re-registration result in the existing local diagnostic log. Windows 11 can independently place icons in the hidden overflow; users must pin them through Taskbar settings.
+
 ## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
 
 - Fixed test installers repeatedly reporting the same numeric MSI ProductVersion (`0.0.5`) despite different PR suffixes. Windows Installer only compares three numeric version components when deciding upgrades.
