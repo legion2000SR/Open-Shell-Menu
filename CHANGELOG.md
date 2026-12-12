@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Instant, compact System Information (12 December 2026)
+
+- Preconstruct the lightweight System Information viewer when the CPU/GPU tray starts. Baseline Windows information is ready immediately; no expensive WMI processes run until the user opens the window.
+- Defer tray-menu first-click activation until the context menu has dismissed. The native Start-button **System Information...** command signals the already-running helper to show its prewarmed viewer without starting a second managed process, retaining a standalone fallback when no tray helper is accessible.
+- Replace the fixed 850×570 window and 215/570-pixel columns with a compact starting window, content-aware columns and bounded auto-sizing per tab. Long paths and hardware names retain full tooltips; manual resizing remains respected.
+- Extend the actual tray-menu click regression to check a hidden, ready viewer, deferred first-click activation, a compact first-show window, and signalling from the native Start-button path.
+
 ## Unreleased — Show all graphics adapters in System Information Overview (12 December 2026)
 
 - Show every graphics adapter returned by Windows `Win32_VideoController` in the **Overview** tab, rather than taking only the first. Preserve numbered labels for multiple devices (including identical GPU models) and keep their detailed driver information in the **Graphics** tab.
