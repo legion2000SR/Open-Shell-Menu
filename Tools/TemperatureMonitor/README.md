@@ -12,6 +12,14 @@ An icon showing `--` means it is present but no CPU temperature can be read. Ope
 
 For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Windows. It simulates missing readings and checks that both icons and manual recovery work without accessing real sensors.
 
+### Instant and compact System Information
+
+The tray helper preconstructs the hidden System Information window and its basic Windows/CPU rows when it starts. It **does not run ten WMI hardware queries during Windows sign-in**: those bounded queries begin only when you actually open the viewer. The window opens first, then memory, GPU, disk and network information appears as the individual queries finish.
+
+The **Start-button → System Information...** command reuses this ready window in the running helper when accessible, avoiding another .NET process launch. If the helper is not running or Windows denies communication between process privilege levels, the standalone viewer remains available. Tray-icon clicks activate the window after the menu has closed so the first click is not lost to menu focus.
+
+The viewer now starts much smaller than the old 850×570 size. **Property** and **Value** columns fit their contents (subject to maximum widths), and switching tabs can resize the window to fit its rows. Drag the window to your preferred dimensions to keep that size. Hover over truncated values to see long hardware names and executable paths.
+
 ## System Information (tray context menu)
 
 **Diagnosing an outdated helper:** The earlier development EXEs reused MSI product version `0.0.5`, even when their filenames ended in different PR commit hashes. If System Information still reports **"Could not read hardware inventory"**, that specific wording belongs to the older sequential WMI implementation: the current isolated-worker viewer uses different status messages. In **Task Manager → Details**, locate `NativeSensorHost.exe`, right-click **Open file location**, and check it is the expected installed program. Close that process and restart the L2K helper (sign out/in if necessary) after installing a newer build. If Windows has retained the old executable, install a development EXE with a strictly newer numeric build version; the current CI workflow now generates these automatically.
