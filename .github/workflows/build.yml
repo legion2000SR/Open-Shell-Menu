@@ -150,7 +150,9 @@ jobs:
       - name: Publish x64 temperature sensor host into installer payload
         shell: pwsh
         run: |
-          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish
+          # Stamp the exact CI build in the bundled managed EXE so users and
+          # support can identify a stale helper from its System Information tab.
+          dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish -p:InformationalVersion="${{ steps.versioning.outputs.NEW_VERSION }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hostExecutable = "sensor-publish/NativeSensorHost.exe"
           if (-not (Test-Path $hostExecutable)) { throw "Sensor executable missing from publish output" }
@@ -450,6 +452,14 @@ jobs:
             throw "Installed NativeSensorHost.exe differs from the bundled helper; stale binary detected"
           }
           Write-Host "INSTALLED SENSOR HASH VERIFIED: exactly matches current CI build"
+          $buildText = (Get-Item -LiteralPath $sensor).VersionInfo.ProductVersion
+          Write-Host "INSTALLED SENSOR VERSION: $buildText"
+          if ([string]::IsNullOrWhiteSpace($buildText) -or $buildText -notlike "*${{ steps.versioning.outputs.NEW_VERSION }}*") {
+            # FileVersion may differ from managed InformationalVersion on some
+            # self-contained EXE hosts. The exact installed binary hash check
+            # above remains authoritative; this is only a diagnostics note.
+            Write-Warning "Win32 ProductVersion does not expose managed informational version"
+          }
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7
