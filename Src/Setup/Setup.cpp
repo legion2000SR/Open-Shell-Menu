@@ -750,11 +750,14 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	const bool explorerWasRunning=IsExplorerShellRunning();
 	ExplorerUpgradeSession explorerSession={};
 	bool userCancelled=false;
-	if (!PrepareExplorerUpgradeSession(&explorerSession,bQuiet,&userCancelled))
-	{
-		DeleteFileW(msiName);
-		return userCancelled ? ERROR_CANCELLED : ERR_MSIEXEC;
-	}
+	// Do NOT pre-emptively shut down the user's desktop Explorer process.
+	// Restart Manager may restore an Explorer process without recovering the
+	// shell/taskbar on the primary display (particularly multi-monitor setups).
+	// Let Windows Installer's normal Files-in-Use/Restart Manager handling
+	// negotiate locked shell extensions and, if required, schedule a reboot.
+	// The previous PrepareExplorerUpgradeSession code remains unused until
+	// reliable interactive multi-monitor shell restoration can be tested.
+	// This also preserves the user's current Explorer windows and layout.
 
 	// start the installer
 	STARTUPINFO startupInfo={sizeof(startupInfo)};
