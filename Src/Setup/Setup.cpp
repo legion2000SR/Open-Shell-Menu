@@ -7,7 +7,9 @@
 #include <shlwapi.h>
 #include <stdio.h>
 #include <commctrl.h>
+#include <restartmanager.h>
 #include <vector>
+#pragma comment(lib, "Rstrtmgr.lib")
 #include "resource.h"
 #include "StringUtils.h"
 #include "FNVHash.h"
@@ -108,6 +110,150 @@ static void RestoreExplorerShellIfNeeded( bool wasRunning )
 		CloseHandle(processInfo.hThread);
 		CloseHandle(processInfo.hProcess);
 	}
+}
+
+// Windows Explorer may keep a LegionShell shell-extension DLL loaded even
+// after StartMenu.exe exits. MSI's automatic Restart Manager request can then
+// return ERROR_FAIL_SHUTDOWN (351), producing the "unable to automatically
+// close all requested applications" popup. Offer an EXPLICIT, user-approved
+// Explorer shutdown before MSI starts, rather than force-killing Explorer or
+// suppressing FilesInUse detection. We resume/restore Explorer in all cases.
+struct ExplorerUpgradeSession
+{
+    DWORD handle=0;
+    bool active=false;
+};
+
+static bool IsLegionShellAlreadyInstalled( void )
+{
+    HKEY key=NULL;
+    bool installed=false;
+    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OpenShell\\OpenShell",0,
+        KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)==ERROR_SUCCESS)
+    {
+        wchar_t installPath[_MAX_PATH]={};
+        DWORD type=0, size=sizeof(installPath);
+        installed=RegQueryValueEx(key,L"Path",NULL,&type,
+            (BYTE*)installPath,&size)==ERROR_SUCCESS &&
+            (type==REG_SZ || type==REG_EXPAND_SZ) && installPath[0];
+        RegCloseKey(key);
+    }
+    return installed;
+}
+
+static bool PrepareExplorerUpgradeSession( ExplorerUpgradeSession *session,
+    bool quiet, bool *cancelled )
+{
+    if (cancelled) *cancelled=false;
+    if (!session || quiet || !IsLegionShellAlreadyInstalled() ||
+        !IsExplorerShellRunning())
+        return true;
+
+    int choice=MessageBox(NULL,
+        L"Windows Explorer currently runs the LegionShell shell extensions. "
+        L"Replacing them can fail while Explorer still has the DLLs open.\\n\\n"
+        L"Would you like Setup to ask Windows Restart Manager to close "
+        L"Explorer gracefully for the upgrade and restart it afterwards?\\n\\n"
+        L"Save any work in File Explorer windows first. Your taskbar and "
+        L"desktop may briefly disappear.\\n\\n"
+        L"Yes: safely restart Explorer for the upgrade.\\n"
+        L"No: continue using the normal Windows Installer handling "
+        L"(which may still show Files in Use).\\n"
+        L"Cancel: do not install.",
+        L"LegionShell - Windows Explorer upgrade",MB_YESNOCANCEL|
+        MB_ICONQUESTION|MB_DEFBUTTON1);
+    if (choice==IDNO)
+        return true;
+    if (choice!=IDYES)
+    {
+        if (cancelled) *cancelled=true;
+        return false;
+    }
+
+    HWND shell=GetShellWindow();
+    DWORD pid=0;
+    if (!shell || !GetWindowThreadProcessId(shell,&pid) || !pid)
+        return true; // Explorer already exited after the prompt.
+
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
+        FALSE,pid);
+    FILETIME created={};
+    FILETIME exited={},kernel={},user={};
+    const bool gotStart=process &&
+        GetProcessTimes(process,&created,&exited,&kernel,&user)!=FALSE;
+    if (process) CloseHandle(process);
+    if (!gotStart)
+    {
+        MessageBox(NULL,
+            L"Windows could not identify the Explorer process safely. "
+            L"Please close Explorer manually or reboot before upgrading.",
+            L"LegionShell setup",MB_OK|MB_ICONWARNING);
+        if (cancelled) *cancelled=true;
+        return false;
+    }
+
+    WCHAR key[CCH_RM_SESSION_KEY+1]={};
+    DWORD err=RmStartSession(&session->handle,0,key);
+    if (err!=ERROR_SUCCESS)
+        goto failed;
+
+    RM_UNIQUE_PROCESS explorer={};
+    explorer.dwProcessId=pid;
+    explorer.ProcessStartTime=created;
+    err=RmRegisterResources(session->handle,0,NULL,1,&explorer,0,NULL);
+    if (err!=ERROR_SUCCESS)
+        goto failed;
+
+    // Never use RmForceShutdown. Windows has the final say about unsaved
+    // work, hung processes and whether Explorer can be closed safely.
+    err=RmShutdown(session->handle,0,NULL);
+    if (err!=ERROR_SUCCESS)
+        goto failed;
+    session->active=true;
+    return true;
+
+failed:
+    if (session->handle)
+    {
+        RmRestart(session->handle,0,NULL);
+        RmEndSession(session->handle);
+        session->handle=0;
+    }
+    wchar_t message[420]={};
+    Sprintf(message,_countof(message),
+        L"Windows Restart Manager could not safely close Explorer "
+        L"(error %lu). No files have been replaced.\\n\\n"
+        L"Save your work and restart Windows before trying the upgrade, "
+        L"or choose No at the prompt to let Windows Installer handle "
+        L"the file-in-use warning.",err);
+    MessageBox(NULL,message,L"LegionShell setup",MB_OK|MB_ICONWARNING);
+    if (cancelled) *cancelled=true;
+    return false;
+}
+
+static void FinishExplorerUpgradeSession( ExplorerUpgradeSession *session,
+    bool explorerWasRunning )
+{
+    if (!session || !session->handle)
+        return;
+    // Required even when shutdown or installation returned an error.
+    RmRestart(session->handle,0,NULL);
+    RmEndSession(session->handle);
+    session->handle=0;
+    if (session->active)
+        RestoreExplorerShellIfNeeded(explorerWasRunning);
+    session->active=false;
+}
+
+// Safe, non-mutating CI smoke test: start and close an empty RM session.
+static bool VerifyExplorerRestartManagerLink( void )
+{
+    DWORD handle=0;
+    WCHAR key[CCH_RM_SESSION_KEY+1]={};
+    DWORD status=RmStartSession(&handle,0,key);
+    if (status!=ERROR_SUCCESS)
+        return false;
+    return RmEndSession(handle)==ERROR_SUCCESS;
 }
 
 static bool WriteFileXOR( HANDLE hFile, const unsigned char *buf, int size )
@@ -403,6 +549,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	ExtractType extractType=None;
 	bool bQuiet=false;
 	bool bVerifyDefaultExtract=false;
+	bool bVerifyExplorerPreflight=false;
 	for (;count>0;count--,params++)
 	{
 		if (_wcsicmp(params[0],L"help")==0 || _wcsicmp(params[0],L"/help")==0 || _wcsicmp(params[0],L"/h")==0 || _wcsicmp(params[0],L"/?")==0)
@@ -423,6 +570,8 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 			extractType=ARM64;
 		if (_wcsicmp(params[0],L"--verify-default-extract")==0)
 			bVerifyDefaultExtract=true;
+		if (_wcsicmp(params[0],L"--verify-explorer-preflight")==0)
+			bVerifyExplorerPreflight=true;
 		if (_wcsicmp(params[0],L"/qn")==0 || _wcsicmp(params[0],L"/q")==0 || _wcsicmp(params[0],L"/quiet")==0 || _wcsicmp(params[0],L"/passive")==0)
 		{
 			bQuiet=true;
@@ -521,10 +670,11 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	}
 	// CI exercises this exact normal-installation extraction path, without
 	// invoking msiexec or modifying the machine.
-	if (bVerifyDefaultExtract)
+	if (bVerifyDefaultExtract || bVerifyExplorerPreflight)
 	{
 		DeleteFileW(msiName);
-		return 0;
+		return (!bVerifyExplorerPreflight ||
+			VerifyExplorerRestartManagerLink()) ? 0 : 1;
 	}
 
 	wchar_t cmdLine[2048];
@@ -548,6 +698,13 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	// If Restart Manager closes it during MSI processing but fails to bring it
 	// back, restore only the shell that was present before setup started.
 	const bool explorerWasRunning=IsExplorerShellRunning();
+	ExplorerUpgradeSession explorerSession={};
+	bool userCancelled=false;
+	if (!PrepareExplorerUpgradeSession(&explorerSession,bQuiet,&userCancelled))
+	{
+		DeleteFileW(msiName);
+		return userCancelled ? ERROR_CANCELLED : ERR_MSIEXEC;
+	}
 
 	// start the installer
 	STARTUPINFO startupInfo={sizeof(startupInfo)};
@@ -559,6 +716,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	if (!ret)
 	{
 		DeleteFile(msiName);
+		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
 		if (!bQuiet)
 		{
 			wchar_t strTitle[256];
@@ -579,9 +737,10 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		CloseHandle(processInfo.hProcess);
 		DeleteFile(msiName);
 
-		// Only repair the shell after a successful transaction. Reboot-required
-		// outcomes deliberately keep Windows Installer in control of recovery.
-		if (code==ERROR_SUCCESS)
+		// Resume Explorer even on MSI failure, otherwise an unsuccessful
+		// upgrade could leave the desktop/taskbar missing.
+		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
+		if (code==ERROR_SUCCESS && !explorerSession.active)
 			RestoreExplorerShellIfNeeded(explorerWasRunning);
 
 		return code;
