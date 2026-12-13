@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Windows 11 Explorer restart and hook recovery (12 December 2026)
+
+- Retry attaching the Open-Shell Start-menu hook after a transient Explorer startup failure instead of exiting or waiting indefinitely for another `TaskbarCreated` broadcast.
+- On Windows 11, limit the initial blocking wait for Explorer to approximately five seconds (rather than one minute); after that, keep retrying from the message loop so startup remains responsive.
+- Rehook after Explorer recreates the taskbar; stop unhooking on every retry and lower retry frequency from 100 ms to a controlled 500–1000 ms interval.
+- Check every three seconds on Windows 11 that the hook targets a live taskbar owned by the current desktop Explorer process. Recover when that association is lost, including if the taskbar notification was missed.
+- Respect the DLL's `WM_CLEAR` **successful-injection acknowledgement**: release the temporary hook without misidentifying the running Explorer integration as failed. Retry unacknowledged injections only after a bounded delay, and stop monitoring on normal shutdown.
+- Windows Server CI checks compilation, but a physical Windows 11 test remains required for Explorer restart, taskbar auto-hide, multiple monitors, and mixed-DPI displays. No automatic GitHub Release.
+
 ## Unreleased — System Information first-click foreground and elevated-tray fix (12 December 2026)
 
 - Defer the CPU/GPU tray menu's Show command by a short one-shot UI timer, allowing Windows 11 to finish closing the popup before the first activation. A first-click focus boost temporarily raises the viewer into view without leaving it always on top.
