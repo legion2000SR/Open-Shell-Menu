@@ -285,7 +285,7 @@ jobs:
             $license = [string]$row.StringData(1)
             foreach ($required in @(
                 'github.com/legion2000SR/Open-Shell-Menu',
-                'Open-Shell L2K Fork',
+                'LegionShell',
                 'Classic Shell',
                 'The Open-Shell Team',
                 'SCOPE OF LICENSE',
@@ -321,7 +321,7 @@ jobs:
             if ($null -eq $row) { throw "System Information shortcut is not in the x64 MSI" }
             $arguments = [string]$row.StringData(1)
             if ($arguments -ne '--system-info') { throw "System Information shortcut has wrong arguments: $arguments" }
-            Write-Host "MSI SHORTCUT VERIFIED: System Information (L2K) launches --system-info"
+            Write-Host "MSI SHORTCUT VERIFIED: System Information (LegionShell) launches --system-info"
           }
           finally {
             if ($null -ne $view) { try { $view.Close() } catch {} }
