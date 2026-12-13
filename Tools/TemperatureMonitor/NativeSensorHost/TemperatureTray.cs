@@ -315,16 +315,28 @@ internal sealed class TemperatureTray : ApplicationContext
         {
             var action = menu.Items.OfType<ToolStripMenuItem>()
                 .First(item => item.Text == command);
+            // Simulate exactly ONE click for each command. The real menu
+            // is dismissed before the form is shown (via one-shot UI timer).
+            // A second PerformClick must never be needed to make it visible.
             action.PerformClick();
-            // The viewer is activated after the context-menu callback has
-            // returned, so process queued WinForms messages (once, no sleep).
-            Application.DoEvents();
-            var viewer = Application.OpenForms.Cast<Form>()
-                .OfType<SystemInformationForm>().FirstOrDefault();
+            var timer = Stopwatch.StartNew();
+            SystemInformationForm? viewer = null;
+            while (timer.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                Application.DoEvents();
+                viewer = Application.OpenForms.Cast<Form>()
+                    .OfType<SystemInformationForm>().FirstOrDefault();
+                if (viewer != null && viewer.Visible)
+                    break;
+                Thread.Sleep(20);
+            }
             bool opened = viewer != null && viewer.Visible &&
                 viewer.Width < 850 && viewer.Height < 570 &&
                 viewer.Text.Contains("System Information", StringComparison.Ordinal) &&
-                viewer.WindowState != FormWindowState.Minimized;
+                viewer.WindowState != FormWindowState.Minimized &&
+                !viewer.TopMost; // Temporary Z-order boost must be removed.
+            TemperatureDiagnostics.Log("Single-click " + command +
+                ": opened=" + opened + ", delayMs=" + timer.ElapsedMilliseconds);
             viewer?.Close();
             if (!opened)
                 return false;
