@@ -151,14 +151,14 @@ static bool PrepareExplorerUpgradeSession( ExplorerUpgradeSession *session,
 
     int choice=MessageBox(NULL,
         L"Windows Explorer currently runs the LegionShell shell extensions. "
-        L"Replacing them can fail while Explorer still has the DLLs open.\\n\\n"
+        L"Replacing them can fail while Explorer still has the DLLs open.\n\n"
         L"Would you like Setup to ask Windows Restart Manager to close "
-        L"Explorer gracefully for the upgrade and restart it afterwards?\\n\\n"
+        L"Explorer gracefully for the upgrade and restart it afterwards?\n\n"
         L"Save any work in File Explorer windows first. Your taskbar and "
-        L"desktop may briefly disappear.\\n\\n"
-        L"Yes: safely restart Explorer for the upgrade.\\n"
+        L"desktop may briefly disappear.\n\n"
+        L"Yes: safely restart Explorer for the upgrade.\n"
         L"No: continue using the normal Windows Installer handling "
-        L"(which may still show Files in Use).\\n"
+        L"(which may still show Files in Use).\n"
         L"Cancel: do not install.",
         L"LegionShell - Windows Explorer upgrade",MB_YESNOCANCEL|
         MB_ICONQUESTION|MB_DEFBUTTON1);
@@ -193,11 +193,11 @@ static bool PrepareExplorerUpgradeSession( ExplorerUpgradeSession *session,
     }
 
     WCHAR key[CCH_RM_SESSION_KEY+1]={};
+    RM_UNIQUE_PROCESS explorer={}; // Declare before any error jumps.
     DWORD err=RmStartSession(&session->handle,0,key);
     if (err!=ERROR_SUCCESS)
         goto failed;
 
-    RM_UNIQUE_PROCESS explorer={};
     explorer.dwProcessId=pid;
     explorer.ProcessStartTime=created;
     err=RmRegisterResources(session->handle,0,NULL,1,&explorer,0,NULL);
@@ -222,7 +222,7 @@ failed:
     wchar_t message[420]={};
     Sprintf(message,_countof(message),
         L"Windows Restart Manager could not safely close Explorer "
-        L"(error %lu). No files have been replaced.\\n\\n"
+        L"(error %lu). No files have been replaced.\n\n"
         L"Save your work and restart Windows before trying the upgrade, "
         L"or choose No at the prompt to let Windows Installer handle "
         L"the file-in-use warning.",err);
@@ -739,8 +739,9 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 
 		// Resume Explorer even on MSI failure, otherwise an unsuccessful
 		// upgrade could leave the desktop/taskbar missing.
+		const bool explorerWasClosedForUpgrade=explorerSession.active;
 		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
-		if (code==ERROR_SUCCESS && !explorerSession.active)
+		if (code==ERROR_SUCCESS && !explorerWasClosedForUpgrade)
 			RestoreExplorerShellIfNeeded(explorerWasRunning);
 
 		return code;
