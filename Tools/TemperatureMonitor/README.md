@@ -1,5 +1,33 @@
 # Open-Shell CPU/GPU temperature monitor (Windows 11 experimental)
 
+### CPU monitor icon missing after an upgrade
+
+If the green GPU temperature is visible but the blue CPU number is missing, right-click the **Open-Shell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
+
+If **Show CPU temperature** is not checked or the CPU icon is entirely absent, select **Restore missing CPU icon** from the green GPU icon's right-click menu. This explicitly enables the CPU icon and re-registers both tray icons. 
+
+If checked but missing, choose **Refresh temperature tray icons** in the same menu. This re-registers both icons without restarting Explorer, changing device settings, or resetting the sensor driver. On Windows 11, open the hidden-icons (up-arrow) overflow and, if necessary, **Settings → Personalization → Taskbar → Other system tray icons** to pin the CPU icon. Applications cannot reliably override Windows' per-icon visibility choice.
+
+An icon showing `--` means it is present but no CPU temperature can be read. Open **Set up CPU sensor access (PawnIO)...** or **Run temperature monitor as administrator...** as needed. The local log at `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` records startup `ShowCpu` and `ShowGpu` settings, and reports missing CPU sensor names. No hardware details are uploaded.
+
+For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Windows. It simulates missing readings and checks that both icons and manual recovery work without accessing real sensors.
+
+### Fixing the first-click activation issue
+
+The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying its prewarmed window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
+
+When the CPU/GPU temperature helper runs with administrator privileges to access PawnIO but the Start menu is unelevated, the two processes can still communicate using a dedicated **same-user, medium-integrity event**. The event can only request the read-only System Information window; it provides no ability to read sensors or elevate the Start menu. If that event cannot be used, the Start menu safely launches the normal standalone viewer instead.
+
+The Windows verification command `NativeSensorHost.exe --verify-tray-menu` now tests each menu action from **one** click, waits for its intentionally deferred display, and signals the per-session event through the same `OpenEvent` API used by the native Start menu.
+
+### Instant and compact System Information
+
+The tray helper preconstructs the hidden System Information window and its basic Windows/CPU rows when it starts. It **does not run ten WMI hardware queries during Windows sign-in**: those bounded queries begin only when you actually open the viewer. The window opens first, then memory, GPU, disk and network information appears as the individual queries finish.
+
+The **Start-button → System Information...** command reuses this ready window in the running helper when accessible, avoiding another .NET process launch. If the helper is not running or Windows denies communication between process privilege levels, the standalone viewer remains available. Tray-icon clicks activate the window after the menu has closed so the first click is not lost to menu focus.
+
+The viewer now starts much smaller than the old 850×570 size. **Property** and **Value** columns fit their contents (subject to maximum widths), and switching tabs can resize the window to fit its rows. Drag the window to your preferred dimensions to keep that size. Hover over truncated values to see long hardware names and executable paths.
+
 ## System Information (tray context menu)
 
 **Diagnosing an outdated helper:** The earlier development EXEs reused MSI product version `0.0.5`, even when their filenames ended in different PR commit hashes. If System Information still reports **"Could not read hardware inventory"**, that specific wording belongs to the older sequential WMI implementation: the current isolated-worker viewer uses different status messages. In **Task Manager → Details**, locate `NativeSensorHost.exe`, right-click **Open file location**, and check it is the expected installed program. Close that process and restart the L2K helper (sign out/in if necessary) after installing a newer build. If Windows has retained the old executable, install a development EXE with a strictly newer numeric build version; the current CI workflow now generates these automatically.

@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased — System Information first-click foreground and elevated-tray fix (12 December 2026)
+
+- Defer the CPU/GPU tray menu's Show command by a short one-shot UI timer, allowing Windows 11 to finish closing the popup before the first activation. A first-click focus boost temporarily raises the viewer into view without leaving it always on top.
+- Pass foreground activation permission from the user-invoked Start-button context menu to the tray helper when opening System Information, rather than requiring a second click to bring it forward.
+- Fix the Start-button-to-elevated-tray event's access permissions: create a per-user, per-session medium-integrity event (no low-integrity writes), so an unelevated Explorer can signal an already-running elevated temperature-monitor helper without restarting it or accessing sensor privileges.
+- Run a single-click regression for each real tray action and a native OpenEvent/SetEvent signal of the prewarmed window. The test fails if the first click never makes the form visible.
+
+## Unreleased — Instant, compact System Information (12 December 2026)
+
+- Preconstruct the lightweight System Information viewer when the CPU/GPU tray starts. Baseline Windows information is ready immediately; no expensive WMI processes run until the user opens the window.
+- Defer tray-menu first-click activation until the context menu has dismissed. The native Start-button **System Information...** command signals the already-running helper to show its prewarmed viewer without starting a second managed process, retaining a standalone fallback when no tray helper is accessible.
+- Replace the fixed 850×570 window and 215/570-pixel columns with a compact starting window, content-aware columns and bounded auto-sizing per tab. Long paths and hardware names retain full tooltips; manual resizing remains respected.
+- Extend the actual tray-menu click regression to check a hidden, ready viewer, deferred first-click activation, a compact first-show window, and signalling from the native Start-button path.
+
+## Unreleased — Show all graphics adapters in System Information Overview (12 December 2026)
+
+- Show every graphics adapter returned by Windows `Win32_VideoController` in the **Overview** tab, rather than taking only the first. Preserve numbered labels for multiple devices (including identical GPU models) and keep their detailed driver information in the **Graphics** tab.
+- Reuse the existing isolated WMI graphics query; no extra sensor polling, background processes, or display-driver access is added.
+- Add a deterministic Windows CI check with integrated and multiple discrete adapter examples to prevent the Overview from silently hiding additional GPUs.
+
+## Unreleased — CPU/GPU tray icon recovery after Windows 11 upgrades (12 December 2026)
+
+- Add **Restore missing CPU icon** to the surviving GPU tray's context menu: re-enable the CPU display preference and re-register both icons on demand, even if the CPU setting was disabled.
+- Add **Refresh temperature tray icons** to either notification icon's context menu. Re-register CPU and GPU icons after Explorer restarts or upgrades without resetting sensors, changing user preferences or requiring administrator elevation.
+- Preserve both icons when CPU or GPU sensor readings are unavailable, displaying `--` instead of hiding a device.
+- Add a regression check that constructs real CPU/GPU notification icons on an STA Windows thread with no hardware access, and invokes the real refresh command.
+- Record selected visibility settings and the re-registration result in the existing local diagnostic log. Windows 11 can independently place icons in the hidden overflow; users must pin them through Taskbar settings.
+
 ## Unreleased — L2K GitHub release update checker (12 December 2026)
 
 - Redirect the in-app update checker and update-dialog web link from upstream Open-Shell to `legion2000SR/Open-Shell-Menu` GitHub Releases.

@@ -8,12 +8,21 @@ using System.Threading;
 using System.Windows.Forms;
 using System.Security.Principal;
 using System.ComponentModel;
+using Microsoft.Win32.SafeHandles;
 using LibreHardwareMonitor.Hardware;
 
 // Actual Windows notification-area icons; no overlay, and no CLR in Explorer.
 internal sealed class TemperatureTray : ApplicationContext
 {
     private readonly int parentPid;
+    private readonly bool verifyIconsOnly;
+    // This lightweight, private per-session event lets the native Start
+    // button show the existing prewarmed window in this process. No WMI
+    // inventory or second managed process is needed until requested.
+    private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShowV2";
+    private EventWaitHandle? systemInfoShowEvent;
+    private RegisteredWaitHandle? systemInfoShowWait;
+    private readonly Control systemInfoDispatcher = new();
     private readonly NotifyIcon cpuIcon;
     private readonly NotifyIcon gpuIcon;
     private readonly ContextMenuStrip menu = new();
@@ -81,9 +90,112 @@ internal sealed class TemperatureTray : ApplicationContext
     private static extern bool PostMessage(IntPtr window, uint message,
         UIntPtr wParam, IntPtr lParam);
 
-    internal TemperatureTray(int parentPid, bool verifyMenuOnly = false)
+    // The sensor helper may run elevated for PawnIO while StartMenu/Explorer
+    // must remain unelevated. An event created with the elevated token's
+    // default security descriptor can reject OpenEvent(EVENT_MODIFY_STATE)
+    // from the Start menu, so the first click launches a second, cold EXE.
+    // Create a medium-integrity, SAME-USER event instead. Signalling it only
+    // opens this read-only viewer; it grants no sensor/driver privileges.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventSecurityAttributes
+    {
+        internal int Length;
+        internal IntPtr SecurityDescriptor;
+        [MarshalAs(UnmanagedType.Bool)]
+        internal bool InheritHandle;
+    }
+
+    [DllImport("advapi32.dll", EntryPoint =
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateSecurityDescriptor(
+        string sddl, uint revision, out IntPtr descriptor, out uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateEventW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateEventWithSecurity(
+        ref EventSecurityAttributes attributes,
+        [MarshalAs(UnmanagedType.Bool)] bool manualReset,
+        [MarshalAs(UnmanagedType.Bool)] bool initialState, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    [DllImport("kernel32.dll", EntryPoint = "OpenEventW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenSignalEvent(
+        uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, string name);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetEvent", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SignalEvent(IntPtr handle);
+
+    [DllImport("kernel32.dll", EntryPoint = "CloseHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseSignalHandle(IntPtr handle);
+
+    private static EventWaitHandle CreateUserSignalEvent()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            string sid = identity.User?.Value ??
+                throw new InvalidOperationException("Current Windows user SID missing");
+            // Explicit same-user DACL; medium MIC label (no writes from low
+            // integrity) lets this user's normal Explorer signal an elevated
+            // helper. Keep it session-local and not inheritable.
+            string sddl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" +
+                sid + ")S:(ML;;NW;;;ME)";
+            if (!CreateSecurityDescriptor(sddl, 1, out IntPtr descriptor, out _))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            try
+            {
+                var attributes = new EventSecurityAttributes
+                {
+                    Length = Marshal.SizeOf<EventSecurityAttributes>(),
+                    SecurityDescriptor = descriptor,
+                    InheritHandle = false
+                };
+                IntPtr native = CreateEventWithSecurity(
+                    ref attributes, false, false, SystemInfoShowEvent);
+                if (native == IntPtr.Zero)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+
+                var safe = new SafeWaitHandle(native, ownsHandle: true);
+                try
+                {
+                    // Attach the native secure event to the BCL wait type.
+                    var result = new EventWaitHandle(false, EventResetMode.AutoReset);
+                    result.SafeWaitHandle = safe;
+                    TemperatureDiagnostics.Log(
+                        "System Information event created with same-user medium-integrity access.");
+                    return result;
+                }
+                catch
+                {
+                    safe.Dispose();
+                    throw;
+                }
+            }
+            finally { LocalFree(descriptor); }
+        }
+        catch (Exception error)
+        {
+            // Keep temperature monitoring and the standalone viewer working
+            // on locked-down systems where custom named-event ACLs are denied.
+            TemperatureDiagnostics.Log(
+                "Medium-integrity System Information event unavailable: " + error);
+            return new EventWaitHandle(
+                false, EventResetMode.AutoReset, SystemInfoShowEvent);
+        }
+    }
+
+    internal TemperatureTray(int parentPid, bool verifyMenuOnly = false, bool verifyIconsOnly = false)
     {
         this.parentPid = parentPid;
+        this.verifyIconsOnly = verifyIconsOnly;
         if (!isElevated)
         {
             try
@@ -116,6 +228,10 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
             new ToolStripSeparator(),
             enabledItem, cpuItem, gpuItem,
+            new ToolStripMenuItem("Restore missing CPU icon", null,
+                (_, _) => RestoreCpuIcon()),
+            new ToolStripMenuItem("Refresh temperature tray icons", null,
+                (_, _) => RefreshTrayIcons()),
             new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
             new ToolStripSeparator(),
             new ToolStripMenuItem("System Information...",
@@ -141,11 +257,52 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
         gpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
 
+        // Preconstruct the lightweight System Information UI while the tray
+        // starts. No WMI processes are launched and the viewer stays hidden.
+        // A failed prewarm must never prevent temperature icons from starting.
+        if (!verifyIconsOnly)
+        {
+            try
+            {
+                SystemInformationForm.Prewarm();
+                _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
+                systemInfoShowEvent = CreateUserSignalEvent();
+                systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
+                    systemInfoShowEvent,
+                    (_, timedOut) =>
+                    {
+                        if (timedOut || exiting) return;
+                        try
+                        {
+                            systemInfoDispatcher.BeginInvoke((Action)(() =>
+                            {
+                                if (!exiting)
+                                    SystemInformationForm.ShowWindow();
+                            }));
+                        }
+                        catch (ObjectDisposedException) { /* tray exiting */ }
+                        catch (InvalidOperationException) { /* tray exiting */ }
+                    }, null, Timeout.Infinite, executeOnlyOnce: false);
+            }
+            catch (Exception error)
+            {
+                // An unavailable IPC event must not prevent the tray icons
+                // or the fallback standalone System Information from working.
+                TemperatureDiagnostics.Log("System Information prewarm/IPC unavailable: " + error);
+                systemInfoShowWait?.Unregister(null);
+                systemInfoShowEvent?.Dispose();
+                systemInfoShowWait = null;
+                systemInfoShowEvent = null;
+            }
+        }
+
         // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
-        if (verifyMenuOnly)
+        if (verifyMenuOnly || verifyIconsOnly)
         {
             sensorThread = new Thread(() => { });
+            if (verifyIconsOnly)
+                UpdateDisplay(); // No hardware access; show both -- placeholders.
             return;
         }
 
@@ -220,7 +377,10 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         try
         {
-            SystemInformationForm.ShowWindow();
+            // Dismiss the tray menu before activating the already-prewarmed
+            // viewer. Immediate foreground activation while a context menu
+            // still owns focus can make the first click appear to do nothing.
+            SystemInformationForm.ShowAfterMenu();
         }
         catch (Exception error)
         {
@@ -247,8 +407,15 @@ internal sealed class TemperatureTray : ApplicationContext
     // only inspected menu text; it never actually invoked the click handler.
     internal bool VerifySystemInformationClick()
     {
-        if (!HasSystemInformationMenu || !HasShowWindowMenu)
+        if (!HasSystemInformationMenu || !HasShowWindowMenu ||
+            !SystemInformationForm.IsReadyHidden)
+        {
+            TemperatureDiagnostics.Log("Tray first-click regression prerequisites: " +
+                "showMenu=" + HasShowWindowMenu + ", systemInfoMenu=" +
+                HasSystemInformationMenu + ", prewarmed=" +
+                SystemInformationForm.IsReadyHidden);
             return false;
+        }
 
         // Exercise both visible user actions on the actual tray menus, not
         // only the existence of their labels in source.
@@ -256,17 +423,77 @@ internal sealed class TemperatureTray : ApplicationContext
         {
             var action = menu.Items.OfType<ToolStripMenuItem>()
                 .First(item => item.Text == command);
+            // Simulate exactly ONE click for each command. The real menu
+            // is dismissed before the form is shown (via one-shot UI timer).
+            // A second PerformClick must never be needed to make it visible.
             action.PerformClick();
-            var viewer = Application.OpenForms.Cast<Form>()
-                .OfType<SystemInformationForm>().FirstOrDefault();
+            var timer = Stopwatch.StartNew();
+            SystemInformationForm? viewer = null;
+            while (timer.Elapsed < TimeSpan.FromSeconds(2))
+            {
+                Application.DoEvents();
+                viewer = Application.OpenForms.Cast<Form>()
+                    .OfType<SystemInformationForm>().FirstOrDefault();
+                if (viewer != null && viewer.Visible)
+                    break;
+                Thread.Sleep(20);
+            }
             bool opened = viewer != null && viewer.Visible &&
+                viewer.Width < 850 && viewer.Height < 570 &&
                 viewer.Text.Contains("System Information", StringComparison.Ordinal) &&
-                viewer.WindowState != FormWindowState.Minimized;
+                viewer.WindowState != FormWindowState.Minimized &&
+                !viewer.TopMost; // Temporary Z-order boost must be removed.
+            TemperatureDiagnostics.Log("Single-click " + command +
+                ": opened=" + opened + ", delayMs=" + timer.ElapsedMilliseconds +
+                ", viewer=" + (viewer == null ? "not-created" :
+                    ("visible=" + viewer.Visible + ", size=" +
+                     viewer.Width + "x" + viewer.Height + ", topmost=" +
+                     viewer.TopMost + ", state=" + viewer.WindowState)));
             viewer?.Close();
             if (!opened)
                 return false;
         }
-        return true;
+        // Simulate the native Start-button's SetEvent request. This must
+        // show a window on the *first* signal, without another helper EXE.
+        if (systemInfoShowEvent == null)
+        {
+            TemperatureDiagnostics.Log("Start-button event missing during tray first-click test.");
+            return false;
+        }
+        // Emulate the native low-privilege Start-menu's OpenEvent + SetEvent
+        // path, not the elevated owner's EventWaitHandle.Set convenience call.
+        IntPtr signalHandle = OpenSignalEvent(0x0002, false, SystemInfoShowEvent);
+        if (signalHandle == IntPtr.Zero)
+        {
+            TemperatureDiagnostics.Log("Start-button OpenEvent failed: Win32=" +
+                Marshal.GetLastWin32Error());
+            return false;
+        }
+        try
+        {
+            if (!SignalEvent(signalHandle))
+            {
+                TemperatureDiagnostics.Log("Start-button SetEvent failed: Win32=" +
+                    Marshal.GetLastWin32Error());
+                return false;
+            }
+        }
+        finally { CloseSignalHandle(signalHandle); }
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            Application.DoEvents();
+            var viewer = Application.OpenForms.Cast<Form>()
+                .OfType<SystemInformationForm>().FirstOrDefault();
+            if (viewer != null && viewer.Visible)
+            {
+                viewer.Close();
+                return true;
+            }
+            Thread.Sleep(20);
+        }
+        TemperatureDiagnostics.Log("Start-button event was signalled, but the first request " +
+            "did not show System Information within 800ms.");
+        return false;
     }
 
     private static bool ParentAlive(int pid)
@@ -738,10 +965,64 @@ internal sealed class TemperatureTray : ApplicationContext
         }
     }
 
+    // An explicit recovery command on the still-visible GPU tray icon:
+    // re-enable CPU visibility if the user setting became disabled, then
+    // re-register both icons. Do not elevate, restart Explorer, or invent a
+    // sensor temperature when driver access is unavailable.
+    private void RestoreCpuIcon()
+    {
+        if (exiting) return;
+        if (!verifyIconsOnly)
+            MonitorOptions.Save("TempShowCpu", 1);
+        settingsChanged.Set();
+        RefreshTrayIcons();
+        TemperatureDiagnostics.Log(
+            "Restore CPU icon requested. Actual Windows taskbar placement remains user-controlled.");
+    }
+
+    // Re-register icons if the Windows notification area loses one of its
+    // records across an Explorer restart or an in-place MSI upgrade. Does
+    // not alter the user's CPU/GPU preferences or reset sensor access.
+    private void RefreshTrayIcons()
+    {
+        if (exiting) return;
+        cpuIcon.Visible = false;
+        gpuIcon.Visible = false;
+        cpuState = gpuState = "";
+        UpdateDisplay();
+        TemperatureDiagnostics.Log(
+            $"Manual tray refresh: enabled={settings.Enabled}, CPU requested={settings.ShowCpu}, " +
+            $"GPU requested={settings.ShowGpu}, CPU icon visible={cpuIcon.Visible}, " +
+            $"GPU icon visible={gpuIcon.Visible}. Windows may still hide icons in overflow.");
+    }
+
+    // Runs under an STA thread without hardware drivers or a WinForms message
+    // pump. It verifies the app still registers two independent visible icons
+    // when both are enabled, including when the CPU value is unavailable.
+    internal bool VerifyTrayIconRecovery()
+    {
+        bool BothVisible() => cpuIcon.Visible && gpuIcon.Visible &&
+            !string.IsNullOrWhiteSpace(cpuState) && !string.IsNullOrWhiteSpace(gpuState);
+        if (!BothVisible())
+            return false;
+        var command = menu.Items.OfType<ToolStripMenuItem>()
+            .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
+        var restore = menu.Items.OfType<ToolStripMenuItem>()
+            .FirstOrDefault(item => item.Text == "Restore missing CPU icon");
+        if (command == null || restore == null)
+            return false;
+        command.PerformClick();
+        if (!BothVisible())
+            return false;
+        restore.PerformClick();
+        return BothVisible() && cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
+            gpuIcon.Text.Contains("N/A", StringComparison.Ordinal);
+    }
+
     private void UpdateDisplay()
     {
         if (exiting) return;
-        settings = MonitorOptions.Load();
+        settings = verifyIconsOnly ? new MonitorOptions() : MonitorOptions.Load();
         enabledItem.Checked = settings.Enabled;
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
@@ -897,6 +1178,10 @@ internal sealed class TemperatureTray : ApplicationContext
             settingsChanged.Set();
             displayTimer.Stop();
             displayTimer.Dispose();
+            systemInfoShowWait?.Unregister(null);
+            systemInfoShowEvent?.Dispose();
+            systemInfoDispatcher.Dispose();
+            SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;
             cpuIcon.Dispose();

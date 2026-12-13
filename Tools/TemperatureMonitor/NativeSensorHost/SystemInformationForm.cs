@@ -10,6 +10,7 @@ using System.Windows.Forms;
 internal sealed class SystemInformationForm : Form
 {
     private static SystemInformationForm? current;
+    private static System.Windows.Forms.Timer? deferredShow;
     private static readonly string HelperBuild =
         typeof(SystemInformationForm).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
@@ -28,6 +29,7 @@ internal sealed class SystemInformationForm : Form
     private readonly Button copy = new() { Text = "Copy summary", Width = 115 };
     private CancellationTokenSource? request;
     private bool collecting;
+    private bool manuallySized;
 
     internal sealed record Entry(string Category, string Property, string Value);
     private const int ProbeTimeoutSeconds = 4;
@@ -43,14 +45,22 @@ internal sealed class SystemInformationForm : Form
         Text = "System Information - Open-Shell L2K Fork (" + HelperBuild + ")";
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
-        MinimumSize = new System.Drawing.Size(670, 420);
-        Size = new System.Drawing.Size(850, 570);
+        // Start compact. The selected tab can grow (within screen limits)
+        // to fit its rows, but a user's manual resize is always respected.
+        MinimumSize = new System.Drawing.Size(500, 330);
+        Size = new System.Drawing.Size(610, 390);
         ShowIcon = false;
         ControlBox = true;
         MinimizeBox = true;
         MaximizeBox = true;
         KeyPreview = true;
         CancelButton = close; // Escape closes this window, not the tray monitor.
+        ResizeEnd += (_, _) =>
+        {
+            if (Visible && WindowState == FormWindowState.Normal)
+                manuallySized = true;
+        };
+        tabs.SelectedIndexChanged += (_, _) => FitSelectedTab();
 
         var bottom = new FlowLayoutPanel()
         {
@@ -82,28 +92,29 @@ internal sealed class SystemInformationForm : Form
                 View = View.Details,
                 FullRowSelect = true,
                 GridLines = true,
-                HideSelection = false
+                HideSelection = false,
+                ShowItemToolTips = true
             };
-            list.Columns.Add("Property", 215);
-            list.Columns.Add("Value", 570);
+            list.Columns.Add("Property", 175);
+            list.Columns.Add("Value", 350);
             page.Controls.Add(list);
             tabs.TabPages.Add(page);
         }
-        // A notification-area context menu can still own foreground activation
-        // while its click handler is running. Defer the second activation until
-        // the Windows message loop has returned and dismissed that menu.
-        // This avoids requiring a second click merely to bring the viewer up.
+        // First-show activation must happen AFTER the context menu closes.
+        // Merely posting BeginInvoke can run before the shell/notify menu has
+        // finished restoring focus, leaving the new form behind Explorer.
+        // This is an extra visibility guard for the standalone shortcut too.
         Shown += (_, _) => BeginInvoke((Action)(() =>
         {
             if (IsDisposed || !Visible)
                 return;
-            BringToFront();
-            Activate();
-            TemperatureDiagnostics.Log("System Information first-show activation: " +
-                "visible=" + Visible + ", focused=" + ContainsFocus +
-                ", executable=" + Environment.ProcessPath);
+            ActivateForUserRequest();
         }));
-        Shown += async (_, _) => await ReloadAsync();
+        Shown += async (_, _) =>
+        {
+            FitSelectedTab();
+            await ReloadAsync();
+        };
         FormClosed += (_, _) =>
         {
             request?.Cancel();
@@ -114,10 +125,61 @@ internal sealed class SystemInformationForm : Form
         };
     }
 
+    // Build the lightweight window and baseline rows as the tray starts.
+    // Do NOT query WMI here: ten hardware probe processes at every logon
+    // would hurt startup performance. The first visible Show starts the
+    // bounded, on-demand hardware scan.
+    internal static void Prewarm()
+    {
+        if (current != null && !current.IsDisposed)
+            return;
+
+        var viewer = new SystemInformationForm();
+        viewer.RenderEntries(CollectBaseline());
+        _ = viewer.Handle; // Allow asynchronous UI dispatch before first Show.
+        current = viewer;
+        TemperatureDiagnostics.Log("System Information window prewarmed, no hardware probes started.");
+    }
+
+    // ToolStrip item clicks happen while its context menu can still own
+    // foreground activation. BeginInvoke alone is NOT enough: it can run
+    // before WM_EXITMENULOOP. Use a short, one-shot UI-thread timer instead.
+    // Repeated clicks coalesce into one real opening, not two windows.
+    internal static void ShowAfterMenu()
+    {
+        Prewarm();
+        deferredShow ??= new System.Windows.Forms.Timer { Interval = 100 };
+        deferredShow.Tick -= DeferredShowTick;
+        deferredShow.Tick += DeferredShowTick;
+        deferredShow.Stop();
+        deferredShow.Start();
+    }
+
+    private static void DeferredShowTick(object? sender, EventArgs e)
+    {
+        deferredShow?.Stop();
+        ShowWindow();
+    }
+
+    internal static bool IsReadyHidden =>
+        current != null && !current.IsDisposed &&
+        current.IsHandleCreated && !current.Visible;
+
+    internal static void CloseWithTray()
+    {
+        deferredShow?.Stop();
+        deferredShow?.Dispose();
+        deferredShow = null;
+        if (current != null && !current.IsDisposed)
+            current.Close();
+        current = null;
+    }
+
     internal static void ShowWindow()
     {
+        Prewarm();
         if (current == null || current.IsDisposed)
-            current = new SystemInformationForm();
+            return;
 
         // Show a real, independently visible top-level window. Restore it
         // before showing/focusing it, as TrayTemps does with its main form.
@@ -125,8 +187,87 @@ internal sealed class SystemInformationForm : Form
         current.WindowState = FormWindowState.Normal;
         if (!current.Visible)
             current.Show();
-        current.BringToFront();
-        current.Activate();
+        current.FitSelectedTab();
+        current.ActivateForUserRequest();
+    }
+
+    // On Windows 11 the first request can arrive from Explorer/StartMenu or
+    // from a tray ContextMenuStrip that *just* owned foreground focus.
+    // Activate alone is advisory and may leave the window behind the menu.
+    // Briefly raise it to the topmost Z-order and immediately restore normal
+    // Z-order. It does not remain always-on-top and does not steal focus in
+    // the background: this method is only called by explicit user actions.
+    private void ActivateForUserRequest()
+    {
+        if (IsDisposed || !Visible)
+            return;
+        bool wasTopMost = TopMost;
+        if (!wasTopMost)
+            TopMost = true;
+        try
+        {
+            BringToFront();
+            Activate();
+        }
+        finally
+        {
+            if (!wasTopMost && !IsDisposed)
+                TopMost = false;
+        }
+        TemperatureDiagnostics.Log("System Information activation: visible=" +
+            Visible + ", focused=" + ContainsFocus + ", foreground=" +
+            (Form.ActiveForm == this) + ", executable=" + Environment.ProcessPath);
+    }
+
+    // The selected tab determines a modest content-fitting size. Long paths
+    // and hardware names are capped and remain available in row tooltips.
+    // Do not silently undo a size the user has chosen by dragging the frame.
+    private void FitSelectedTab()
+    {
+        var page = tabs.SelectedTab;
+        if (IsDisposed || page == null || page.Controls.Count != 1)
+            return;
+        if (page.Controls[0] is not ListView list || list.Columns.Count < 2)
+            return;
+
+        static int Measure(string text, System.Drawing.Font font) =>
+            TextRenderer.MeasureText(text, font,
+                new System.Drawing.Size(16384, 16384),
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + 22;
+        int propertyWidth = Measure("Property", list.Font);
+        int valueWidth = Measure("Value", list.Font);
+        foreach (ListViewItem item in list.Items)
+        {
+            propertyWidth = Math.Max(propertyWidth, Measure(item.Text, list.Font));
+            if (item.SubItems.Count > 1)
+                valueWidth = Math.Max(valueWidth,
+                    Measure(item.SubItems[1].Text, list.Font));
+        }
+        propertyWidth = Math.Clamp(propertyWidth, 140, 240);
+        valueWidth = Math.Clamp(valueWidth, 190, 510);
+        list.Columns[0].Width = propertyWidth;
+        list.Columns[1].Width = valueWidth;
+
+        if (!Visible || !IsHandleCreated || manuallySized ||
+            WindowState != FormWindowState.Normal ||
+            list.ClientSize.Width < 100 || list.ClientSize.Height < 100)
+            return;
+        var screen = Screen.FromControl(this).WorkingArea;
+        int chromeWidth = Math.Max(45, Width - list.ClientSize.Width);
+        int chromeHeight = Math.Max(110, Height - list.ClientSize.Height);
+        int desiredWidth = Math.Clamp(propertyWidth + valueWidth + chromeWidth + 18,
+            MinimumSize.Width, Math.Max(MinimumSize.Width, Math.Min(850, screen.Width - 32)));
+        int rows = Math.Clamp(list.Items.Count, 5, 15);
+        int desiredHeight = Math.Clamp(rows * Math.Max(21, list.Font.Height + 6) +
+            chromeHeight + 14, MinimumSize.Height,
+            Math.Max(MinimumSize.Height, Math.Min(585, screen.Height - 32)));
+        if (Math.Abs(Width - desiredWidth) > 8 ||
+            Math.Abs(Height - desiredHeight) > 8)
+            Size = new System.Drawing.Size(desiredWidth, desiredHeight);
+        // Fit the entire compact window within the current monitor.
+        Location = new System.Drawing.Point(
+            Math.Clamp(Left, screen.Left, Math.Max(screen.Left, screen.Right - Width)),
+            Math.Clamp(Top, screen.Top, Math.Max(screen.Top, screen.Bottom - Height)));
     }
 
     // Windows Management Instrumentation providers can block indefinitely in
@@ -211,16 +352,16 @@ internal sealed class SystemInformationForm : Form
         new("Windows", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString())
     };
 
-    private void RenderEntries(List<Entry> entries)
+    // WMI exposes every graphics adapter as "Graphics adapter", "Graphics
+    // adapter (2)", etc. Unlike CPU and motherboard, all of these belong in
+    // Overview. Keep each adapter's original label so matching GPU models
+    // remain separately visible rather than being silently deduplicated.
+    private static List<Entry> BuildDisplayedEntries(IReadOnlyList<Entry> entries)
     {
-        if (IsDisposed)
-            return;
-
         var displayed = new List<Entry>(entries);
         foreach (var mapping in new[]
         {
             ("Processor", "Model", "Processor"),
-            ("Graphics", "Graphics adapter", "Graphics adapter"),
             ("Motherboard", "Model", "Motherboard")
         })
         {
@@ -230,6 +371,54 @@ internal sealed class SystemInformationForm : Form
                 displayed.Add(new Entry("Overview", mapping.Item3, value));
         }
 
+        foreach (var adapter in entries.Where(e =>
+            e.Category == "Graphics" &&
+            (e.Property == "Graphics adapter" ||
+             (e.Property.StartsWith("Graphics adapter (", StringComparison.Ordinal) &&
+              e.Property.EndsWith(")", StringComparison.Ordinal))) &&
+            !string.IsNullOrWhiteSpace(e.Value)))
+        {
+            displayed.Add(new Entry("Overview", adapter.Property, adapter.Value));
+        }
+
+        return displayed;
+    }
+
+    // Deterministic CI regression without WMI: every adapter must appear in
+    // Overview, even when several devices share the same model name.
+    internal static bool VerifyOverviewGraphicsAdapters()
+    {
+        var sample = new List<Entry>
+        {
+            new("Overview", "Operating system", "Windows 11"),
+            new("Processor", "Model", "Test processor"),
+            new("Graphics", "Graphics adapter", "Intel integrated GPU"),
+            new("Graphics", "Driver version", "1.0"),
+            new("Graphics", "Graphics adapter (2)", "NVIDIA discrete GPU"),
+            new("Graphics", "Graphics adapter (3)", "NVIDIA discrete GPU"),
+            new("Motherboard", "Model", "Test motherboard")
+        };
+        var overview = BuildDisplayedEntries(sample)
+            .Where(e => e.Category == "Overview").ToList();
+        var graphics = overview
+            .Where(e => e.Property.StartsWith("Graphics adapter", StringComparison.Ordinal))
+            .ToList();
+        return graphics.Count == 3 &&
+            graphics[0] == new Entry("Overview", "Graphics adapter", "Intel integrated GPU") &&
+            graphics[1] == new Entry("Overview", "Graphics adapter (2)", "NVIDIA discrete GPU") &&
+            graphics[2] == new Entry("Overview", "Graphics adapter (3)", "NVIDIA discrete GPU") &&
+            overview.Count(e => e.Property == "Processor") == 1 &&
+            overview.Count(e => e.Property == "Motherboard") == 1 &&
+            !overview.Any(e => e.Property == "Driver version") &&
+            BuildDisplayedEntries(sample).Count == sample.Count + 5;
+    }
+
+    private void RenderEntries(List<Entry> entries)
+    {
+        if (IsDisposed)
+            return;
+
+        var displayed = BuildDisplayedEntries(entries);
         foreach (TabPage page in tabs.TabPages)
         {
             if (page.Controls.Count == 0)
@@ -240,12 +429,16 @@ internal sealed class SystemInformationForm : Form
             {
                 list.Items.Clear();
                 foreach (var entry in displayed.Where(e => e.Category == page.Text))
-                    list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value }));
+                    list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value })
+                    {
+                        ToolTipText = entry.Property + ": " + entry.Value
+                    });
                 if (list.Items.Count == 0)
                     list.Items.Add(new ListViewItem(new[] { "Information", "Checking..." }));
             }
             finally { list.EndUpdate(); }
         }
+        FitSelectedTab();
     }
 
     private static async Task<List<Entry>> ProbeWithLimitAsync(
