@@ -67,16 +67,75 @@ internal static class LegacyTrayHistory
                    @"C:\Program Files\OtherApp\other.exe", "CPU Temp");
     }
 
+    // Verify actual registry enumeration, backup and targeted deletion
+    // against a private throwaway subkey, never NotifyIconSettings itself.
+    internal static bool VerifyIsolatedCleanup()
+    {
+        string fixture = @"Software\OpenShell\TrayHistoryTests\" +
+            Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var root = Registry.CurrentUser.CreateSubKey(fixture))
+            {
+                if (root == null)
+                    return false;
+                using (var old = root.CreateSubKey("old-rollback"))
+                {
+                    old!.SetValue("ExecutablePath",
+                        @"C:\Program Files\Open-Shell\150606f.rbf");
+                    old.SetValue("InitialTooltip", "LegionShell CPU temperature");
+                    old.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                }
+                using (var live = root.CreateSubKey("current-helper"))
+                {
+                    live!.SetValue("ExecutablePath",
+                        @"C:\Program Files\Open-Shell\NativeSensorHost.exe");
+                    live.SetValue("InitialTooltip", "CPU Temp");
+                    live.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
+                }
+                using (var other = root.CreateSubKey("unrelated"))
+                {
+                    other!.SetValue("ExecutablePath",
+                        @"C:\OtherApp\150606f.rbf");
+                    other.SetValue("InitialTooltip", "Other app");
+                }
+            }
+            int count = RemoveObsoleteEntriesAtPath(fixture);
+            using var checkedRoot = Registry.CurrentUser.OpenSubKey(fixture);
+            using var liveItem = checkedRoot?.OpenSubKey("current-helper");
+            using var otherItem = checkedRoot?.OpenSubKey("unrelated");
+            return count == 1 &&
+                checkedRoot?.OpenSubKey("old-rollback") == null &&
+                liveItem?.GetValue("IsPromoted") is int pinned && pinned == 1 &&
+                otherItem != null;
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log(
+                "Isolated LegionShell notification cleanup regression failed: " +
+                error);
+            return false;
+        }
+        finally
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(fixture, false); }
+            catch { /* Temporary fixture cleanup must not touch real history. */ }
+        }
+    }
+
     private sealed record BackedUpValue(string Name, string Kind, object? Data);
     private sealed record BackedUpEntry(
         string KeyName, string ExecutablePath, string InitialTooltip,
         List<BackedUpValue> Values);
 
-    internal static int RemoveObsoleteEntries()
+    internal static int RemoveObsoleteEntries() =>
+        RemoveObsoleteEntriesAtPath(HistoryKey);
+
+    private static int RemoveObsoleteEntriesAtPath(string registryPath)
     {
         try
         {
-            using var root = Registry.CurrentUser.OpenSubKey(HistoryKey, writable: true);
+            using var root = Registry.CurrentUser.OpenSubKey(registryPath, writable: true);
             if (root == null)
                 return 0;
 
