@@ -440,14 +440,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: |
-            Src/Setup/Final/OpenShellSetup*.exe
+            Src/Setup/Final/LegionShellSetup*.exe
           archive: false
 
       - name: Verify final setup bootstrapper extracts x64 MSI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one final setup executable; found $($setup.Count)" }
           if ((Get-Item $setup[0].Path).Length -lt 100000) { throw "Final setup EXE is unexpectedly small" }
           $audit = Join-Path $env:RUNNER_TEMP 'bootstrapper-audit'
@@ -472,7 +472,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one final setup executable" }
           if (-not (Test-Path $env:TEMP -PathType Container)) { throw "User TEMP directory is missing" }
           $before = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'L2K*.msi' -File -ErrorAction Stop | Select-Object -ExpandProperty FullName)
@@ -501,7 +501,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one installer executable" }
           $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
           $args = @('/qn', 'NOSTART=1', 'START_MENU_FOLDER=1', '/L*v', $log)
@@ -612,7 +612,7 @@ jobs:
         uses: geekyeggo/delete-artifact@v6
         with:
           name: |
-            OpenShellSetup*.exe
+            LegionShellSetup*.exe
             Binaries
             MSI
 
@@ -621,7 +621,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: |
-            Src/Setup/Final/OpenShellSetup*.exe
+            Src/Setup/Final/LegionShellSetup*.exe
           archive: false
           overwrite: true
 
@@ -635,7 +635,7 @@ jobs:
       - name: Download setup
         uses: actions/download-artifact@v8
         with:
-          pattern: OpenShellSetup*.exe
+          pattern: LegionShellSetup*.exe
       - name: Download symbols
         uses: actions/download-artifact@v8
         with:
@@ -653,7 +653,7 @@ jobs:
           generate_release_notes: true
           prerelease: true
           files: |
-            OpenShellSetup*.exe
+            LegionShellSetup*.exe
             OpenShellSymbols_*.7z
             Utility.exe
         env:
@@ -675,7 +675,7 @@ jobs:
       - name: Download Windows installer tested by this build
         uses: actions/download-artifact@v8
         with:
-          pattern: OpenShellSetup*.exe
+          pattern: LegionShellSetup*.exe
           merge-multiple: true
           path: release
 
@@ -684,7 +684,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          installers=(release/OpenShellSetup*.exe)
+          installers=(release/LegionShellSetup*.exe)
           if [[ ${#installers[@]} -ne 1 ]]; then
             echo "Expected exactly one tested Windows EXE, got ${#installers[@]}" >&2
             exit 1
