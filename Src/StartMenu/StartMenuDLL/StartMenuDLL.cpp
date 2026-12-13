@@ -4402,6 +4402,13 @@ if (!g_bTrimHooks)
 								L"Local\\OpenShellL2KSystemInfoShow");
 							if (showEvent)
 							{
+								// The Start-button context menu is the foreground user
+								// action. Permit the tray helper to foreground the requested
+								// viewer after this event wakes its UI thread. Without
+								// foreground handoff, Windows can display it *behind* the
+								// menu until the user clicks the command a second time.
+								// Windows revokes this permission on later user input.
+								AllowSetForegroundWindow(ASFW_ANY);
 								shownByTray=SetEvent(showEvent)!=FALSE;
 								CloseHandle(showEvent);
 							}
