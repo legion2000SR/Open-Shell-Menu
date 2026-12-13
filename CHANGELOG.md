@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — user-approved Explorer upgrade preflight and narrow .rbf cleanup (13 December 2026)
+
+- Address live Windows 11 upgrade failures reporting **“The setup was unable to automatically close all requested applications”** despite successful MSI checks in clean CI: interactive EXE upgrades now offer an explicit **Yes / No / Cancel** Explorer preflight. With consent, the Windows Restart Manager API gracefully shuts down the current session's Explorer (no force-termination), then restarts/restores it after MSI completion or failure. A refusal or inability to close Explorer leaves the standard installer behaviour available, with a clear reboot/cancel path. Silent installs continue using standard MSI handling.
+- At normal sensor tray startup, inspect only the current user's Windows 11 `NotifyIconSettings` entries with obsolete `.rbf` executables and LegionShell-owned paths or known CPU/GPU tooltips. Create a complete JSON backup before deleting matched entries. Preserve current `NativeSensorHost.exe` records, unrelated apps' taskbar preferences and pinned icons. Windows may require sign-out/in to refresh cached Taskbar Settings.
+- Add CI checks for both the purely deterministic stale-icon matching rules (no actual registry deletion during CI) and the bootstrapper's ability to create/end a Restart Manager session safely (no Explorer shutdown during CI).
+- **Unreleased/needs desktop confirmation:** hosted Windows CI does not simulate a live Explorer shell with injected Classic Explorer DLLs or stale taskbar history.
+
 ## Unreleased — stable CPU Temp / GPU Temp labels in Windows 11 (13 December 2026)
 
 - Fix the names used when LegionShell first registers its two notification-area icons: Windows 11's **Personalization → Taskbar → Other system tray icons** can now record the independent, stable **CPU Temp** and **GPU Temp** labels, instead of initial changing temperature strings. Detailed hover tooltips still show temperature and hardware sensor when enabled, prefixed by the short name.
