@@ -409,7 +409,13 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         if (!HasSystemInformationMenu || !HasShowWindowMenu ||
             !SystemInformationForm.IsReadyHidden)
+        {
+            TemperatureDiagnostics.Log("Tray first-click regression prerequisites: " +
+                "showMenu=" + HasShowWindowMenu + ", systemInfoMenu=" +
+                HasSystemInformationMenu + ", prewarmed=" +
+                SystemInformationForm.IsReadyHidden);
             return false;
+        }
 
         // Exercise both visible user actions on the actual tray menus, not
         // only the existence of their labels in source.
@@ -438,7 +444,11 @@ internal sealed class TemperatureTray : ApplicationContext
                 viewer.WindowState != FormWindowState.Minimized &&
                 !viewer.TopMost; // Temporary Z-order boost must be removed.
             TemperatureDiagnostics.Log("Single-click " + command +
-                ": opened=" + opened + ", delayMs=" + timer.ElapsedMilliseconds);
+                ": opened=" + opened + ", delayMs=" + timer.ElapsedMilliseconds +
+                ", viewer=" + (viewer == null ? "not-created" :
+                    ("visible=" + viewer.Visible + ", size=" +
+                     viewer.Width + "x" + viewer.Height + ", topmost=" +
+                     viewer.TopMost + ", state=" + viewer.WindowState)));
             viewer?.Close();
             if (!opened)
                 return false;
@@ -446,16 +456,27 @@ internal sealed class TemperatureTray : ApplicationContext
         // Simulate the native Start-button's SetEvent request. This must
         // show a window on the *first* signal, without another helper EXE.
         if (systemInfoShowEvent == null)
+        {
+            TemperatureDiagnostics.Log("Start-button event missing during tray first-click test.");
             return false;
+        }
         // Emulate the native low-privilege Start-menu's OpenEvent + SetEvent
         // path, not the elevated owner's EventWaitHandle.Set convenience call.
         IntPtr signalHandle = OpenSignalEvent(0x0002, false, SystemInfoShowEvent);
         if (signalHandle == IntPtr.Zero)
+        {
+            TemperatureDiagnostics.Log("Start-button OpenEvent failed: Win32=" +
+                Marshal.GetLastWin32Error());
             return false;
+        }
         try
         {
             if (!SignalEvent(signalHandle))
+            {
+                TemperatureDiagnostics.Log("Start-button SetEvent failed: Win32=" +
+                    Marshal.GetLastWin32Error());
                 return false;
+            }
         }
         finally { CloseSignalHandle(signalHandle); }
         for (int attempt = 0; attempt < 40; attempt++)
@@ -470,6 +491,8 @@ internal sealed class TemperatureTray : ApplicationContext
             }
             Thread.Sleep(20);
         }
+        TemperatureDiagnostics.Log("Start-button event was signalled, but the first request " +
+            "did not show System Information within 800ms.");
         return false;
     }
 
