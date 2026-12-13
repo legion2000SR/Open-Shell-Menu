@@ -257,6 +257,14 @@ jobs:
               throw "Installer ProductVersion mismatch: expected $expected, compiled $actual"
             }
             Write-Host "NUMERIC MSI VERSION VERIFIED: $actual (CI build $env:EXPECTED_VERSION)"
+            $view.Close()
+            $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductName''')
+            $view.Execute()
+            $row = $view.Fetch()
+            if ($null -eq $row -or [string]$row.StringData(1) -ne 'LegionShell') {
+              throw 'MSI ProductName is not LegionShell'
+            }
+            Write-Host 'LEGIONSHELL BRANDING VERIFIED: MSI ProductName'
           }
           finally {
             if ($null -ne $view) { try { $view.Close() } catch {} }
@@ -460,7 +468,7 @@ jobs:
 
           # Validate the installed shortcut as well as the MSI Shortcut table.
           $commonPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms)
-          $shortcutPath = Join-Path $commonPrograms 'Open-Shell\System Information (L2K).lnk'
+          $shortcutPath = Join-Path $commonPrograms 'LegionShell\System Information (LegionShell).lnk'
           if (-not (Test-Path -LiteralPath $shortcutPath -PathType Leaf)) {
             throw "System Information Windows shortcut was not installed: $shortcutPath"
           }
