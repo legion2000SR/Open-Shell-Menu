@@ -214,6 +214,12 @@ jobs:
           $trayIconCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-icons' -Wait -PassThru
           if ($trayIconCheck.ExitCode -ne 0) { throw "CPU/GPU tray icons were not restored when readings were unavailable" }
           Write-Host "TRAY ICONS VERIFIED: CPU Temp and GPU Temp initial identities, dynamic N/A tooltips, and recovery all work"
+          # Never wipe all of HKCU\Control Panel\NotifyIconSettings; detect
+          # only obsolete LegionShell MSI .rbf entries. This deterministic
+          # predicate regression does NOT touch the runner's actual registry.
+          $historyCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-history' -Wait -PassThru
+          if ($historyCheck.ExitCode -ne 0) { throw "LegionShell .rbf taskbar history cleanup did not preserve other apps or live icons" }
+          Write-Host "WINDOWS 11 TRAY HISTORY VERIFIED: only stale LegionShell rollback records selected"
           # Ensure an installer can ask a running (possibly elevated) sensor
           # helper to exit before Windows renames its EXE to a .rbf file.
           $shutdownCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-shutdown' -Wait -PassThru
