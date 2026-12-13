@@ -23,8 +23,15 @@ internal sealed class TemperatureTray : ApplicationContext
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private readonly Control systemInfoDispatcher = new();
+    // Windows 11's Other system tray icons list remembers the first
+    // notification-area tooltip (InitialTooltip), separately for each icon.
+    // Register each icon under a short, stable identity BEFORE attaching live
+    // sensor readings, which change every second and are not suitable names.
+    private const string CpuTrayName = "CPU Temp";
+    private const string GpuTrayName = "GPU Temp";
     private readonly NotifyIcon cpuIcon;
     private readonly NotifyIcon gpuIcon;
+    private string initialCpuTrayName = "", initialGpuTrayName = "";
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem enabledItem;
     private readonly ToolStripMenuItem cpuItem;
@@ -243,13 +250,13 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "LegionShell CPU temperature",
+            Text = CpuTrayName,
             ContextMenuStrip = menu
         };
         gpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "LegionShell GPU temperature",
+            Text = GpuTrayName,
             ContextMenuStrip = menu
         };
         // The tray temperature numbers are direct entry points to the
@@ -1015,7 +1022,15 @@ internal sealed class TemperatureTray : ApplicationContext
         if (!BothVisible())
             return false;
         restore.PerformClick();
-        return BothVisible() && cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
+        // The first-visible registration must be separate and stable for
+        // Windows Settings -> Personalization -> Taskbar. The later changing
+        // hover tooltip must continue to identify the same device.
+        return BothVisible() &&
+            initialCpuTrayName == CpuTrayName &&
+            initialGpuTrayName == GpuTrayName &&
+            cpuIcon.Text.StartsWith(CpuTrayName, StringComparison.Ordinal) &&
+            gpuIcon.Text.StartsWith(GpuTrayName, StringComparison.Ordinal) &&
+            cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
             gpuIcon.Text.Contains("N/A", StringComparison.Ordinal);
     }
 
@@ -1087,13 +1102,26 @@ internal sealed class TemperatureTray : ApplicationContext
             old?.Dispose();
         }
 
+        string stableName = kind == "CPU" ? CpuTrayName : GpuTrayName;
+        if (!icon.Visible)
+        {
+            // NotifyIcon sends NIM_ADD on the first Visible=true transition.
+            // Set that ORIGINAL name first, so Windows 11 stores "CPU Temp"
+            // and "GPU Temp" in its tray Settings rather than a dynamic
+            // reading or an old installer rollback-filename fallback.
+            icon.Text = stableName;
+            if (kind == "CPU") initialCpuTrayName = icon.Text;
+            else initialGpuTrayName = icon.Text;
+            icon.Visible = true;
+        }
+
+        // Only update the hover tooltip AFTER the shell has cached our
+        // permanent display names. Keep the name at the start of all tips.
         var description = degrees < 0 ? "N/A" : degrees + "°C";
         string tip = settings.ShowTooltip
-            ? kind + ": " + description + " (" + sensorName + ")"
-            : "Open-Shell " + kind + " temperature";
+            ? stableName + ": " + description + " (" + sensorName + ")"
+            : stableName;
         icon.Text = tip.Length > 120 ? tip[..120] : tip;
-        if (!icon.Visible)
-            icon.Visible = true;
     }
 
     private static int GetSmallIconSize()
