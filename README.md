@@ -9,13 +9,13 @@ Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https:
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
 
-**First L2K preview release:** [v0.0.1](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.1) (Windows x64). The initial installer is an experimental preview; real-machine sensor support and interactive Windows 11 performance still require verification. See [release notes](RELEASE_NOTES.md) for a comparison with upstream Open-Shell and validated build details.
+**Public releases and development installers:** The first L2K preview was [v0.0.1](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.1) (Windows x64). Newer development installers are distributed as **GitHub Actions build artifacts**, not automatically as public releases. The latest published release, if any, is shown on the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases). The [release notes](RELEASE_NOTES.md) describe the original preview and upstream comparison; newer unreleased changes are tracked in [CHANGELOG.md](CHANGELOG.md).
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
 ## L2K release update checker
 
-The bundled **Open-Shell Update** tool checks releases published at [this fork's GitHub Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases), **not** upstream Open-Shell. The existing **Automatically check for new versions** setting controls background checks (normally weekly); **Check now** performs a manual check.
+The bundled **Open-Shell Update** tool checks releases published at [this fork's GitHub Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases), **not** upstream Open-Shell. Right-click the **Open-Shell Start button → Check for L2K updates...** to open the update dialog and begin a manual check; **Check now** inside the updater does the same. The existing **Automatically check for new versions** setting controls background checks (normally weekly). This checks published fork releases, **not** Windows Update, and does not install anything without user action.
 
 By default the checker shows only stable, non-draft GitHub releases. Enable **Include pre-release versions** in Open-Shell Update if you also want to be notified of preview releases. As of 12 December 2026, the fork's v0.0.4 release is marked **pre-release** on GitHub, so stable-only checks do not offer it.
 
@@ -42,14 +42,15 @@ The Windows CI-generated version number (e.g. `0.0.261`) is used for unique MSI 
 - Improved secondary-taskbar discovery and cleanup after display changes and monitor hot-plug.
 - Refresh of Start-button state following changes in DPI, themes, display settings and scaling.
 - Improved Windows build and installer validation, with a [Windows 11 regression checklist](docs/windows11-validation.md).
+- More reliable recovery after Explorer restarts or starts late: a bounded initial wait on Windows 11, `TaskbarCreated`-driven reattachment, a three-second taskbar/process watchdog and careful handling of the successful `WM_CLEAR` injection acknowledgement. Healthy Explorer sessions are not repeatedly rehooked; recovery timers stop on exit.
 
-These improvements are merged, but individual Windows 11 Explorer builds, display configurations and performance characteristics still require real-device regression testing. No unmeasured speedup is claimed.
+These improvements are merged. Windows CI validates compilation and installer packaging, while the Explorer-restart, auto-hide, multi-monitor and mixed-DPI behaviours still need the interactive checks in [the Windows 11 checklist](Src/Tests/Windows11-MultiMonitor-Regression.md). No unmeasured speedup or universal compatibility is claimed.
 
 ### Start-button right-click quick tools (new development feature)
 
 Right-click the **Open-Shell Start button** to open its custom context menu. In addition to the existing Open-Shell commands, the menu provides **Run...** (the standard Windows Run/new-task dialog), **Task Manager**, **Command Prompt**, **Command Prompt (Administrator)**, **Windows PowerShell**, and **Windows PowerShell (Administrator)**. The administrator variants use Windows' normal UAC consent prompt; no privileges are bypassed and the Explorer process remains unelevated.
 
-These entries appear in the **Open-Shell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **Open-Shell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Builds containing this feature are available from GitHub Actions after the relevant code is merged and compiled; the earlier v0.0.1 release installer predates it.
+The same context menu also provides **Check for L2K updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Show CPU/GPU temperatures**. These entries appear in the **Open-Shell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **Open-Shell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
 
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
@@ -60,14 +61,25 @@ The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, 
 - Separate CPU/GPU visibility controls, monitoring on/off, refresh interval of **1–30 seconds**, temperature warning threshold and configurable warning colour.
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
 - Toggle both icons from the Open-Shell Start-button context menu using **Show CPU/GPU temperatures**.
-- Right-click a tray icon for monitoring controls, sensor-access setup and **Open Open-Shell Settings**; double-click to open Settings.
+- Right-click either temperature icon for monitoring controls, **Restore missing CPU icon**, **Refresh temperature tray icons**, **System Information...** and **Open Open-Shell Settings**. **Double-click a temperature icon to open System Information**; Settings is available via the right-click command.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
 
+### System Information viewer (Windows 11 development builds)
+
+Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (L2K)** Start-menu shortcut. Both tray icons also support **Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
+
+- **Single-click opening:** the tray process prepares a hidden, lightweight window at startup and opens it after the context menu releases focus. The Start-button command reuses that window when available, including when the sensor helper is elevated, with a standalone fallback. First-click opening was confirmed on a real Windows 11 desktop using development installer **0.0.290**.
+- **Compact window:** starts at approximately **610 × 390 pixels**, fits column widths and selected-tab content within sensible limits, allows user resizing, and shows complete long values in tooltips. The **Close** button or window close control exits the viewer without stopping temperature monitoring.
+- **Hardware details:** the Overview includes all detected graphics adapters, not just the first; separate tabs cover CPU, GPUs, memory, motherboard, storage, Windows and network. **Refresh** re-queries hardware; **Copy summary** copies displayed information.
+- **Low-overhead startup:** only the UI and baseline information are preloaded. Expensive WMI hardware queries start **when the viewer is first opened or refreshed**. These run in isolated worker processes with a four-second per-query deadline and at most three simultaneous queries; failures can show *Unavailable* or *Timed out* instead of freezing the tray.
+
+Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Temperature Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
+
 ## Install and download
 
-The first L2K preview is available from the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.1). This is distinct from [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases). The preview installer is for **Windows x64**. Back up your settings before replacing an existing Open-Shell installation. See the [release notes](RELEASE_NOTES.md) for its validation status and changes compared with upstream.
+Download published L2K builds from the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases) and successfully built **development EXE installers** from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions). These are distinct from [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases). The new bundled sensor helper targets **Windows x64**. Back up your settings before replacing an existing Open-Shell installation; development artifacts are not public releases and have not necessarily received all interactive Windows 11 compatibility tests.
 
 Windows 11 may initially hide the temperature icons under the notification-area overflow menu; use Windows taskbar settings to show them.
 
@@ -87,7 +99,7 @@ See the detailed [Temperature Monitor guide](Tools/TemperatureMonitor/README.md)
 
 ## Building and testing
 
-The fork's Windows [Build workflow](.github/workflows/build.yml) compiles and packages the application and x64 sensor helper. Browse the [latest Actions runs](https://github.com/legion2000SR/Open-Shell-Menu/actions) for the exact commit, result and available installer artifacts; a successful run validates compilation/packaging, **not** your CPU/GPU readings, Explorer interaction or reboot behaviour.
+The fork's Windows [Build workflow](.github/workflows/build.yml) compiles and packages the application and x64 sensor helper. Browse the [latest Actions runs](https://github.com/legion2000SR/Open-Shell-Menu/actions) for the exact commit, result and available installer artifacts. CI checks the staged sensor helper, first-click tray commands, multi-GPU Overview, tray-icon recovery, WMI timeout protection and MSI contents/versioning. A successful run validates the automated checks and packaging, **not** actual CPU/GPU sensor readings, Explorer interaction or reboot behaviour. The combined 0.0.290 feature build passed CI and its System Information first-click fix was also confirmed on Windows 11; Explorer-recovery changes later merged from PR #37 passed their separate Windows CI before merge.
 
 For development, clone this repository and follow the Visual Studio/Windows SDK and installer-tooling requirements in the repository's build configuration. Consult [Windows 11 validation guidance](docs/windows11-validation.md) before proposing release readiness.
 
