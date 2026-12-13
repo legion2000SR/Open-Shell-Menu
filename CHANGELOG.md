@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased — LegionShell identity and heritage-preserving rebrand (13 December 2026)
+**Release history:** [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) lists the actually published installer versions. Historic development headings document when code was implemented, which may precede its public release.
+
+## v0.0.5 — LegionShell rebrand and Windows 11 improvements (release candidate, 13 December 2026)
+
+**Status:** approved for publication as a **prerelease**, but not yet published at the time of this changelog revision. [Windows CI build #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150) is preparing the Windows x64 installer. The release entry will be marked **published** only when GitHub lists [v0.0.5](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.5) with its installer and checksum.
+
+This release candidate combines the approved LegionShell name, new logo and installer artwork with earlier merged development builds from 12 December 2026. **Release tag v0.0.5 is separate from the monotonically increasing MSI build number** used to upgrade development installers. A successful automated Windows build does not establish complete Windows 11 hardware compatibility.
+
+### LegionShell identity and heritage-preserving rebrand (13 December 2026)
 
 - Adopt **LegionShell** as the name of the independent continuation of Classic Shell and Open-Shell, crediting Ivo Beltchev, the Open-Shell maintainers and existing contributors in the README and original licence agreements.
 - Replace the original clamshell in the compiled installer, Start menu, settings DLL, updater and Programs and Features entry with the approved red, silver and black LegionShell shield. The English installer licence illustration now uses the new artwork without removing the original Classic Shell and Open-Shell credits.
@@ -8,38 +16,38 @@
 - Rename English-facing installer, update dialog, Start-menu shortcuts, settings and CPU/GPU notification labels to LegionShell. The Start button's update checker continues using published releases from `legion2000SR/Open-Shell-Menu`, not upstream or Windows Update.
 - **Preserve upgrade compatibility:** the original WiX UpgradeCodes/component IDs, executable and extension filenames, install directory `Program Files\\Open-Shell`, registry/settings paths, APPIDs, sensor IPC and Windows shell class identifiers remain unchanged.
 - Keep Classic Explorer and Classic IE feature names as recognisable historical components, maintain the upstream licence, and do not rewrite copyright notices. CI validates the new MSI product name, credits, file icon and Start-menu shortcuts.
-- This is a **development rebrand** requiring a new installer and real-machine upgrade validation. No automatic public GitHub Release.
+- The first branded **v0.0.5 prerelease** has been explicitly requested. A new Windows installer is required; existing-installation upgrade behaviour should still be checked on Windows 11.
 
-## Unreleased — Windows 11 Explorer restart and hook recovery (12 December 2026)
+### Windows 11 Explorer restart and hook recovery (12 December 2026)
 
 - Retry attaching the Open-Shell Start-menu hook after a transient Explorer startup failure instead of exiting or waiting indefinitely for another `TaskbarCreated` broadcast.
 - On Windows 11, limit the initial blocking wait for Explorer to approximately five seconds (rather than one minute); after that, keep retrying from the message loop so startup remains responsive.
 - Rehook after Explorer recreates the taskbar; stop unhooking on every retry and lower retry frequency from 100 ms to a controlled 500–1000 ms interval.
 - Check every three seconds on Windows 11 that the hook targets a live taskbar owned by the current desktop Explorer process. Recover when that association is lost, including if the taskbar notification was missed.
 - Respect the DLL's `WM_CLEAR` **successful-injection acknowledgement**: release the temporary hook without misidentifying the running Explorer integration as failed. Retry unacknowledged injections only after a bounded delay, and stop monitoring on normal shutdown.
-- Windows Server CI checks compilation, but a physical Windows 11 test remains required for Explorer restart, taskbar auto-hide, multiple monitors, and mixed-DPI displays. No automatic GitHub Release.
+- Windows Server CI checks compilation, but a physical Windows 11 test remains required for Explorer restart, taskbar auto-hide, multiple monitors, and mixed-DPI displays. The first branded public release is gated on CI; real-world Explorer restart testing is still recommended.
 
-## Unreleased — System Information first-click foreground and elevated-tray fix (12 December 2026)
+### System Information first-click foreground and elevated-tray fix (12 December 2026)
 
 - Defer the CPU/GPU tray menu's Show command by a short one-shot UI timer, allowing Windows 11 to finish closing the popup before the first activation. A first-click focus boost temporarily raises the viewer into view without leaving it always on top.
 - Pass foreground activation permission from the user-invoked Start-button context menu to the tray helper when opening System Information, rather than requiring a second click to bring it forward.
 - Fix the Start-button-to-elevated-tray event's access permissions: create a per-user, per-session medium-integrity event (no low-integrity writes), so an unelevated Explorer can signal an already-running elevated temperature-monitor helper without restarting it or accessing sensor privileges.
 - Run a single-click regression for each real tray action and a native OpenEvent/SetEvent signal of the prewarmed window. The test fails if the first click never makes the form visible.
 
-## Unreleased — Instant, compact System Information (12 December 2026)
+### Instant, compact System Information (12 December 2026)
 
 - Preconstruct the lightweight System Information viewer when the CPU/GPU tray starts. Baseline Windows information is ready immediately; no expensive WMI processes run until the user opens the window.
 - Defer tray-menu first-click activation until the context menu has dismissed. The native Start-button **System Information...** command signals the already-running helper to show its prewarmed viewer without starting a second managed process, retaining a standalone fallback when no tray helper is accessible.
 - Replace the fixed 850×570 window and 215/570-pixel columns with a compact starting window, content-aware columns and bounded auto-sizing per tab. Long paths and hardware names retain full tooltips; manual resizing remains respected.
 - Extend the actual tray-menu click regression to check a hidden, ready viewer, deferred first-click activation, a compact first-show window, and signalling from the native Start-button path.
 
-## Unreleased — Show all graphics adapters in System Information Overview (12 December 2026)
+### Show all graphics adapters in System Information Overview (12 December 2026)
 
 - Show every graphics adapter returned by Windows `Win32_VideoController` in the **Overview** tab, rather than taking only the first. Preserve numbered labels for multiple devices (including identical GPU models) and keep their detailed driver information in the **Graphics** tab.
 - Reuse the existing isolated WMI graphics query; no extra sensor polling, background processes, or display-driver access is added.
 - Add a deterministic Windows CI check with integrated and multiple discrete adapter examples to prevent the Overview from silently hiding additional GPUs.
 
-## Unreleased — CPU/GPU tray icon recovery after Windows 11 upgrades (12 December 2026)
+### CPU/GPU tray icon recovery after Windows 11 upgrades (12 December 2026)
 
 - Add **Restore missing CPU icon** to the surviving GPU tray's context menu: re-enable the CPU display preference and re-register both icons on demand, even if the CPU setting was disabled.
 - Add **Refresh temperature tray icons** to either notification icon's context menu. Re-register CPU and GPU icons after Explorer restarts or upgrades without resetting sensors, changing user preferences or requiring administrator elevation.
@@ -47,46 +55,50 @@
 - Add a regression check that constructs real CPU/GPU notification icons on an STA Windows thread with no hardware access, and invokes the real refresh command.
 - Record selected visibility settings and the re-registration result in the existing local diagnostic log. Windows 11 can independently place icons in the hidden overflow; users must pin them through Taskbar settings.
 
-## Unreleased — L2K GitHub release update checker (12 December 2026)
+### L2K GitHub release update checker (12 December 2026)
 
 - Redirect the in-app update checker and update-dialog web link from upstream Open-Shell to `legion2000SR/Open-Shell-Menu` GitHub Releases.
 - Select the most recently **published** eligible `vX.Y.Z` release by GitHub UTC `published_at` (with version as tie-breaker), then compare versions to avoid downgrade offers. This is independent of release-feed ordering. Ignore draft releases and artifacts that are not published release installers; verify downloads come from the fork's GitHub release URLs.
 - Rename the existing `Nightly` UI checkbox to **Include pre-release versions** (keep the existing preference value for upgrades). Stable-only checks do not offer preview releases; opting in includes them.
 - Embed the most recent Git release tag separately from the monotonically increasing Windows MSI build number, so development snapshots do not hide future published releases.
-- Preserve user choice over automatic weekly checks; downloading an offered release does not silently install it. **No automatic GitHub Releases.**
+- Preserve user choice over automatic weekly checks; downloading an offered release does not silently install it. Normal development builds do not publish GitHub Releases. The separate v0.0.5 publication was explicitly requested.
 
-## Unreleased — Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
+### Unique installer builds and stale sensor-helper diagnostics (12 December 2026)
 
 - Fixed test installers repeatedly reporting the same numeric MSI ProductVersion (`0.0.5`) despite different PR suffixes. Windows Installer only compares three numeric version components when deciding upgrades.
 - Assign every Windows CI build a **unique, monotonic numeric MSI patch** derived from the workflow run sequence, permitting new development builds to upgrade previous test installs without creating a GitHub Release.
 - Verify that the MSI ProductVersion matches the workflow version, and that the **installed** `NativeSensorHost.exe` SHA-256 matches the exact helper staged into that installer.
 - Show the sensor helper's **real build identity and executing file path** in System Information, to identify a leftover old process or installed EXE. Embed the CI version in the bundled managed executable.
-- Existing automatic release publishing remains disabled. No public GitHub Release is created by these changes.
+- Existing automatic release publishing remains disabled. Regular CI builds alone do not publish a GitHub Release.
 
 
-## Unreleased — Prevent System Information WMI loading hangs (12 December 2026)
+### Prevent System Information WMI loading hangs (12 December 2026)
 
 - Fixed the hardware viewer waiting indefinitely for a single blocked Windows Management Instrumentation query before showing any details.
 - Display Windows/CPU baseline information immediately and incrementally populate each hardware tab as its queries finish.
 - Isolate each WMI query in a separate, bounded-lifetime subprocess, run at most three simultaneously, and terminate a nonresponsive worker after four seconds. Show explicit **Timed out** or **Unavailable** values without hanging the UI.
 - Ensure Refresh and closing the form can cancel pending queries while the CPU/GPU temperature monitor continues unaffected.
 - Add deterministic GitHub Actions tests simulating a 25-second blocked WMI provider. Verify both staged and installed executables finish the probe within the four-second deadline.
-- **Development fix only:** do not automatically publish new GitHub Releases; release publication is manual by request.
+- Initially tested in development artifacts; formal release publication requires an explicit request and successful validation.
 
 
-## Unreleased — Hardware viewer visible launcher and UI-thread fix (12 December 2026)
+### Hardware viewer visible launcher and UI-thread fix (12 December 2026)
 
 - Studied TrayTemps' WinForms approach: added **Show Window** as the first CPU/GPU tray-menu option and made **double-clicking either temperature icon** open the local hardware viewer. The existing System Information entry remains available.
 - Updated the hardware window to restore before bringing forward and activating, with a normal taskbar entry, and expanded the click test to require both tray commands to open a visible window.
 
 - **Fixed Windows Forms threading:** the actual CPU/GPU tray notification menus run on an STA message-pump thread, needed for reliable desktop UI and clipboard handling.
-- **New searchable Windows shortcut:** `System Information (L2K)` under the Open-Shell Start-menu program group (x64 install), accessible even when the tray context menu is hidden or an old helper remains active.
+- **New searchable Windows shortcut:** `System Information (L2K)` (renamed to `System Information (LegionShell)` in v0.0.5) under the Open-Shell Start-menu program group (x64 install), accessible even when the tray context menu is hidden or an old helper remains active.
 - **Stronger CI regression check:** clicks the real `System Information...` tray-menu item and verifies a visible hardware viewer opens; earlier CI only checked the presence of menu text.
 - **Installer validation:** verifies the x64 MSI actually includes the new Windows Start shortcut with `--system-info` arguments.
 - **Documentation:** distinguishes our two notification icons from other monitoring apps and explains the standalone hardware-viewer route.
 
 
-## Unreleased — System Information accessibility and installer validation (12 December 2026)
+## v0.0.4 — System Information accessibility fix (published 12 December 2026)
+
+**Published prerelease:** [v0.0.4](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.4) · Windows x64 installer and SHA-256 checksums. The following entries match the published release notes; subsequent fixes listed under v0.0.5 were not present in this binary.
+
+### System Information accessibility and installer validation
 
 - Added **System Information...** to the Open-Shell Start-button context menu, as a fallback when the CPU/GPU tray icons are hidden, disabled, or still running an outdated helper.
 - Added a standalone `NativeSensorHost.exe --system-info` entry point to open the hardware overview independently of temperature monitoring.
