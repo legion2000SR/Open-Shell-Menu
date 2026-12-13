@@ -1,0 +1,41 @@
+name: Sync LegionShell v0.0.5 release notes
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'docs/releases/v0.0.5.md'
+
+permissions:
+  contents: read
+
+jobs:
+  sync-existing-release:
+    # The maintainer explicitly requested this documentation correction.
+    # Do not update releases on ordinary edits or future development pushes.
+    if: >-
+      github.repository == 'legion2000SR/Open-Shell-Menu' &&
+      contains(github.event.head_commit.message, '[sync-release:v0.0.5]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify and update existing v0.0.5 release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file=docs/releases/v0.0.5.md
+          test -s "$file"
+          grep -Fq 'PawnIO 2.2.0' "$file"
+          grep -Fq 'Classic Shell' "$file"
+          gh release view v0.0.5 --json assets --jq '.assets[].name' |
+            grep -Fx 'LegionShell-v0.0.5-Windows-x64.exe'
+          gh release view v0.0.5 --json assets --jq '.assets[].name' |
+            grep -Fx 'SHA256SUMS.txt'
+          gh release edit v0.0.5 --notes-file "$file"
+          gh release view v0.0.5 --json body --jq '.body' |
+            grep -Fq 'PawnIO 2.2.0'
+          echo 'Published LegionShell v0.0.5 notes updated. Release binaries unchanged.'
