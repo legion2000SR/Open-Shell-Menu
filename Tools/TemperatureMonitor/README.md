@@ -1,5 +1,15 @@
 # LegionShell CPU/GPU temperature monitor (Windows 11 experimental)
 
+### CPU Temp and GPU Temp names in Windows 11 Taskbar settings
+
+LegionShell registers **two separate notification-area entries**, named **CPU Temp** and **GPU Temp**, under **Settings → Personalization → Taskbar → Other system tray icons**. Each uses its short, stable name on its **first** Windows notification registration, before the changing Celsius and sensor-name tooltip is applied. When hovering over the live icons, the tooltips begin `CPU Temp:` and `GPU Temp:` respectively. The sensor helper EXE also identifies itself as **LegionShell** in Windows file properties.
+
+A label such as `150606f.rbf` is not a LegionShell feature name. `.rbf` is a **Windows Installer rollback file** extension; Windows may remember such a temporary filename if the previous sensor helper remained running during an MSI upgrade. The installer now requests a graceful exit from the running helper (including administrator-elevated instances that support the new event) **before replacing the executable**.
+
+**Older entries are cached by Windows, not renamed retroactively.** After upgrading, restart the temperature monitor or sign out and sign back in, then inspect the *current* two entries. Stale `.rbf` records can remain in the Windows history even if no such process is running. LegionShell deliberately does **not** clear the entire `HKCU\\Control Panel\\NotifyIconSettings` history, which would disturb the display/pinning preferences for unrelated applications. If a stale entry persists, inspect its `ExecutablePath` and `InitialTooltip` before considering targeted cleanup.
+
+CI exercises the first-registration icon names (`--verify-tray-icons`), real no-hardware shutdown signalling (`--verify-tray-shutdown`), and sensor-helper Windows file metadata. The exact Windows 11 Taskbar settings display still needs real desktop verification.
+
 ### CPU monitor icon missing after an upgrade
 
 If the green GPU temperature is visible but the blue CPU number is missing, right-click the **LegionShell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
