@@ -267,7 +267,7 @@ jobs:
             $database = $installer.OpenDatabase($msi, 0)
             $seq = @{}
             foreach ($action in @('CloseStartMenu', 'InstallValidate')) {
-              $view = $database.OpenView("SELECT `\`Sequence`\` FROM `\`InstallExecuteSequence`\` WHERE `\`Action`\` = '$action'")
+              $view = $database.OpenView("SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = '$action'")
               $view.Execute()
               $row = $view.Fetch()
               if ($null -eq $row) { throw "Required MSI action missing: $action" }
@@ -278,7 +278,7 @@ jobs:
             if ($seq.CloseStartMenu -ge $seq.InstallValidate) {
               throw 'MSI tries to validate locked Explorer files before LegionShell can gracefully exit'
             }
-            $view = $database.OpenView('SELECT `\`Dialog`\` FROM `\`Dialog`\` WHERE `\`Dialog`\` = ''MsiRMFilesInUse''')
+            $view = $database.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''MsiRMFilesInUse''')
             $view.Execute()
             if ($null -eq $view.Fetch()) {
               throw 'Restart Manager Files in Use prompt was removed from the installer'
