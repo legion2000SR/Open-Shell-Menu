@@ -236,20 +236,20 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripSeparator(),
             new ToolStripMenuItem("System Information...",
                 null, (_, _) => ShowHardwareWindow()),
-            new ToolStripMenuItem("Open Open-Shell Settings",
+            new ToolStripMenuItem("Open LegionShell Settings",
                 null, (_, _) => OpenSettings())
         });
 
         cpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "Open-Shell CPU temperature",
+            Text = "LegionShell CPU temperature",
             ContextMenuStrip = menu
         };
         gpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "Open-Shell GPU temperature",
+            Text = "LegionShell GPU temperature",
             ContextMenuStrip = menu
         };
         // The tray temperature numbers are direct entry points to the
@@ -387,7 +387,7 @@ internal sealed class TemperatureTray : ApplicationContext
             TemperatureDiagnostics.Log("Could not show L2K hardware information: " + error);
             MessageBox.Show("Could not open the hardware information window. " +
                 "Check the Open-Shell temperature-monitor log for details.",
-                "Open-Shell L2K Fork", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "LegionShell", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -555,16 +555,16 @@ internal sealed class TemperatureTray : ApplicationContext
             MessageBox.Show(
                 "Open-Shell's normal Start menu process is not running. " +
                 "Open Settings from the Start button after starting Open-Shell.",
-                "Open-Shell Settings", MessageBoxButtons.OK,
+                "LegionShell Settings", MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
         catch (Exception error)
         {
             TemperatureDiagnostics.Log(
-                "Could not open Open-Shell Settings: " + error);
+                "Could not open LegionShell Settings: " + error);
             MessageBox.Show(
-                "Could not open Open-Shell Settings. " + error.Message,
-                "Open-Shell Settings", MessageBoxButtons.OK,
+                "Could not open LegionShell Settings. " + error.Message,
+                "LegionShell Settings", MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
     }
@@ -648,7 +648,7 @@ internal sealed class TemperatureTray : ApplicationContext
                           "a new UAC prompt."
                         : "Automatic elevated sensor startup has been disabled. " +
                           "This change takes effect at your next Windows sign-in.",
-                    "Open-Shell temperature monitor",
+                    "LegionShell temperature monitor",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223)
@@ -668,7 +668,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 MessageBox.Show(
                     "Could not configure automatic administrator access.\n\n" +
                     error.Message + "\n\nThe existing temperature monitor is unchanged.",
-                    "Open-Shell temperature monitor",
+                    "LegionShell temperature monitor",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
@@ -694,7 +694,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     MessageBox.Show(
                         "PawnIO is already installed. If CPU is still N/A, Windows may " +
                         "be restricting low-level sensor access. GPU monitoring is unaffected.",
-                        "Open-Shell CPU sensor access",
+                        "LegionShell CPU sensor access",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -703,7 +703,7 @@ internal sealed class TemperatureTray : ApplicationContext
             {
                 TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
                 if (!automatic)
-                    MessageBox.Show(verificationError, "Open-Shell CPU sensor access",
+                    MessageBox.Show(verificationError, "LegionShell CPU sensor access",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -716,7 +716,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 "monitoring application. Windows will ask for administrator " +
                 "permission. You can decline and GPU monitoring will continue.";
 
-            var answer = MessageBox.Show(explanation, "Open-Shell CPU sensor access",
+            var answer = MessageBox.Show(explanation, "LegionShell CPU sensor access",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (automatic)
             {
@@ -737,7 +737,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     (result.Success && !result.RebootRequired
                         ? "\n\nIf CPU remains N/A, further sensor permissions may be needed."
                         : ""),
-                    "Open-Shell CPU sensor access", MessageBoxButtons.OK,
+                    "LegionShell CPU sensor access", MessageBoxButtons.OK,
                     result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             if (result.Success && !result.RebootRequired && !exiting)
             {
@@ -753,7 +753,7 @@ internal sealed class TemperatureTray : ApplicationContext
             if (!exiting)
                 MessageBox.Show("CPU sensor setup could not complete. " +
                     "The GPU monitor is unaffected.",
-                    "Open-Shell CPU sensor access",
+                    "LegionShell CPU sensor access",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
@@ -784,7 +784,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 "non-administrator processes.\n\n" +
                 "You will need to approve this again after signing in. " +
                 "Choosing No keeps GPU monitoring running.",
-                "Open-Shell CPU temperature permissions",
+                "LegionShell CPU temperature permissions",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
@@ -834,7 +834,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 MessageBox.Show(
                     "Could not start the temperature monitor as administrator. " +
                     "Normal monitoring will continue.\n\n" + error.Message,
-                    "Open-Shell CPU temperature permissions",
+                    "LegionShell CPU temperature permissions",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
