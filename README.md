@@ -68,6 +68,7 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Temperature Monitor**.
 - Separate CPU/GPU visibility controls, monitoring on/off, refresh interval of **1–30 seconds**, temperature warning threshold and configurable warning colour.
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
+- **Windows 11 Taskbar Settings labels:** the two separate icons now register under the stable names **CPU Temp** and **GPU Temp** before live hover tooltips update. Windows can retain older `.rbf` rollback-file entries from previous upgrades; see the [monitoring guide](Tools/TemperatureMonitor/README.md#cpu-temp-and-gpu-temp-names-in-windows-11-taskbar-settings).
 - Toggle both icons from the LegionShell Start-button context menu using **Show CPU/GPU temperatures**.
 - Right-click either temperature icon for monitoring controls, **Restore missing CPU icon**, **Refresh temperature tray icons**, **System Information...** and **Open LegionShell Settings**. **Double-click a temperature icon to open System Information**; Settings is available via the right-click command.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
