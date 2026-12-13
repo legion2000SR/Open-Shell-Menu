@@ -107,14 +107,27 @@ if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var tray = new TemperatureTray(0, verifyMenuOnly: true);
-            try
+            using var dispatcher = new Control();
+            _ = dispatcher.Handle;
+            // Test using a REAL Windows Forms message pump. The previous
+            // direct callback ran before Application.Run and could never
+            // reliably exercise one-shot WinForms timers / foreground focus.
+            dispatcher.BeginInvoke((Action)(() =>
             {
-                bool valid = tray.VerifySystemInformationClick();
-                TemperatureDiagnostics.Log("System Information tray click self-check: " +
-                    (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
-                verificationExitCode = valid ? 0 : 1;
-            }
-            finally { tray.ExitThread(); }
+                try
+                {
+                    bool valid = tray.VerifySystemInformationClick();
+                    TemperatureDiagnostics.Log("System Information tray click self-check: " +
+                        (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
+                    verificationExitCode = valid ? 0 : 1;
+                }
+                catch (Exception error)
+                {
+                    TemperatureDiagnostics.Log("Tray menu first-click action failed: " + error);
+                }
+                finally { tray.ExitThread(); }
+            }));
+            Application.Run(tray);
         }
         catch (Exception error)
         {
