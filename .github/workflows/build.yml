@@ -406,6 +406,35 @@ jobs:
             }
           }
 
+      - name: Verify MSI never automatically shuts down Explorer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($msiFile in @(Get-ChildItem 'Src/Setup/Temp' -Filter 'Setup*.msi' -File)) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $null
+            $view = $null
+            $record = $null
+            try {
+              $db = $installer.OpenDatabase($msiFile.FullName, 0)
+              $view = $db.OpenView("SELECT `Value` FROM `Property` WHERE `Property` = 'MSIRESTARTMANAGERCONTROL'")
+              $view.Execute()
+              $record = $view.Fetch()
+              if ($null -eq $record -or $record.StringData(1) -ne 'DisableShutdown') {
+                throw "Unsafe Explorer shutdown policy in $($msiFile.Name)"
+              }
+              Write-Host "SAFE MSI VERIFIED: $($msiFile.Name) uses traditional FilesInUse handling"
+            }
+            finally {
+              if ($null -ne $view) { try { $view.Close() } catch {} }
+              foreach ($obj in @($record, $view, $db, $installer)) {
+                if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+                }
+              }
+            }
+          }
+
       - name: Upload installers
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
         id: upload-installers
