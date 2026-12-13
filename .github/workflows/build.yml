@@ -63,6 +63,17 @@ jobs:
             $releaseBaseline = ([int64]$version.Major * 16777216) +
               ([int64]$version.Minor * 65536) + [int64]$version.Build
           }
+          # One explicitly requested first LegionShell release. The tag is
+          # created after CI passes, so embed its target release baseline in
+          # this installer instead of the previous v0.0.4 baseline. Otherwise
+          # the updater would misleadingly offer this same release again.
+          $legionShellReleaseRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.5]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $legionShellReleaseRequest -eq "true") {
+            $releaseBaseline = 5
+            Write-Host "Preparing LegionShell v0.0.5: updater release baseline is 5"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -583,5 +594,76 @@ jobs:
             OpenShellSetup*.exe
             OpenShellSymbols_*.7z
             Utility.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # One-time, opt-in release. This ONLY runs for the explicitly approved
+  # LegionShell rebrand merge follow-up commit; normal master pushes and PRs
+  # remain build-artifact-only, as requested by the project maintainer.
+  publish-legionshell-v005:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.5]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows installer tested by this build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: OpenShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Rename and checksum LegionShell installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/OpenShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one tested Windows EXE, got ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Refusing to publish an unexpectedly small installer" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.5-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.5-Windows-x64.exe > SHA256SUMS.txt )
+          echo "Release setup verified; checksum:"
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.5 prerelease to GitHub
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.5
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.5 — First rebranded release'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell — first branded release
+
+            LegionShell is an independent Windows Start-menu and Explorer enhancement fork built on **Classic Shell by Ivo Beltchev** and **Open-Shell by the Open-Shell team**. Credit, licence terms and original copyright notices remain in the program and repository. This is not an official upstream release.
+
+            **What is new**
+            - Approved crimson, charcoal and silver LegionShell shield replaces the old clamshell across the application and installer.
+            - New LegionShell installer screens, Settings/Start-menu titles, updater, CPU/GPU tray labels and System Information branding.
+            - Existing Windows 11 compatibility, compact first-click System Information viewer, multi-GPU inventory, tray-icon recovery, Explorer restart handling and fork-only update checks are included.
+
+            **Upgrade compatibility:** Keeps previous installer UpgradeCodes, settings, binary names, installation directory and shell integration IDs. A normal upgrade from the earlier L2K fork should retain user settings. Back up custom settings before installing. The historical source repository URL remains unchanged.
+
+            **Validation:** Windows x64 CI compilation, installer extraction and package checks passed before this release was published. The rebranded upgrade and Explorer behaviour have not been independently verified on every Windows 11 configuration.
+
+            **Signing:** This CI-published prerelease uses the ordinary push build and is not SignPath-signed. Check the supplied SHA256SUMS.txt if verifying the download.
+
+            **Credits:** [Classic Shell](http://www.classicshell.net/) (Ivo Beltchev) · [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) · LegionShell (legion2000SR).
+          files: |
+            release/LegionShell-v0.0.5-Windows-x64.exe
+            release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
