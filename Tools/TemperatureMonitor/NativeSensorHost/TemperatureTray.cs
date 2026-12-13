@@ -20,6 +20,13 @@ internal sealed class TemperatureTray : ApplicationContext
     // button show the existing prewarmed window in this process. No WMI
     // inventory or second managed process is needed until requested.
     private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShowV2";
+    // A running (possibly elevated) sensor helper must release its EXE
+    // before MSI replaces it. Otherwise Windows Installer can temporarily
+    // rename a live executable to a random .rbf rollback path, and Windows
+    // Settings may remember that filename as the tray icon's app identity.
+    private const string TrayShutdownEvent = @"Local\LegionShellTemperatureTrayStopV1";
+    private EventWaitHandle? trayShutdownEvent;
+    private RegisteredWaitHandle? trayShutdownWait;
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private readonly Control systemInfoDispatcher = new();
@@ -143,7 +150,7 @@ internal sealed class TemperatureTray : ApplicationContext
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseSignalHandle(IntPtr handle);
 
-    private static EventWaitHandle CreateUserSignalEvent()
+    private static EventWaitHandle CreateUserSignalEvent(string eventName)
     {
         try
         {
@@ -166,7 +173,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     InheritHandle = false
                 };
                 IntPtr native = CreateEventWithSecurity(
-                    ref attributes, false, false, SystemInfoShowEvent);
+                    ref attributes, false, false, eventName);
                 if (native == IntPtr.Zero)
                     throw new Win32Exception(Marshal.GetLastWin32Error());
 
@@ -177,7 +184,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     var result = new EventWaitHandle(false, EventResetMode.AutoReset);
                     result.SafeWaitHandle = safe;
                     TemperatureDiagnostics.Log(
-                        "System Information event created with same-user medium-integrity access.");
+                        "Same-user medium-integrity tray event created: " + eventName);
                     return result;
                 }
                 catch
@@ -195,7 +202,7 @@ internal sealed class TemperatureTray : ApplicationContext
             TemperatureDiagnostics.Log(
                 "Medium-integrity System Information event unavailable: " + error);
             return new EventWaitHandle(
-                false, EventResetMode.AutoReset, SystemInfoShowEvent);
+                false, EventResetMode.AutoReset, eventName);
         }
     }
 
@@ -273,7 +280,7 @@ internal sealed class TemperatureTray : ApplicationContext
             {
                 SystemInformationForm.Prewarm();
                 _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
-                systemInfoShowEvent = CreateUserSignalEvent();
+                systemInfoShowEvent = CreateUserSignalEvent(SystemInfoShowEvent);
                 systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
                     systemInfoShowEvent,
                     (_, timedOut) =>
@@ -300,6 +307,47 @@ internal sealed class TemperatureTray : ApplicationContext
                 systemInfoShowEvent?.Dispose();
                 systemInfoShowWait = null;
                 systemInfoShowEvent = null;
+            }
+        }
+
+        // Shutdown signalling is independent from the hardware viewer.
+        // The installer asks our current-session helper to exit gracefully
+        // before replacing files. It works with an elevated helper without
+        // elevating Explorer or altering PawnIO's driver permissions.
+        if (!verifyIconsOnly)
+        {
+            try
+            {
+                _ = systemInfoDispatcher.Handle;
+                trayShutdownEvent = CreateUserSignalEvent(TrayShutdownEvent);
+                trayShutdownWait = ThreadPool.RegisterWaitForSingleObject(
+                    trayShutdownEvent,
+                    (_, timedOut) =>
+                    {
+                        if (timedOut || exiting) return;
+                        try
+                        {
+                            systemInfoDispatcher.BeginInvoke((Action)(() =>
+                            {
+                                if (!exiting)
+                                {
+                                    TemperatureDiagnostics.Log(
+                                        "LegionShell installer requested sensor helper shutdown.");
+                                    ExitThread();
+                                }
+                            }));
+                        }
+                        catch (ObjectDisposedException) { /* tray exiting */ }
+                        catch (InvalidOperationException) { /* tray exiting */ }
+                    }, null, Timeout.Infinite, executeOnlyOnce: false);
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("Installer tray shutdown event unavailable: " + error);
+                trayShutdownWait?.Unregister(null);
+                trayShutdownEvent?.Dispose();
+                trayShutdownWait = null;
+                trayShutdownEvent = null;
             }
         }
 
@@ -1208,6 +1256,8 @@ internal sealed class TemperatureTray : ApplicationContext
             displayTimer.Dispose();
             systemInfoShowWait?.Unregister(null);
             systemInfoShowEvent?.Dispose();
+            trayShutdownWait?.Unregister(null);
+            trayShutdownEvent?.Dispose();
             systemInfoDispatcher.Dispose();
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
