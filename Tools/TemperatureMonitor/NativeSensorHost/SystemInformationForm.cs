@@ -42,7 +42,7 @@ internal sealed class SystemInformationForm : Form
 
     internal SystemInformationForm()
     {
-        Text = "System Information - Open-Shell L2K Fork (" + HelperBuild + ")";
+        Text = "System Information - LegionShell (" + HelperBuild + ")";
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
         // Start compact. The selected tab can grow (within screen limits)
@@ -584,7 +584,7 @@ internal sealed class SystemInformationForm : Form
 
     private void CopySummary()
     {
-        var lines = new List<string> { "Open-Shell L2K Fork - System Information" };
+        var lines = new List<string> { "LegionShell - System Information" };
         foreach (TabPage page in tabs.TabPages)
         {
             lines.Add("");
