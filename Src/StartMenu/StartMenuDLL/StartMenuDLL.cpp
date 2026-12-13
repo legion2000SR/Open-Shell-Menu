@@ -4399,7 +4399,7 @@ if (!g_bTrimHooks)
 							// No elevation or synchronous wait is needed in Explorer.
 							bool shownByTray=false;
 							HANDLE showEvent=OpenEvent(EVENT_MODIFY_STATE,FALSE,
-								L"Local\\OpenShellL2KSystemInfoShow");
+								L"Local\\OpenShellL2KSystemInfoShowV2");
 							if (showEvent)
 							{
 								// The Start-button context menu is the foreground user
