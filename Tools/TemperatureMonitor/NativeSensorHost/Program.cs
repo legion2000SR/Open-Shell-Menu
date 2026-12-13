@@ -193,6 +193,17 @@ if (args.Contains("--verify-tray-shutdown", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// Verify that automatic cleanup of historic Windows 11 taskbar entries
+// matches only our MSI rollback paths. No registry mutations in CI.
+if (args.Contains("--verify-tray-history", StringComparer.OrdinalIgnoreCase))
+{
+    bool valid = LegacyTrayHistory.VerifyMatching();
+    Environment.ExitCode = valid ? 0 : 1;
+    TemperatureDiagnostics.Log("LegionShell stale notification cleanup matching: " +
+        (valid ? "passed" : "FAILED"));
+    return;
+}
+
 // Regression for missing CPU icons after MSI upgrades. The test uses
 // predictable -- placeholders (no sensor drivers) and invokes the real
 // Refresh temperature tray icons menu command on an STA thread.
