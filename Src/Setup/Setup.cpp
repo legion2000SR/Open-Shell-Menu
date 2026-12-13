@@ -219,6 +219,9 @@ failed:
         RmEndSession(session->handle);
         session->handle=0;
     }
+    // Restart Manager may have closed Explorer before failing on another
+    // resource. Never leave the desktop gone on this early-abort path.
+    RestoreExplorerShellIfNeeded(true);
     wchar_t message[420]={};
     Sprintf(message,_countof(message),
         L"Windows Restart Manager could not safely close Explorer "
