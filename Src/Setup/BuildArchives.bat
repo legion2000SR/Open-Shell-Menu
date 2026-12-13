@@ -20,10 +20,10 @@ for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio
 if exist Final rd /Q /S Final
 md Final
 
-copy /B ..\..\build\bin\Release\Setup.exe Final\OpenShellSetup_%CS_VERSION_STR%.exe > nul
+copy /B ..\..\build\bin\Release\Setup.exe Final\LegionShellSetup_%CS_VERSION_STR%.exe > nul
 
 if defined APPVEYOR (
-	appveyor PushArtifact Final\OpenShellSetup_%CS_VERSION_STR%.exe
+	appveyor PushArtifact Final\LegionShellSetup_%CS_VERSION_STR%.exe
 )
 
 REM ***** Collect PDBs
