@@ -44,11 +44,17 @@ int ExitStartMenu(const wchar_t* regPath, const wchar_t* exeName,
             // Pass CreateProcess an explicit application name so a path
             // such as C:\\Program Files\\Open-Shell cannot be interpreted
             // as an executable at C:\\Program.exe. Quote argv[0] too.
+            // RegQueryValueEx does not guarantee a terminator if the
+            // registry value was written incorrectly. Bound the input
+            // before appending a separator or the executable filename.
+            path[_countof(path)-1]=0;
             size_t len=wcslen(path);
-            if (len>0 && path[len-1]!=L'\\' && path[len-1]!=L'/')
-                wcscat_s(path,L"\\");
-            if (wcslen(path)+wcslen(exeName)<_countof(path))
+            const bool addSeparator=len>0 &&
+                path[len-1]!=L'\\' && path[len-1]!=L'/';
+            if (len+ (addSeparator?1:0) + wcslen(exeName)<_countof(path))
             {
+                if (addSeparator)
+                    wcscat_s(path,L"\\");
                 wcscat_s(path,exeName);
                 HANDLE file=CreateFile(path,GENERIC_READ,
                     FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
