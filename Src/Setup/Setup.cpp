@@ -248,6 +248,48 @@ static void FinishExplorerUpgradeSession( ExplorerUpgradeSession *session,
     session->active=false;
 }
 
+// The MSI's LaunchStartMenu custom action runs before the EXE bootstrapper
+// restores Explorer. If Explorer was deliberately closed for an upgrade, the
+// initial launch may exit without leaving the Start menu running. Retry only
+// after Explorer is back, only on a successful interactive upgrade, and only
+// if the Start menu has not already started.
+static void RestoreStartMenuAfterExplorerUpgrade( void )
+{
+    if (!IsExplorerShellRunning())
+        return;
+    if (FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow"))
+        return;
+
+    HKEY key=NULL;
+    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OpenShell\\OpenShell",0,
+        KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS)
+        return;
+    wchar_t installPath[_MAX_PATH]={};
+    DWORD type=0,bytes=sizeof(installPath);
+    LONG status=RegQueryValueEx(key,L"Path",NULL,&type,
+        (BYTE*)installPath,&bytes);
+    RegCloseKey(key);
+    installPath[_countof(installPath)-1]=0;
+    if (status!=ERROR_SUCCESS || type!=REG_SZ || !installPath[0])
+        return;
+    if (!PathAppend(installPath,L"StartMenu.exe"))
+        return;
+    DWORD attributes=GetFileAttributes(installPath);
+    if (attributes==INVALID_FILE_ATTRIBUTES || (attributes&FILE_ATTRIBUTE_DIRECTORY))
+        return;
+
+    wchar_t command[_MAX_PATH+4]={};
+    Sprintf(command,_countof(command),L"\"%s\"",installPath);
+    STARTUPINFO startupInfo={sizeof(startupInfo)};
+    PROCESS_INFORMATION processInfo={};
+    if (CreateProcess(installPath,command,NULL,NULL,FALSE,0,NULL,NULL,
+        &startupInfo,&processInfo))
+    {
+        CloseHandle(processInfo.hThread);
+        CloseHandle(processInfo.hProcess);
+    }
+}
+
 // Safe, non-mutating CI smoke test: start and close an empty RM session.
 static bool VerifyExplorerRestartManagerLink( void )
 {
@@ -744,8 +786,13 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		// upgrade could leave the desktop/taskbar missing.
 		const bool explorerWasClosedForUpgrade=explorerSession.active;
 		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
-		if (code==ERROR_SUCCESS && !explorerWasClosedForUpgrade)
-			RestoreExplorerShellIfNeeded(explorerWasRunning);
+		if (code==ERROR_SUCCESS)
+		{
+			if (explorerWasClosedForUpgrade && !bQuiet)
+				RestoreStartMenuAfterExplorerUpgrade();
+			else
+				RestoreExplorerShellIfNeeded(explorerWasRunning);
+		}
 
 		return code;
 	}
