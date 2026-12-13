@@ -485,6 +485,13 @@ jobs:
           $remaining = @($after | Where-Object { $_ -notin $before })
           if ($remaining.Count -ne 0) { throw "Setup did not remove its temporary MSI: $($remaining -join ', ')" }
           Write-Host "DEFAULT EXTRACTION VERIFIED: using user TEMP, verified checksum and removed temporary MSI"
+          # Validate that the bootstrapper links and can create/close a
+          # Restart Manager session without touching a live Explorer. The
+          # actual pre-install Explorer shutdown requires explicit consent
+          # and must never be exercised on shared CI runners.
+          $restartCheck = Start-Process -FilePath $setup[0].Path -ArgumentList @('--verify-explorer-preflight', '/qn') -Wait -PassThru
+          if ($restartCheck.ExitCode -ne 0) { throw "LegionShell installer Restart Manager preflight is unavailable" }
+          Write-Host "EXPLORER PREFLIGHT VERIFIED: safe Restart Manager session opens and closes without stopping Explorer"
 
       - name: Smoke test actual Start Menu installation on clean Windows runner
         # The old native-temperature branch-only condition skipped this test
