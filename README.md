@@ -68,6 +68,7 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Temperature Monitor**.
 - Separate CPU/GPU visibility controls, monitoring on/off, refresh interval of **1–30 seconds**, temperature warning threshold and configurable warning colour.
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
+- **Windows 11 Taskbar Settings labels:** the two separate icons now register under the stable names **CPU Temp** and **GPU Temp** before live hover tooltips update. Windows can retain older `.rbf` rollback-file entries from previous upgrades; see the [monitoring guide](Tools/TemperatureMonitor/README.md#cpu-temp-and-gpu-temp-names-in-windows-11-taskbar-settings).
 - Toggle both icons from the LegionShell Start-button context menu using **Show CPU/GPU temperatures**.
 - Right-click either temperature icon for monitoring controls, **Restore missing CPU icon**, **Refresh temperature tray icons**, **System Information...** and **Open LegionShell Settings**. **Double-click a temperature icon to open System Information**; Settings is available via the right-click command.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
@@ -92,6 +93,18 @@ Download published LegionShell builds from the [fork's Releases page](https://gi
 Windows 11 may initially hide the temperature icons under the notification-area overflow menu; use Windows taskbar settings to show them.
 
 > **Windows on ARM:** Upstream Open-Shell added ARM compatibility in [4.4.196](https://github.com/Open-Shell/Open-Shell-Menu/releases/tag/v4.4.196), but the fork's new sensor helper and temperature-monitor packaging target **x64**. ARM support for these added features has not been validated. Do not install older incompatible upstream versions on Windows ARM.
+
+### Stale .rbf entries in Windows 11 Taskbar Settings
+
+After an older MSI upgraded a still-running helper, Windows 11 may continue listing a random rollback filename such as `150606f.rbf` under **Settings → Personalization → Taskbar → Other system tray icons**. The tray helper now identifies and removes only confirmed obsolete LegionShell **.rbf** entries from the current user's notification history during normal startup. The cleanup creates a JSON backup of each removed entry at `%LOCALAPPDATA%\OpenShell\TrayHistoryBackups` and never wipes the entire Taskbar history or resets unrelated applications' pinned icons. It deliberately keeps any current `NativeSensorHost.exe` entries. To refresh an old taskbar Settings cache after cleanup, close Settings and sign out/in if needed. Cleanup cannot remove a stale record reliably until the failed MSI upgrade has finished and the old rollback-file process is no longer running.
+
+### Upgrading while Windows Explorer is running
+
+LegionShell integrates directly with the Windows Explorer Start button and optional Classic Explorer shell extensions. During upgrades, **Windows Installer may show “Files in Use — Windows Explorer”** because Explorer still has an old LegionShell DLL loaded. This is not a background temperature-reading fault.
+
+The MSI requests the existing Start menu to exit, **waits for the original Start-menu process to finish** (not just the short-lived `-exit` command), and asks the separate CPU/GPU helper to exit before replacing files. On interactive upgrades with an existing Explorer desktop, the EXE bootstrapper now offers **Yes / No / Cancel** before launching MSI: **Yes** asks Windows Restart Manager to close Explorer gracefully and restore it after the installation, even if MSI fails; **No** continues using normal Windows Installer handling; **Cancel** leaves the existing installation unchanged. It never force-terminates Explorer or suppresses Files-in-Use checks. If Windows refuses to close Explorer, Setup aborts with an explanation instead of attempting to replace locked files. The process launch uses the explicit, quoted application path. This reduces avoidable installer races; it does not forcibly kill Explorer.
+
+**If the Files in Use dialog still appears**, save work in Explorer and select **Close the applications and attempt to restart them**, then allow Windows Installer's **Restart Manager** to handle Explorer safely. If Windows cannot release a shell extension, let the installation schedule a reboot instead. Do not turn off Restart Manager or force-kill Explorer from an installer to hide the prompt. The setup bootstrapper retains a guarded Explorer restoration fallback after a successful installation. These improvements require testing on a live Windows 11 desktop; clean CI runners cannot reproduce an existing user's loaded Explorer DLLs.
 
 ## Temperature-monitor setup and permissions
 

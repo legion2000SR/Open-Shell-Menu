@@ -141,6 +141,70 @@ if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// Verify MSI-style shutdown of the already-running helper. In particular,
+// an elevated helper with parentPid=0 must not remain live while Windows
+// Installer swaps it out and registers tray icons from a .rbf rollback path.
+// No sensor access or driver installation occurs in this test.
+if (args.Contains("--verify-tray-shutdown", StringComparer.OrdinalIgnoreCase))
+{
+    int verificationExitCode = 1;
+    var verifyThread = new Thread(() =>
+    {
+        try
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var tray = new TemperatureTray(0, verifyMenuOnly: true);
+            using var dispatcher = new Control();
+            _ = dispatcher.Handle;
+            using var watchdog = new System.Windows.Forms.Timer { Interval = 3000 };
+            watchdog.Tick += (_, _) =>
+            {
+                watchdog.Stop();
+                TemperatureDiagnostics.Log(
+                    "Tray installer shutdown signal did not exit within 3 seconds.");
+                tray.ExitThread();
+            };
+            watchdog.Start();
+            dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (!tray.SignalInstallerShutdownForTest())
+                {
+                    TemperatureDiagnostics.Log(
+                        "Tray installer shutdown event could not be signalled.");
+                    tray.ExitThread();
+                }
+            }));
+            Application.Run(tray);
+            watchdog.Stop();
+            verificationExitCode = tray.InstallerShutdownReceived ? 0 : 1;
+            TemperatureDiagnostics.Log("Installer tray shutdown self-check: " +
+                (verificationExitCode == 0 ? "passed" : "FAILED"));
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Installer tray shutdown regression failed: " + error);
+        }
+    });
+    verifyThread.SetApartmentState(ApartmentState.STA);
+    verifyThread.Start();
+    verifyThread.Join();
+    Environment.ExitCode = verificationExitCode;
+    return;
+}
+
+// Verify exact MSI .rbf matching AND actual backup/targeted deletion using
+// a temporary private HKCU fixture. Never touch real NotifyIconSettings in CI.
+if (args.Contains("--verify-tray-history", StringComparer.OrdinalIgnoreCase))
+{
+    bool valid = LegacyTrayHistory.VerifyMatching() &&
+        LegacyTrayHistory.VerifyIsolatedCleanup();
+    Environment.ExitCode = valid ? 0 : 1;
+    TemperatureDiagnostics.Log("LegionShell stale notification cleanup matching: " +
+        (valid ? "passed" : "FAILED"));
+    return;
+}
+
 // Regression for missing CPU icons after MSI upgrades. The test uses
 // predictable -- placeholders (no sensor drivers) and invokes the real
 // Refresh temperature tray icons menu command on an STA thread.

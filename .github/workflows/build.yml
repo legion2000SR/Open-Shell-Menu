@@ -74,6 +74,14 @@ jobs:
             $releaseBaseline = 5
             Write-Host "Preparing LegionShell v0.0.5: updater release baseline is 5"
           }
+          # The requested hotfix must not offer itself as an available update.
+          $hotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.6]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $hotfixRequest -eq "true") {
+            $releaseBaseline = 6
+            Write-Host "Preparing LegionShell v0.0.6 hotfix: updater baseline is 6"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -213,7 +221,23 @@ jobs:
           # manual re-registration command without querying sensors.
           $trayIconCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-icons' -Wait -PassThru
           if ($trayIconCheck.ExitCode -ne 0) { throw "CPU/GPU tray icons were not restored when readings were unavailable" }
-          Write-Host "TRAY ICONS VERIFIED: both CPU and GPU icons and manual refresh work with N/A readings"
+          Write-Host "TRAY ICONS VERIFIED: CPU Temp and GPU Temp initial identities, dynamic N/A tooltips, and recovery all work"
+          # Never wipe HKCU\Control Panel\NotifyIconSettings. Test exact
+          # .rbf matching and real backup/delete of a throwaway HKCU fixture;
+          # the runner's actual Windows notification history is untouched.
+          $historyCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-history' -Wait -PassThru
+          if ($historyCheck.ExitCode -ne 0) { throw "LegionShell .rbf taskbar history cleanup did not preserve other apps or live icons" }
+          Write-Host "WINDOWS 11 TRAY HISTORY VERIFIED: only stale LegionShell rollback records selected"
+          # Ensure an installer can ask a running (possibly elevated) sensor
+          # helper to exit before Windows renames its EXE to a .rbf file.
+          $shutdownCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-shutdown' -Wait -PassThru
+          if ($shutdownCheck.ExitCode -ne 0) { throw "Installer could not stop sensor tray through its session event" }
+          Write-Host "TRAY SHUTDOWN VERIFIED: MSI event stops an active tray without hardware access"
+          $hostInfo = (Get-Item (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe")).VersionInfo
+          if ($hostInfo.ProductName -ne 'LegionShell') {
+            throw "Sensor helper Windows product name is not LegionShell: $($hostInfo.ProductName)"
+          }
+          Write-Host "TRAY EXECUTABLE VERIFIED: file metadata identifies LegionShell instead of a generic temporary filename"
           # Simulate a WMI provider that never responds. The hardware window
           # must time out and terminate only the isolated child worker.
           $wmiTimeout = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-timeout' -Wait -PassThru
@@ -243,6 +267,45 @@ jobs:
               throw "Missing x64 MSI input: $source"
             }
             Write-Host "MSI SOURCE VERIFIED: $source"
+          }
+
+      - name: Verify Explorer-aware MSI upgrade shutdown sequence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $null
+          $view = $null
+          try {
+            $database = $installer.OpenDatabase($msi, 0)
+            $seq = @{}
+            foreach ($action in @('CloseStartMenu', 'InstallValidate')) {
+              $view = $database.OpenView("SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = '$action'")
+              $view.Execute()
+              $row = $view.Fetch()
+              if ($null -eq $row) { throw "Required MSI action missing: $action" }
+              $seq[$action] = [int]$row.IntegerData(1)
+              $view.Close()
+              $view = $null
+            }
+            if ($seq.CloseStartMenu -ge $seq.InstallValidate) {
+              throw 'MSI tries to validate locked Explorer files before LegionShell can gracefully exit'
+            }
+            $view = $database.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''MsiRMFilesInUse''')
+            $view.Execute()
+            if ($null -eq $view.Fetch()) {
+              throw 'Restart Manager Files in Use prompt was removed from the installer'
+            }
+            Write-Host "MSI UPGRADE VERIFIED: CloseStartMenu $($seq.CloseStartMenu) before InstallValidate $($seq.InstallValidate); Restart Manager remains enabled"
+          }
+          finally {
+            if ($null -ne $view) { try { $view.Close() } catch {} }
+            foreach ($obj in @($view, $database, $installer)) {
+              if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+              }
+            }
           }
 
       - name: Verify MSI numeric product version matches the unique CI build
@@ -351,6 +414,35 @@ jobs:
             }
           }
 
+      - name: Verify MSI never automatically shuts down Explorer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($msiFile in @(Get-ChildItem 'Src/Setup/Temp' -Filter 'Setup*.msi' -File)) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $null
+            $view = $null
+            $record = $null
+            try {
+              $db = $installer.OpenDatabase($msiFile.FullName, 0)
+              $view = $db.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''MSIRESTARTMANAGERCONTROL''')
+              $view.Execute()
+              $record = $view.Fetch()
+              if ($null -eq $record -or $record.StringData(1) -ne 'DisableShutdown') {
+                throw "Unsafe Explorer shutdown policy in $($msiFile.Name)"
+              }
+              Write-Host "SAFE MSI VERIFIED: $($msiFile.Name) uses traditional FilesInUse handling"
+            }
+            finally {
+              if ($null -ne $view) { try { $view.Close() } catch {} }
+              foreach ($obj in @($record, $view, $db, $installer)) {
+                if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                  [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+                }
+              }
+            }
+          }
+
       - name: Upload installers
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
         id: upload-installers
@@ -385,14 +477,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: |
-            Src/Setup/Final/OpenShellSetup*.exe
+            Src/Setup/Final/LegionShellSetup*.exe
           archive: false
 
       - name: Verify final setup bootstrapper extracts x64 MSI
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one final setup executable; found $($setup.Count)" }
           if ((Get-Item $setup[0].Path).Length -lt 100000) { throw "Final setup EXE is unexpectedly small" }
           $audit = Join-Path $env:RUNNER_TEMP 'bootstrapper-audit'
@@ -417,7 +509,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one final setup executable" }
           if (-not (Test-Path $env:TEMP -PathType Container)) { throw "User TEMP directory is missing" }
           $before = @(Get-ChildItem -LiteralPath $env:TEMP -Filter 'L2K*.msi' -File -ErrorAction Stop | Select-Object -ExpandProperty FullName)
@@ -430,6 +522,13 @@ jobs:
           $remaining = @($after | Where-Object { $_ -notin $before })
           if ($remaining.Count -ne 0) { throw "Setup did not remove its temporary MSI: $($remaining -join ', ')" }
           Write-Host "DEFAULT EXTRACTION VERIFIED: using user TEMP, verified checksum and removed temporary MSI"
+          # Validate that the bootstrapper links and can create/close a
+          # Restart Manager session without touching a live Explorer. The
+          # actual pre-install Explorer shutdown requires explicit consent
+          # and must never be exercised on shared CI runners.
+          $restartCheck = Start-Process -FilePath $setup[0].Path -ArgumentList @('--verify-explorer-preflight', '/qn') -Wait -PassThru
+          if ($restartCheck.ExitCode -ne 0) { throw "LegionShell installer Restart Manager preflight is unavailable" }
+          Write-Host "EXPLORER PREFLIGHT VERIFIED: safe Restart Manager session opens and closes without stopping Explorer"
 
       - name: Smoke test actual Start Menu installation on clean Windows runner
         # The old native-temperature branch-only condition skipped this test
@@ -439,7 +538,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = @(Resolve-Path 'Src/Setup/Final/OpenShellSetup*.exe')
+          $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one installer executable" }
           $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
           $args = @('/qn', 'NOSTART=1', 'START_MENU_FOLDER=1', '/L*v', $log)
@@ -550,7 +649,7 @@ jobs:
         uses: geekyeggo/delete-artifact@v6
         with:
           name: |
-            OpenShellSetup*.exe
+            LegionShellSetup*.exe
             Binaries
             MSI
 
@@ -559,7 +658,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: |
-            Src/Setup/Final/OpenShellSetup*.exe
+            Src/Setup/Final/LegionShellSetup*.exe
           archive: false
           overwrite: true
 
@@ -573,7 +672,7 @@ jobs:
       - name: Download setup
         uses: actions/download-artifact@v8
         with:
-          pattern: OpenShellSetup*.exe
+          pattern: LegionShellSetup*.exe
       - name: Download symbols
         uses: actions/download-artifact@v8
         with:
@@ -591,7 +690,7 @@ jobs:
           generate_release_notes: true
           prerelease: true
           files: |
-            OpenShellSetup*.exe
+            LegionShellSetup*.exe
             OpenShellSymbols_*.7z
             Utility.exe
         env:
@@ -613,7 +712,7 @@ jobs:
       - name: Download Windows installer tested by this build
         uses: actions/download-artifact@v8
         with:
-          pattern: OpenShellSetup*.exe
+          pattern: LegionShellSetup*.exe
           merge-multiple: true
           path: release
 
@@ -622,7 +721,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          installers=(release/OpenShellSetup*.exe)
+          installers=(release/LegionShellSetup*.exe)
           if [[ ${#installers[@]} -ne 1 ]]; then
             echo "Expected exactly one tested Windows EXE, got ${#installers[@]}" >&2
             exit 1
@@ -664,6 +763,73 @@ jobs:
             **Credits:** [Classic Shell](http://www.classicshell.net/) (Ivo Beltchev) · [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) · LegionShell (legion2000SR).
           files: |
             release/LegionShell-v0.0.5-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Explicitly approved v0.0.6 Windows 11 Explorer upgrade hotfix.
+  # No release occurs on normal pushes or pull requests.
+  publish-legionshell-v006:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.6]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download hotfix installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum hotfix executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.6-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.6-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.6 hotfix
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.6
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.6 — Windows 11 Explorer upgrade hotfix'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.6 hotfix
+
+            Fixes Windows 11 upgrades that could stop Windows Explorer and leave the desktop/taskbar blank, requiring Explorer to be launched manually. Based on user-tested build #333.
+
+            - Prevent proactive Explorer shutdown in the setup bootstrapper.
+            - Configure Windows Installer to use traditional Files in Use handling instead of automatic Restart Manager application shutdown.
+            - Attempt to restore Explorer after installer success or failure.
+            - Restore Start menu startup after Explorer returns, where applicable.
+            - Correct the installer packaging name to **LegionShellSetup**.
+            - Preserve existing user settings, install path, and upgrade identifiers.
+
+            **Upgrading:** If Windows Installer reports locked shell-extension files, choose to reboot when prompted rather than forcing Explorer to close.
+
+            **Validation:** User confirmed build #333 fixes Explorer startup on their Windows 11 PC. Release is built again from master and checked by CI. This is a prerelease and is not code-signed by SignPath.
+          files: |
+            release/LegionShell-v0.0.6-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -20,11 +20,25 @@ internal sealed class TemperatureTray : ApplicationContext
     // button show the existing prewarmed window in this process. No WMI
     // inventory or second managed process is needed until requested.
     private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShowV2";
+    // A running (possibly elevated) sensor helper must release its EXE
+    // before MSI replaces it. Otherwise Windows Installer can temporarily
+    // rename a live executable to a random .rbf rollback path, and Windows
+    // Settings may remember that filename as the tray icon's app identity.
+    private const string TrayShutdownEvent = @"Local\LegionShellTemperatureTrayStopV1";
+    private EventWaitHandle? trayShutdownEvent;
+    private RegisteredWaitHandle? trayShutdownWait;
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private readonly Control systemInfoDispatcher = new();
+    // Windows 11's Other system tray icons list remembers the first
+    // notification-area tooltip (InitialTooltip), separately for each icon.
+    // Register each icon under a short, stable identity BEFORE attaching live
+    // sensor readings, which change every second and are not suitable names.
+    private const string CpuTrayName = "CPU Temp";
+    private const string GpuTrayName = "GPU Temp";
     private readonly NotifyIcon cpuIcon;
     private readonly NotifyIcon gpuIcon;
+    private string initialCpuTrayName = "", initialGpuTrayName = "";
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem enabledItem;
     private readonly ToolStripMenuItem cpuItem;
@@ -41,6 +55,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private Icon? ownedCpuIcon, ownedGpuIcon;
     private string cpuState = "", gpuState = "";
     private bool exiting;
+    internal bool InstallerShutdownReceived { get; private set; }
     private bool driverSetupRunning;
     private bool driverPromptOpen;
     private bool autoPromptAttempted;
@@ -136,7 +151,7 @@ internal sealed class TemperatureTray : ApplicationContext
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseSignalHandle(IntPtr handle);
 
-    private static EventWaitHandle CreateUserSignalEvent()
+    private static EventWaitHandle CreateUserSignalEvent(string eventName)
     {
         try
         {
@@ -159,7 +174,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     InheritHandle = false
                 };
                 IntPtr native = CreateEventWithSecurity(
-                    ref attributes, false, false, SystemInfoShowEvent);
+                    ref attributes, false, false, eventName);
                 if (native == IntPtr.Zero)
                     throw new Win32Exception(Marshal.GetLastWin32Error());
 
@@ -170,7 +185,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     var result = new EventWaitHandle(false, EventResetMode.AutoReset);
                     result.SafeWaitHandle = safe;
                     TemperatureDiagnostics.Log(
-                        "System Information event created with same-user medium-integrity access.");
+                        "Same-user medium-integrity tray event created: " + eventName);
                     return result;
                 }
                 catch
@@ -188,7 +203,7 @@ internal sealed class TemperatureTray : ApplicationContext
             TemperatureDiagnostics.Log(
                 "Medium-integrity System Information event unavailable: " + error);
             return new EventWaitHandle(
-                false, EventResetMode.AutoReset, SystemInfoShowEvent);
+                false, EventResetMode.AutoReset, eventName);
         }
     }
 
@@ -196,6 +211,13 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         this.parentPid = parentPid;
         this.verifyIconsOnly = verifyIconsOnly;
+        // Windows 11 may remember an old MSI-rollback (.rbf) copy of this
+        // helper under a random executable name. Remove ONLY obsolete,
+        // positively identified LegionShell rollback icon history; back up
+        // matching keys before deletion and leave all live EXE/pin entries
+        // and other apps untouched. Do this before registering new icons.
+        if (!verifyMenuOnly && !verifyIconsOnly)
+            LegacyTrayHistory.RemoveObsoleteEntries();
         if (!isElevated)
         {
             try
@@ -243,13 +265,13 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "LegionShell CPU temperature",
+            Text = CpuTrayName,
             ContextMenuStrip = menu
         };
         gpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
-            Text = "LegionShell GPU temperature",
+            Text = GpuTrayName,
             ContextMenuStrip = menu
         };
         // The tray temperature numbers are direct entry points to the
@@ -266,7 +288,7 @@ internal sealed class TemperatureTray : ApplicationContext
             {
                 SystemInformationForm.Prewarm();
                 _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
-                systemInfoShowEvent = CreateUserSignalEvent();
+                systemInfoShowEvent = CreateUserSignalEvent(SystemInfoShowEvent);
                 systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
                     systemInfoShowEvent,
                     (_, timedOut) =>
@@ -296,7 +318,49 @@ internal sealed class TemperatureTray : ApplicationContext
             }
         }
 
-        // CI inspects the REAL menu attached to both NotifyIcons, without
+        // Shutdown signalling is independent from the hardware viewer.
+        // The installer asks our current-session helper to exit gracefully
+        // before replacing files. It works with an elevated helper without
+        // elevating Explorer or altering PawnIO's driver permissions.
+        if (!verifyIconsOnly)
+        {
+            try
+            {
+                _ = systemInfoDispatcher.Handle;
+                trayShutdownEvent = CreateUserSignalEvent(TrayShutdownEvent);
+                trayShutdownWait = ThreadPool.RegisterWaitForSingleObject(
+                    trayShutdownEvent,
+                    (_, timedOut) =>
+                    {
+                        if (timedOut || exiting) return;
+                        try
+                        {
+                            systemInfoDispatcher.BeginInvoke((Action)(() =>
+                            {
+                                if (!exiting)
+                                {
+                                    InstallerShutdownReceived = true;
+                                    TemperatureDiagnostics.Log(
+                                        "LegionShell installer requested sensor helper shutdown.");
+                                    ExitThread();
+                                }
+                            }));
+                        }
+                        catch (ObjectDisposedException) { /* tray exiting */ }
+                        catch (InvalidOperationException) { /* tray exiting */ }
+                    }, null, Timeout.Infinite, executeOnlyOnce: false);
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("Installer tray shutdown event unavailable: " + error);
+                trayShutdownWait?.Unregister(null);
+                trayShutdownEvent?.Dispose();
+                trayShutdownWait = null;
+                trayShutdownEvent = null;
+            }
+        }
+
+    // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
         if (verifyMenuOnly || verifyIconsOnly)
         {
@@ -371,6 +435,23 @@ internal sealed class TemperatureTray : ApplicationContext
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
+    }
+
+    // CI sends the same EVENT_MODIFY_STATE signal used by SetupHelper.exe.
+    // It must not require administrator sensor access to stop the tray.
+    internal bool SignalInstallerShutdownForTest()
+    {
+        if (trayShutdownEvent == null)
+            return false;
+        IntPtr handle = OpenSignalEvent(0x0002, false, TrayShutdownEvent);
+        if (handle == IntPtr.Zero)
+        {
+            TemperatureDiagnostics.Log("Tray shutdown event OpenEvent failed: " +
+                Marshal.GetLastWin32Error());
+            return false;
+        }
+        try { return SignalEvent(handle); }
+        finally { CloseSignalHandle(handle); }
     }
 
     private static void ShowHardwareWindow()
@@ -1015,7 +1096,15 @@ internal sealed class TemperatureTray : ApplicationContext
         if (!BothVisible())
             return false;
         restore.PerformClick();
-        return BothVisible() && cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
+        // The first-visible registration must be separate and stable for
+        // Windows Settings -> Personalization -> Taskbar. The later changing
+        // hover tooltip must continue to identify the same device.
+        return BothVisible() &&
+            initialCpuTrayName == CpuTrayName &&
+            initialGpuTrayName == GpuTrayName &&
+            cpuIcon.Text.StartsWith(CpuTrayName, StringComparison.Ordinal) &&
+            gpuIcon.Text.StartsWith(GpuTrayName, StringComparison.Ordinal) &&
+            cpuIcon.Text.Contains("N/A", StringComparison.Ordinal) &&
             gpuIcon.Text.Contains("N/A", StringComparison.Ordinal);
     }
 
@@ -1087,13 +1176,26 @@ internal sealed class TemperatureTray : ApplicationContext
             old?.Dispose();
         }
 
+        string stableName = kind == "CPU" ? CpuTrayName : GpuTrayName;
+        if (!icon.Visible)
+        {
+            // NotifyIcon sends NIM_ADD on the first Visible=true transition.
+            // Set that ORIGINAL name first, so Windows 11 stores "CPU Temp"
+            // and "GPU Temp" in its tray Settings rather than a dynamic
+            // reading or an old installer rollback-filename fallback.
+            icon.Text = stableName;
+            if (kind == "CPU") initialCpuTrayName = icon.Text;
+            else initialGpuTrayName = icon.Text;
+            icon.Visible = true;
+        }
+
+        // Only update the hover tooltip AFTER the shell has cached our
+        // permanent display names. Keep the name at the start of all tips.
         var description = degrees < 0 ? "N/A" : degrees + "°C";
         string tip = settings.ShowTooltip
-            ? kind + ": " + description + " (" + sensorName + ")"
-            : "Open-Shell " + kind + " temperature";
+            ? stableName + ": " + description + " (" + sensorName + ")"
+            : stableName;
         icon.Text = tip.Length > 120 ? tip[..120] : tip;
-        if (!icon.Visible)
-            icon.Visible = true;
     }
 
     private static int GetSmallIconSize()
@@ -1180,6 +1282,8 @@ internal sealed class TemperatureTray : ApplicationContext
             displayTimer.Dispose();
             systemInfoShowWait?.Unregister(null);
             systemInfoShowEvent?.Dispose();
+            trayShutdownWait?.Unregister(null);
+            trayShutdownEvent?.Dispose();
             systemInfoDispatcher.Dispose();
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;

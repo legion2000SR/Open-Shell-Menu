@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — user-approved Explorer upgrade preflight and narrow .rbf cleanup (13 December 2026)
+
+- Address live Windows 11 upgrade failures reporting **“The setup was unable to automatically close all requested applications”** despite successful MSI checks in clean CI: interactive EXE upgrades now offer an explicit **Yes / No / Cancel** Explorer preflight. With consent, the Windows Restart Manager API gracefully shuts down the current session's Explorer (no force-termination), then restarts/restores it after MSI completion or failure. A refusal or inability to close Explorer leaves the standard installer behaviour available, with a clear reboot/cancel path. Silent installs continue using standard MSI handling.
+- At normal sensor tray startup, inspect only the current user's Windows 11 `NotifyIconSettings` entries with obsolete `.rbf` executables and LegionShell-owned paths or known CPU/GPU tooltips. Create a complete JSON backup before deleting matched entries. Preserve current `NativeSensorHost.exe` records, unrelated apps' taskbar preferences and pinned icons. Windows may require sign-out/in to refresh cached Taskbar Settings.
+- Add CI checks for both the purely deterministic stale-icon matching rules (no actual registry deletion during CI) and the bootstrapper's ability to create/end a Restart Manager session safely (no Explorer shutdown during CI).
+- **Unreleased/needs desktop confirmation:** hosted Windows CI does not simulate a live Explorer shell with injected Classic Explorer DLLs or stale taskbar history.
+
+## Unreleased — stable CPU Temp / GPU Temp labels in Windows 11 (13 December 2026)
+
+- Fix the names used when LegionShell first registers its two notification-area icons: Windows 11's **Personalization → Taskbar → Other system tray icons** can now record the independent, stable **CPU Temp** and **GPU Temp** labels, instead of initial changing temperature strings. Detailed hover tooltips still show temperature and hardware sensor when enabled, prefixed by the short name.
+- Add explicit **LegionShell** product and file-description metadata to the bundled `NativeSensorHost.exe` as a fallback identity for Windows.
+- Request graceful shutdown of the existing, potentially **administrator-elevated** sensor helper during MSI upgrades before its executable is replaced. This avoids Windows Installer temporarily renaming a still-running EXE to a random `.rbf` rollback filename, which could otherwise become a cached taskbar Settings label. Do not forcibly kill processes, reset the sensor driver or modify Windows tray preferences.
+- Extend Windows CI to check both initial icon identities, N/A tooltips, installer-session shutdown signalling and the executable product name. Existing tray-icon recovery and first-click System Information tests remain enabled.
+- Windows may retain **historical** `.rbf` entries in its per-user notification history; a newly registered icon cannot automatically rename old records. The application does not delete the user's cached taskbar icon placements.
+- Improve installer reliability for the **Files in Use — Windows Explorer** prompt: explicitly quote the Start-menu executable path and wait for the **original running** Start-menu process to exit, rather than merely waiting for the one-off `-exit` command. Allow the Explorer hook's delayed cleanup thread to unload before MSI's InstallValidate detects locked files.
+- Preserve Windows Installer **Restart Manager** and its user-approved Explorer restart/reboot behaviour for other loaded shell extensions. Never automatically force-terminate Explorer or bypass in-use-file checks.
+- Add CI verification that `CloseStartMenu` is scheduled before `InstallValidate` and that the MSI retains its Restart Manager Files in Use dialog. Existing installed MSI smoke checks also remain enabled.
+- **Not yet released:** requires the new Windows installer, CI and an actual Windows 11 Taskbar settings + live Explorer-upgrade check. The existing published v0.0.5 installer is unchanged.
+
 **Release history:** [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) lists the actually published installer versions. Historic development headings document when code was implemented, which may precede its public release.
 
 ## v0.0.5 — LegionShell rebrand and Windows 11 improvements (published 13 December 2026)
