@@ -2,11 +2,11 @@
 
 **Release history:** [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) lists the actually published installer versions. Historic development headings document when code was implemented, which may precede its public release.
 
-## v0.0.5 — LegionShell rebrand and Windows 11 improvements (release candidate, 13 December 2026)
+## v0.0.5 — LegionShell rebrand and Windows 11 improvements (published 13 December 2026)
 
-**Status:** approved for publication as a **prerelease**, but not yet published at the time of this changelog revision. [Windows CI build #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150) is preparing the Windows x64 installer. The release entry will be marked **published** only when GitHub lists [v0.0.5](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.5) with its installer and checksum.
+**Published prerelease:** [LegionShell v0.0.5](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.5), **13 December 2026**, with `LegionShell-v0.0.5-Windows-x64.exe` and `SHA256SUMS.txt`. [Windows CI build #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150) and its release job completed successfully. The released installer was built from the validated rebrand on `master`; the prerelease is not SignPath-signed.
 
-This release candidate combines the approved LegionShell name, new logo and installer artwork with earlier merged development builds from 12 December 2026. **Release tag v0.0.5 is separate from the monotonically increasing MSI build number** used to upgrade development installers. A successful automated Windows build does not establish complete Windows 11 hardware compatibility.
+This published prerelease combines the approved LegionShell name, new logo and installer artwork with earlier merged development builds from 12 December 2026. **Release tag v0.0.5 is separate from the monotonically increasing MSI build number** used to upgrade development installers. A successful automated Windows build does not establish complete Windows 11 hardware compatibility.
 
 ### LegionShell identity and heritage-preserving rebrand (13 December 2026)
 
@@ -17,6 +17,14 @@ This release candidate combines the approved LegionShell name, new logo and inst
 - **Preserve upgrade compatibility:** the original WiX UpgradeCodes/component IDs, executable and extension filenames, install directory `Program Files\\Open-Shell`, registry/settings paths, APPIDs, sensor IPC and Windows shell class identifiers remain unchanged.
 - Keep Classic Explorer and Classic IE feature names as recognisable historical components, maintain the upstream licence, and do not rewrite copyright notices. CI validates the new MSI product name, credits, file icon and Start-menu shortcuts.
 - The first branded **v0.0.5 prerelease** has been explicitly requested. A new Windows installer is required; existing-installation upgrade behaviour should still be checked on Windows 11.
+
+### Included CPU/GPU tray monitoring and optional PawnIO access (introduced in the L2K preview, retained in LegionShell v0.0.5)
+
+- Retain the bundled `NativeSensorHost.exe` and LibreHardwareMonitorLib 0.9.6. Separate Windows notification-area icons show live CPU and GPU temperatures (°C), or `--` when a sensor reading is unavailable. Monitoring is independent of Explorer's UI thread.
+- Configure individual CPU/GPU visibility and number colours (default CPU blue `#3B82F6`, GPU neon green `#39FF14`), the polling interval (1–30 seconds) and warning-temperature colour/threshold through LegionShell Settings. Disabling monitoring removes both icons and stops polling.
+- Include the official **PawnIO 2.2.0** setup in the installer as an **optional**, dormant CPU-sensor-access component, not a separately required monitoring app. After three successful polls with CPU temperature still unavailable, the helper can offer setup **once**, and only installs the driver with explicit user consent and Windows UAC. Declining does not interfere with GPU monitoring; manual retry is available in the tray icon menu.
+- Optional `Run temperature monitor as administrator...` elevates only the sensor helper for a session; a separately consented per-user scheduled task can elevate the helper at sign-in without elevating `StartMenu.exe` or Explorer. An administrator account is required for the persistent task.
+- Preserve CPU/GPU tray recovery menu commands and local diagnostics. **Hardware support varies:** neither the driver nor CI guarantees a real CPU temperature on every machine; a missing reading stays `--` rather than using invented data.
 
 ### Windows 11 Explorer restart and hook recovery (12 December 2026)
 
