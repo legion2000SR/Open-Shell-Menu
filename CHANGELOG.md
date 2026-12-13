@@ -7,7 +7,10 @@
 - Request graceful shutdown of the existing, potentially **administrator-elevated** sensor helper during MSI upgrades before its executable is replaced. This avoids Windows Installer temporarily renaming a still-running EXE to a random `.rbf` rollback filename, which could otherwise become a cached taskbar Settings label. Do not forcibly kill processes, reset the sensor driver or modify Windows tray preferences.
 - Extend Windows CI to check both initial icon identities, N/A tooltips, installer-session shutdown signalling and the executable product name. Existing tray-icon recovery and first-click System Information tests remain enabled.
 - Windows may retain **historical** `.rbf` entries in its per-user notification history; a newly registered icon cannot automatically rename old records. The application does not delete the user's cached taskbar icon placements.
-- **Not yet released:** requires the new Windows installer, CI and an actual Windows 11 Taskbar settings check. The existing published v0.0.5 installer is unchanged.
+- Improve installer reliability for the **Files in Use — Windows Explorer** prompt: explicitly quote the Start-menu executable path and wait for the **original running** Start-menu process to exit, rather than merely waiting for the one-off `-exit` command. Allow the Explorer hook's delayed cleanup thread to unload before MSI's InstallValidate detects locked files.
+- Preserve Windows Installer **Restart Manager** and its user-approved Explorer restart/reboot behaviour for other loaded shell extensions. Never automatically force-terminate Explorer or bypass in-use-file checks.
+- Add CI verification that `CloseStartMenu` is scheduled before `InstallValidate` and that the MSI retains its Restart Manager Files in Use dialog. Existing installed MSI smoke checks also remain enabled.
+- **Not yet released:** requires the new Windows installer, CI and an actual Windows 11 Taskbar settings + live Explorer-upgrade check. The existing published v0.0.5 installer is unchanged.
 
 **Release history:** [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) lists the actually published installer versions. Historic development headings document when code was implemented, which may precede its public release.
 
