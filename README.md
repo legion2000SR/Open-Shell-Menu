@@ -94,6 +94,14 @@ Windows 11 may initially hide the temperature icons under the notification-area 
 
 > **Windows on ARM:** Upstream Open-Shell added ARM compatibility in [4.4.196](https://github.com/Open-Shell/Open-Shell-Menu/releases/tag/v4.4.196), but the fork's new sensor helper and temperature-monitor packaging target **x64**. ARM support for these added features has not been validated. Do not install older incompatible upstream versions on Windows ARM.
 
+### Upgrading while Windows Explorer is running
+
+LegionShell integrates directly with the Windows Explorer Start button and optional Classic Explorer shell extensions. During upgrades, **Windows Installer may show “Files in Use — Windows Explorer”** because Explorer still has an old LegionShell DLL loaded. This is not a background temperature-reading fault.
+
+The MSI now requests the existing Start menu to exit, **waits for the original Start-menu process to finish** (not just the short-lived `-exit` command), and asks the separate CPU/GPU helper to exit before replacing files. The process launch uses the explicit, quoted application path. This reduces avoidable installer races; it does not forcibly kill Explorer.
+
+**If the Files in Use dialog still appears**, save work in Explorer and select **Close the applications and attempt to restart them**, then allow Windows Installer's **Restart Manager** to handle Explorer safely. If Windows cannot release a shell extension, let the installation schedule a reboot instead. Do not turn off Restart Manager or force-kill Explorer from an installer to hide the prompt. The setup bootstrapper retains a guarded Explorer restoration fallback after a successful installation. These improvements require testing on a live Windows 11 desktop; clean CI runners cannot reproduce an existing user's loaded Explorer DLLs.
+
 ## Temperature-monitor setup and permissions
 
 1. Open **LegionShell Settings → Temperature Monitor** and enable monitoring; choose CPU and/or GPU icons, colours and refresh interval.
