@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — System Information first-click foreground and elevated-tray fix (12 December 2026)
+
+- Defer the CPU/GPU tray menu's Show command by a short one-shot UI timer, allowing Windows 11 to finish closing the popup before the first activation. A first-click focus boost temporarily raises the viewer into view without leaving it always on top.
+- Pass foreground activation permission from the user-invoked Start-button context menu to the tray helper when opening System Information, rather than requiring a second click to bring it forward.
+- Fix the Start-button-to-elevated-tray event's access permissions: create a per-user, per-session medium-integrity event (no low-integrity writes), so an unelevated Explorer can signal an already-running elevated temperature-monitor helper without restarting it or accessing sensor privileges.
+- Run a single-click regression for each real tray action and a native OpenEvent/SetEvent signal of the prewarmed window. The test fails if the first click never makes the form visible.
+
 ## Unreleased — Instant, compact System Information (12 December 2026)
 
 - Preconstruct the lightweight System Information viewer when the CPU/GPU tray starts. Baseline Windows information is ready immediately; no expensive WMI processes run until the user opens the window.
