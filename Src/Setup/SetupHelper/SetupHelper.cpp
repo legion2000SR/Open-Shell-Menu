@@ -45,6 +45,25 @@ int ExitStartMenu(const wchar_t* regPath, const wchar_t* exeName, const wchar_t*
 	return 0;
 }
 
+// Request the current-session sensor tray to exit before MSI can replace
+// NativeSensorHost.exe. A separate administrator-elevated helper may outlive
+// StartMenu.exe; replacing its running file causes Windows Installer to
+// rename the old file to a random .rbf rollback filename, which Windows 11
+// can then retain as its system-tray Settings label.
+// The helper creates this same-user event with a medium integrity label.
+// No process is force-killed, no tray preferences are changed, and an older
+// helper without the event remains subject to standard MSI Restart Manager.
+void ExitTemperatureTray()
+{
+	HANDLE h=OpenEvent(EVENT_MODIFY_STATE,FALSE,
+		L"Local\\LegionShellTemperatureTrayStopV1");
+	if (!h) return;
+	BOOL signalled=SetEvent(h);
+	CloseHandle(h);
+	if (signalled)
+		Sleep(750); // Bound the grace period; never hang MSI on sensor access.
+}
+
 int ExitStartMenu()
 {
 	// terminate Open-Shell Start Menu in clean way
@@ -52,6 +71,7 @@ int ExitStartMenu()
 
 	// try to terminate also ClassicShell Start Menu (to make upgrade a bit easier)
 	ExitStartMenu(L"SOFTWARE\\IvoSoft\\ClassicShell", L"ClassicStartMenu.exe", L"ClassicShellUpdate.COwnerWindow");
+	ExitTemperatureTray();
 
 	return 0;
 }
