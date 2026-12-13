@@ -57,9 +57,9 @@ int ExitStartMenu(const wchar_t* regPath, const wchar_t* exeName,
                 {
                     CloseHandle(file);
                     wchar_t command[_MAX_PATH+16]={};
-                    wcscpy_s(command,L"\\\"");
+                    wcscpy_s(command,L"\"");
                     wcscat_s(command,path);
-                    wcscat_s(command,L"\\\" -exit");
+                    wcscat_s(command,L"\" -exit");
                     STARTUPINFO startupInfo={sizeof(startupInfo)};
                     PROCESS_INFORMATION processInfo={};
                     if (CreateProcess(path,command,NULL,NULL,FALSE,0,
