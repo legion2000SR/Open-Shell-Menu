@@ -183,7 +183,14 @@ jobs:
           # fail if the System Information action is missing from the helper,
           # even if the viewer's source file exists in the repository.
           $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
-          if ($menuCheck.ExitCode -ne 0) { throw "Packaged sensor host is missing System Information on its CPU/GPU tray menus" }
+          if ($menuCheck.ExitCode -ne 0) {
+            $localLog = Join-Path $env:LOCALAPPDATA 'OpenShell\TemperatureMonitor.log'
+            if (Test-Path -LiteralPath $localLog) {
+              Write-Host 'SYSTEM INFORMATION FIRST-CLICK DIAGNOSTICS:'
+              Get-Content -LiteralPath $localLog -Tail 100
+            }
+            throw "Packaged sensor host did not open System Information on the first click (exit code $($menuCheck.ExitCode))"
+          }
           Write-Host "TRAY MENU VERIFIED: both icons expose System Information and clicking opens the viewer"
           # Verify the System Information Overview includes every GPU, not
           # just the first one returned by Win32_VideoController.
