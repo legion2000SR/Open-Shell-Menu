@@ -5,7 +5,7 @@ using Microsoft.Win32;
 
 // PawnIO is a *driver dependency*, not another monitoring application.
 // The signed official setup is staged beside NativeSensorHost.exe by the
-// Open-Shell installer. It is never executed without user permission and UAC.
+// LegionShell installer. It is never executed without user permission and UAC.
 internal static class PawnIoDriverSetup
 {
     private const string InstallerName = "PawnIO_setup.exe";
@@ -45,7 +45,7 @@ internal static class PawnIoDriverSetup
             var installer = new FileInfo(InstallerPath);
             if (!installer.Exists)
             {
-                error = "The Open-Shell setup did not include the PawnIO driver installer.";
+                error = "The LegionShell setup did not include the PawnIO driver installer.";
                 return false;
             }
             if (installer.Length != ExpectedLength)
@@ -74,7 +74,7 @@ internal static class PawnIoDriverSetup
 
     internal static async Task<DriverInstallResult> InstallWithConsentAsync()
     {
-        // Call only following a positive Open-Shell consent dialog. The
+        // Call only following a positive LegionShell consent dialog. The
         // Windows UAC dialog is a second, independent permission check.
         if (!VerifyPackagedInstaller(out string error))
             return new(false, false, error);
@@ -96,7 +96,7 @@ internal static class PawnIoDriverSetup
             return process.ExitCode switch
             {
                 0 when IsCompatibleInstalled() =>
-                    new(true, false, "PawnIO was installed. Open-Shell will retry CPU sensing."),
+                    new(true, false, "PawnIO was installed. LegionShell will retry CPU sensing."),
                 0 =>
                     new(false, false, "PawnIO setup finished, but the installed driver could not be verified."),
                 3010 =>

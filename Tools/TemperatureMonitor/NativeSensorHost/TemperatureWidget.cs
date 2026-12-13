@@ -34,7 +34,7 @@ internal sealed class TemperatureWidget : Form
         this.computer = computer;
         this.parentPid = parentPid;
         this.onTaskbar = onTaskbar;
-        Text = "Open-Shell CPU and GPU Temperatures";
+        Text = "LegionShell CPU and GPU Temperatures";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -89,7 +89,7 @@ internal sealed class TemperatureWidget : Form
         }
         menu.Items.Add(threshold);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open-Shell Settings", null, (_, _) => OpenSettings());
+        menu.Items.Add("LegionShell Settings", null, (_, _) => OpenSettings());
         menu.Items.Add("Exit temperature monitor", null, (_, _) => Close());
         ContextMenuStrip = menu;
 

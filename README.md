@@ -1,10 +1,10 @@
-<img src="/Src/Setup/OpenShell.ico" width="80" align="left" alt="Open-Shell icon"/>
+<img src="/Src/Setup/OpenShell.ico" width="80" align="left" alt="LegionShell icon"/>
 
-# Open-Shell — L2K Fork
+# LegionShell
 
-Classic Windows Start menu and Explorer enhancements, with additional Windows 11 compatibility work and integrated CPU/GPU temperature monitoring.
+A classic Windows Start menu, Explorer enhancements and integrated CPU/GPU monitoring, modernised for Windows 11.
 
-Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https://sourceforge.net/u/ibeltchev/profile/), continued by the [Open-Shell project](https://github.com/Open-Shell/Open-Shell-Menu). This repository is the **L2K Fork** of Open-Shell, maintained under `legion2000SR`; it is not an official upstream Open-Shell release.
+**Built on the work of Classic Shell and Open-Shell.** Classic Shell was created by [Ivo Beltchev](https://sourceforge.net/u/ibeltchev/profile/) ([original site](http://www.classicshell.net)); its development was continued by the [Open-Shell team](https://github.com/Open-Shell/Open-Shell-Menu). **LegionShell** is an independent community fork maintained by `legion2000SR`, not an official Classic Shell or Open-Shell release. Original authorship, licence terms and acknowledgements remain intact; see [LICENSE](LICENSE) and [heritage](#heritage-and-compatibility).
 
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
@@ -15,15 +15,23 @@ Originally [Classic Shell](http://www.classicshell.net) by [Ivo Beltchev](https:
 
 ## L2K release update checker
 
-The bundled **Open-Shell Update** tool checks releases published at [this fork's GitHub Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases), **not** upstream Open-Shell. Right-click the **Open-Shell Start button → Check for L2K updates...** to open the update dialog and begin a manual check; **Check now** inside the updater does the same. The existing **Automatically check for new versions** setting controls background checks (normally weekly). This checks published fork releases, **not** Windows Update, and does not install anything without user action.
+The bundled **LegionShell Update** tool checks releases published at [this fork's GitHub Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases), **not** upstream Open-Shell. Right-click the **LegionShell Start button → Check for LegionShell updates...** to open the update dialog and begin a manual check; **Check now** inside the updater does the same. The existing **Automatically check for new versions** setting controls background checks (normally weekly). This checks published fork releases, **not** Windows Update, and does not install anything without user action.
 
-By default the checker shows only stable, non-draft GitHub releases. Enable **Include pre-release versions** in Open-Shell Update if you also want to be notified of preview releases. As of 12 December 2026, the fork's v0.0.4 release is marked **pre-release** on GitHub, so stable-only checks do not offer it.
+By default the checker shows only stable, non-draft GitHub releases. Enable **Include pre-release versions** in LegionShell Update if you also want to be notified of preview releases. As of 12 December 2026, the fork's v0.0.4 release is marked **pre-release** on GitHub, so stable-only checks do not offer it.
 
 The checker selects the newest eligible release using GitHub's UTC **publication date** (`published_at`), not just a version-sort or the order of results in the API. It still compares the selected release's version against the installed release baseline before offering an upgrade, so an older version republished later isn't presented as an upgrade.
 
 Only installer EXEs attached to explicitly published L2K GitHub releases are eligible. Pull-request builds, ordinary GitHub Actions artifacts, and draft releases are not advertised. The update dialog downloads an installer to your Downloads folder; it does **not** silently install or auto-publish releases. The fork's x64 installer is expected, not upstream builds.
 
 The Windows CI-generated version number (e.g. `0.0.261`) is used for unique MSI upgrades; it is **not** a published release version. CI embeds the latest reachable `vX.Y.Z` Git tag separately for update comparisons, so a future `v0.0.5` can still be offered to a development-build user. For locally compiled binaries without that generated metadata, the executable's normal file version is used. To distribute a public release reliably, tag the intended release before compiling its installer, and publish that build deliberately.
+
+## Heritage and compatibility
+
+LegionShell follows this development lineage: **Classic Shell (Ivo Beltchev) → Open-Shell (the Open-Shell team) → LegionShell (legion2000SR)**. These earlier projects retain their individual credits and copyright notices. LegionShell uses its **own shield icon** rather than the original clamshell. The upstream [licences](LICENSE) and [original author notices](Src/LICENSE.txt) remain in force; this rebrand does not claim that LegionShell authored the original application.
+
+For reliable upgrades from existing L2K/Open-Shell installations, the **internal executable filenames** (`StartMenu.exe`, `Update.exe`, `NativeSensorHost.exe`), WiX **UpgradeCode**, per-user settings and registry keys, shell extension identifiers, AppUserModel IDs and **Program Files\\Open-Shell** installation directory remain unchanged. The **installed product display name**, Start-menu folder, taskbar/application icon, settings titles, update dialog and CPU/GPU tray tooltips instead use **LegionShell**. Existing pinned taskbar shortcuts or Windows 11 notification icon placement may require a refresh after the new icon is installed.
+
+The GitHub source and Releases URLs remain at [legion2000SR/Open-Shell-Menu](https://github.com/legion2000SR/Open-Shell-Menu) until a deliberate repository rename; the updater continues checking this fork's published releases, not upstream.
 
 ## Features
 
@@ -48,27 +56,27 @@ These improvements are merged. Windows CI validates compilation and installer pa
 
 ### Start-button right-click quick tools (new development feature)
 
-Right-click the **Open-Shell Start button** to open its custom context menu. In addition to the existing Open-Shell commands, the menu provides **Run...** (the standard Windows Run/new-task dialog), **Task Manager**, **Command Prompt**, **Command Prompt (Administrator)**, **Windows PowerShell**, and **Windows PowerShell (Administrator)**. The administrator variants use Windows' normal UAC consent prompt; no privileges are bypassed and the Explorer process remains unelevated.
+Right-click the **LegionShell Start button** to open its custom context menu. In addition to the existing Open-Shell commands, the menu provides **Run...** (the standard Windows Run/new-task dialog), **Task Manager**, **Command Prompt**, **Command Prompt (Administrator)**, **Windows PowerShell**, and **Windows PowerShell (Administrator)**. The administrator variants use Windows' normal UAC consent prompt; no privileges are bypassed and the Explorer process remains unelevated.
 
-The same context menu also provides **Check for L2K updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Show CPU/GPU temperatures**. These entries appear in the **Open-Shell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **Open-Shell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
+The same context menu also provides **Check for LegionShell updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Show CPU/GPU temperatures**. These entries appear in the **LegionShell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **LegionShell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
 
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
-The L2K Fork adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with Open-Shell; it uses the bundled sensor helper and needs no additional desktop monitoring application.
+LegionShell adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with LegionShell; it uses the bundled sensor helper and needs no additional desktop monitoring application.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
-- Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **Open-Shell Settings → Temperature Monitor**.
+- Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Temperature Monitor**.
 - Separate CPU/GPU visibility controls, monitoring on/off, refresh interval of **1–30 seconds**, temperature warning threshold and configurable warning colour.
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
-- Toggle both icons from the Open-Shell Start-button context menu using **Show CPU/GPU temperatures**.
-- Right-click either temperature icon for monitoring controls, **Restore missing CPU icon**, **Refresh temperature tray icons**, **System Information...** and **Open Open-Shell Settings**. **Double-click a temperature icon to open System Information**; Settings is available via the right-click command.
+- Toggle both icons from the LegionShell Start-button context menu using **Show CPU/GPU temperatures**.
+- Right-click either temperature icon for monitoring controls, **Restore missing CPU icon**, **Refresh temperature tray icons**, **System Information...** and **Open LegionShell Settings**. **Double-click a temperature icon to open System Information**; Settings is available via the right-click command.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
 
 ### System Information viewer (Windows 11 development builds)
 
-Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (L2K)** Start-menu shortcut. Both tray icons also support **Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
+Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
 
 - **Single-click opening:** the tray process prepares a hidden, lightweight window at startup and opens it after the context menu releases focus. The Start-button command reuses that window when available, including when the sensor helper is elevated, with a standalone fallback. First-click opening was confirmed on a real Windows 11 desktop using development installer **0.0.290**.
 - **Compact window:** starts at approximately **610 × 390 pixels**, fits column widths and selected-tab content within sensible limits, allows user resizing, and shows complete long values in tooltips. The **Close** button or window close control exits the viewer without stopping temperature monitoring.
@@ -79,7 +87,7 @@ Hardware inventory is read-only, stays local and is not transmitted. The single-
 
 ## Install and download
 
-Download published L2K builds from the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases) and successfully built **development EXE installers** from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions). These are distinct from [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases). The new bundled sensor helper targets **Windows x64**. Back up your settings before replacing an existing Open-Shell installation; development artifacts are not public releases and have not necessarily received all interactive Windows 11 compatibility tests.
+Download published LegionShell builds from the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases) and successfully built **development EXE installers** from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions). These are distinct from [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases). The new bundled sensor helper targets **Windows x64**. Back up your settings before replacing an existing Open-Shell installation; development artifacts are not public releases and have not necessarily received all interactive Windows 11 compatibility tests.
 
 Windows 11 may initially hide the temperature icons under the notification-area overflow menu; use Windows taskbar settings to show them.
 
@@ -87,13 +95,13 @@ Windows 11 may initially hide the temperature icons under the notification-area 
 
 ## Temperature-monitor setup and permissions
 
-1. Open **Open-Shell Settings → Temperature Monitor** and enable monitoring; choose CPU and/or GPU icons, colours and refresh interval.
+1. Open **LegionShell Settings → Temperature Monitor** and enable monitoring; choose CPU and/or GPU icons, colours and refresh interval.
 2. If CPU shows `--` while GPU works, inspect the local diagnostic log at `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`.
-3. If the application offers **Set up CPU sensor access (PawnIO)...**, review the prompt. The existing x64 Open-Shell installer includes a verified copy of the **official PawnIO 2.2.0 installer**, but the **system driver is never installed automatically**; it requires your consent and Windows UAC approval. A manual setup option is available in the tray context menu.
+3. If the application offers **Set up CPU sensor access (PawnIO)...**, review the prompt. The existing x64 LegionShell installer includes a verified copy of the **official PawnIO 2.2.0 installer**, but the **system driver is never installed automatically**; it requires your consent and Windows UAC approval. A manual setup option is available in the tray context menu.
 4. If CPU hardware access still requires elevation, **Run temperature monitor as administrator...** elevates **only the sensor helper for that session**—not Explorer or the main Start menu.
 5. For optional elevation at future interactive sign-ins, select **Run temperature monitor as administrator at sign-in** in the Temperature Monitor settings. After confirmation and initial UAC approval, it creates a per-user, highest-privilege Windows Task Scheduler logon task, without storing a password. This is intended for administrator accounts with Open-Shell installed under protected Program Files; successful reboot behaviour has not yet been fully verified on hardware.
 
-**Security and uninstall:** The PawnIO payload is checked during packaging against its pinned hash and Authenticode signature. Open-Shell does not disable Windows security features or grant unrestricted access to the PawnIO driver. **Disable the elevated-at-sign-in option before uninstalling** to remove its per-user scheduled task. Removing Open-Shell does not automatically uninstall the shared PawnIO system driver.
+**Security and uninstall:** The PawnIO payload is checked during packaging against its pinned hash and Authenticode signature. LegionShell does not disable Windows security features or grant unrestricted access to the PawnIO driver. **Disable the elevated-at-sign-in option before uninstalling** to remove its per-user scheduled task. Removing Open-Shell does not automatically uninstall the shared PawnIO system driver.
 
 See the detailed [Temperature Monitor guide](Tools/TemperatureMonitor/README.md) for troubleshooting, architecture and driver information.
 

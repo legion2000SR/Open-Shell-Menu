@@ -4300,7 +4300,7 @@ if (!g_bTrimHooks)
 						PathFileExists(updateExe))
 					{
 						AppendMenu(menu,MF_STRING,CMD_CHECK_L2K_UPDATES,
-							FindTranslation(L"Menu.CheckL2KUpdates",L"Check for L2K updates..."));
+							FindTranslation(L"Menu.CheckL2KUpdates",L"Check for LegionShell updates..."));
 					}
 					if (IsWin11())
 					{

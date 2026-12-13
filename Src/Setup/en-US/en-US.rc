@@ -69,13 +69,13 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "L2K"
+            VALUE "CompanyName", "LegionShell"
             VALUE "FileDescription", "en-US"
             VALUE "FileVersion", "1, 0, 0, 1"
             VALUE "InternalName", "en-US"
             VALUE "LegalCopyright", "Copyright (C) 2017-2018, The Open-Shell Team"
             VALUE "OriginalFilename", "en-US"
-            VALUE "ProductName", "Open-Shell L2K Fork"
+            VALUE "ProductName", "LegionShell"
             VALUE "ProductVersion", "1, 0, 0, 1"
         END
     END

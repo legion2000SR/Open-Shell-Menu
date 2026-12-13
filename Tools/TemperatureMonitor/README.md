@@ -1,8 +1,8 @@
-# Open-Shell CPU/GPU temperature monitor (Windows 11 experimental)
+# LegionShell CPU/GPU temperature monitor (Windows 11 experimental)
 
 ### CPU monitor icon missing after an upgrade
 
-If the green GPU temperature is visible but the blue CPU number is missing, right-click the **Open-Shell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
+If the green GPU temperature is visible but the blue CPU number is missing, right-click the **LegionShell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
 
 If **Show CPU temperature** is not checked or the CPU icon is entirely absent, select **Restore missing CPU icon** from the green GPU icon's right-click menu. This explicitly enables the CPU icon and re-registers both tray icons. 
 
@@ -42,9 +42,9 @@ The hardware viewer now displays **L2K helper build** and **Running executable**
 
 **TrayTemps-style access:** Right-click either L2K temperature notification icon and choose **Show Window** (the first option), or **double-click either icon**. Both routes restore and activate our own standalone read-only hardware-information window. The existing **System Information...** command is still supported. Settings remains available from the right-click menu. Unlike TrayTemps, our view currently uses information tabs rather than its separate component-detail popups.
 
-**Updated access (newer builds):** In Windows Start, search for **System Information (L2K)** or open **All apps → Open-Shell → System Information (L2K)**. The installer creates this dedicated shortcut so hardware information is accessible even when a tray-menu entry is not visible. It launches the bundled helper with `--system-info` without starting temperature polling. The shortcut is installed when the **Start Menu folder** installer option is enabled.
+**Updated access (newer builds):** In Windows Start, search for **System Information (LegionShell)** or open **All apps → LegionShell → System Information (LegionShell)**. The installer creates this dedicated shortcut so hardware information is accessible even when a tray-menu entry is not visible. It launches the bundled helper with `--system-info` without starting temperature polling. The shortcut is installed when the **Start Menu folder** installer option is enabled.
 
-The CPU and GPU temperature notification icons are the **Open-Shell** tray icons, with tooltips "Open-Shell CPU temperature" and "Open-Shell GPU temperature". Right-click one of those icons to see **System Information...**; other monitoring icons or Windows' taskbar context menu do not use our code. These menus and their System Information click handler now run on a Windows Forms **STA thread**, as the Windows desktop expects.
+The CPU and GPU temperature notification icons are the **LegionShell** tray icons, with tooltips "LegionShell CPU temperature" and "LegionShell GPU temperature". Right-click one of those icons to see **System Information...**; other monitoring icons or Windows' taskbar context menu do not use our code. These menus and their System Information click handler now run on a Windows Forms **STA thread**, as the Windows desktop expects.
 
 
 
@@ -52,9 +52,9 @@ Right-click **either** L2K CPU or GPU temperature tray icon and choose **System 
 
 This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
 
-**Additional ways to open it in builds containing the accessibility fix:** Right-click the **Open-Shell Start button** and select **System Information...**; or run `"%ProgramFiles%\\Open-Shell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
+**Additional ways to open it in builds containing the accessibility fix:** Right-click the **LegionShell Start button** and select **System Information...**; or run `"%ProgramFiles%\\Open-Shell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
 
-**If the item is missing from the CPU/GPU tray menu:** Verify that the icons actually belong to Open-Shell (their tooltip begins `Open-Shell CPU temperature` or `Open-Shell GPU temperature`). Close any stale `NativeSensorHost.exe` process after installing the newer build, then restart Open-Shell or sign out and back in. Previous test MSI builds can share the same product version as a later release and prevent the helper from being refreshed: install a genuinely newer version. The current helper records its executable path and whether both tray menus contain the command in `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log`.
+**If the item is missing from the CPU/GPU tray menu:** Verify that the icons actually belong to LegionShell (their tooltip begins `LegionShell CPU temperature` or `LegionShell GPU temperature`). Close any stale `NativeSensorHost.exe` process after installing the newer build, then restart Open-Shell or sign out and back in. Previous test MSI builds can share the same product version as a later release and prevent the helper from being refreshed: install a genuinely newer version. The current helper records its executable path and whether both tray menus contain the command in `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log`.
 
 For build maintainers, `NativeSensorHost.exe --verify-tray-menu` returns exit code `0` only when the command exists on both icons **and its click action actually opens a visible System Information window**. CI executes that check against the staged installer helper.
 
@@ -71,29 +71,29 @@ size, and the existing warning-colour threshold still applies.
 
 ## Usage
 
-- Enable the temperature monitor in Open-Shell Settings -> Temperature Monitor.
+- Enable the temperature monitor in LegionShell Settings -> Temperature Monitor.
 - Select CPU and/or GPU, 1-30-second refresh and warning threshold.
 - Set **CPU number colour** and **GPU number colour** independently in
-  Open-Shell Settings -> Temperature Monitor. Both use the built-in colour
+  LegionShell Settings -> Temperature Monitor. Both use the built-in colour
   picker, take effect on the next tray redraw without restarting sensor
   polling, and persist after Windows restarts. The defaults are ChatGPT-style
   blue (#3B82F6) for CPU and neon green (#39FF14) for GPU; the existing warning colour overrides either when
   the temperature exceeds its configured threshold.
 - Right-click a temperature icon to toggle the CPU/GPU readings, enable or
-  disable monitoring, or open Open-Shell Settings.
-- Double-click a temperature icon to open Open-Shell Settings.
+  disable monitoring, or open LegionShell Settings.
+- Double-click a temperature icon to open System Information. Open LegionShell Settings from its right-click menu.
 - On Windows 11, new system-tray icons may first be in the hidden-icons
   overflow menu. Expand the up-arrow and move both temperature icons into
   the visible tray, or use the taskbar's system-tray icon settings.
-- Open-Shell launches NativeSensorHost.exe with --tray, not --taskbar.
+- LegionShell launches NativeSensorHost.exe with --tray, not --taskbar.
   There is no floating window, taskbar overlay or Explorer UI injection.
 - Turning monitoring off removes **both** tray icons completely and stops
   hardware polling. No placeholder or OFF icon remains.
-- Re-enable monitoring through Open-Shell Settings -> Temperature Monitor,
-  or right-click the Open-Shell Start button and check
+- Re-enable monitoring through LegionShell Settings -> Temperature Monitor,
+  or right-click the LegionShell Start button and check
   "Show CPU/GPU temperatures". Both controls read the same saved setting.
 - After three successful hardware polls with CPU temperature still N/A,
-  Open-Shell offers to install the **official PawnIO 2.2.0 driver** once.
+  LegionShell offers to install the **official PawnIO 2.2.0 driver** once.
   The prompt appears only after tray icons and monitoring have started;
   it does not install anything unless you choose Yes and approve Windows UAC.
 - If you decline, the prompt is not repeated on subsequent logins. You can
@@ -106,7 +106,7 @@ size, and the existing warning-colour threshold still applies.
   administrator...** from the icon menu for a one-session solution.
   StartMenu.exe and Explorer remain non-administrator.
 - For automatic CPU sensor access after reboot, enable **Run temperature
-  monitor as administrator at sign-in** in Open-Shell Settings ->
+  monitor as administrator at sign-in** in LegionShell Settings ->
   Temperature Monitor. An explicit in-app warning and one-time Windows UAC
   approval will register a per-user Windows Task Scheduler logon task that
   launches only the bundled NativeSensorHost.exe with highest privileges
@@ -128,14 +128,14 @@ program or HWiNFO installation is needed. The experimental HAWK backend
 was rolled back because it caused CPU and GPU readings to become unavailable.
 The sensor worker does not block Explorer and sensors close when disabled.
 CPU hardware readings may require the separate **system-level PawnIO
-driver**, not another desktop monitor application. The Open-Shell installer
+driver**, not another desktop monitor application. The LegionShell installer
 includes a copy of the official signed PawnIO 2.2.0 setup as a dormant
-file in the Open-Shell installation folder. No driver is installed until the
-user explicitly chooses Yes in Open-Shell and approves Windows UAC.
+file in the existing Open-Shell installation folder. No driver is installed until the
+user explicitly chooses Yes in LegionShell and approves Windows UAC.
 The bundled setup is verified against the upstream SHA-256 checksum
 `1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032`.
-This permits offline consent after Open-Shell has been installed.
-Open-Shell does not disable Windows security features to gain access.
+This permits offline consent after LegionShell has been installed.
+LegionShell does not disable Windows security features to gain access.
 
 CPU readings prefer CPU package/die sensors. If those names are absent,
 the reader tries documented CPU core names, then uses the highest actual
@@ -175,12 +175,12 @@ If enabled, the one-time offer occurs only after three successful CPU sensor
 polls return no temperature. It is never triggered just because the backend
 failed to start, and it never starts the driver installer without approval.
 Declining silences the automatic offer on later logins; GPU monitoring continues.
-After success, Open-Shell reopens sensors once. If the driver installer asks
+After success, LegionShell reopens sensors once. If the driver installer asks
 for a reboot, restart Windows before trying again.
 
-If neither tray icon is visible immediately after an Open-Shell upgrade,
+If neither tray icon is visible immediately after a LegionShell upgrade,
 check that temperature monitoring is enabled in Settings or via the
-Open-Shell Start-button context menu, and look under Windows 11's hidden tray
+LegionShell Start-button context menu, and look under Windows 11's hidden tray
 icons. A previous Open-Shell sensor helper may briefly outlive the old Start
 Menu process during installation; the current helper waits for it to exit
 instead of silently giving up its only launch attempt. The log file below
@@ -192,7 +192,7 @@ not configured for unrestricted non-administrator access. A successful
 build or driver installation does **not** establish that your Intel Core Ultra
 9 285K temperatures are available, and we never invent temperatures.
 
-PawnIO is a shared Windows system driver. Uninstalling Open-Shell removes
+PawnIO is a shared Windows system driver. Uninstalling LegionShell removes
 its bundled copy of the driver setup but does not automatically uninstall
 the system driver, since other programs may depend on it.
 
@@ -200,7 +200,7 @@ The driver is from the official
 [PawnIO.Setup 2.2.0 release](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0).
 PawnIO is GPL-2.0-licensed software; see its
 [source code and license](https://github.com/namazso/PawnIO).
-Open-Shell does not copy or modify Tray-Temps source code.
+LegionShell does not copy or modify Tray-Temps source code.
 
 The helper now searches nested CPU hardware sensors and logs detected CPU
 hardware, sensor names, and values to
