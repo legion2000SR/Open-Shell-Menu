@@ -353,23 +353,6 @@ internal sealed class TemperatureTray : ApplicationContext
             }
         }
 
-        // CI sends the same EVENT_MODIFY_STATE signal used by SetupHelper.exe.
-    // It must not require administrator sensor access to stop the tray.
-    internal bool SignalInstallerShutdownForTest()
-    {
-        if (trayShutdownEvent == null)
-            return false;
-        IntPtr handle = OpenSignalEvent(0x0002, false, TrayShutdownEvent);
-        if (handle == IntPtr.Zero)
-        {
-            TemperatureDiagnostics.Log("Tray shutdown event OpenEvent failed: " +
-                Marshal.GetLastWin32Error());
-            return false;
-        }
-        try { return SignalEvent(handle); }
-        finally { CloseSignalHandle(handle); }
-    }
-
     // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
         if (verifyMenuOnly || verifyIconsOnly)
@@ -445,6 +428,23 @@ internal sealed class TemperatureTray : ApplicationContext
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
+    }
+
+    // CI sends the same EVENT_MODIFY_STATE signal used by SetupHelper.exe.
+    // It must not require administrator sensor access to stop the tray.
+    internal bool SignalInstallerShutdownForTest()
+    {
+        if (trayShutdownEvent == null)
+            return false;
+        IntPtr handle = OpenSignalEvent(0x0002, false, TrayShutdownEvent);
+        if (handle == IntPtr.Zero)
+        {
+            TemperatureDiagnostics.Log("Tray shutdown event OpenEvent failed: " +
+                Marshal.GetLastWin32Error());
+            return false;
+        }
+        try { return SignalEvent(handle); }
+        finally { CloseSignalHandle(handle); }
     }
 
     private static void ShowHardwareWindow()
