@@ -10,6 +10,10 @@ A label such as `150606f.rbf` is not a LegionShell feature name. `.rbf` is a **W
 
 CI exercises the first-registration icon names (`--verify-tray-icons`), real no-hardware shutdown signalling (`--verify-tray-shutdown`), and sensor-helper Windows file metadata. The exact Windows 11 Taskbar settings display still needs real desktop verification.
 
+### Automatic cleanup of old MSI rollback icon names
+
+On the next normal start, the LegionShell tray helper checks `HKCU\Control Panel\NotifyIconSettings` for **only** known LegionShell CPU/GPU icons whose executable has become an old MSI `.rbf` rollback file. It backs up the full matching entry values as JSON under `%LOCALAPPDATA%\OpenShell\TrayHistoryBackups` before deleting the obsolete key. It does not clear notification history globally, touch other applications' preferences or delete any live `NativeSensorHost.exe` entries. If an old entry is still visible because Windows Settings cached it, sign out and back in after a successful upgrade. No registry cleanup runs in the CI verification mode; `--verify-tray-history` tests the matching rule only.
+
 ### CPU monitor icon missing after an upgrade
 
 If the green GPU temperature is visible but the blue CPU number is missing, right-click the **LegionShell GPU temperature** tray icon. Ensure **Show CPU temperature** is checked. The options are saved per Windows user under `HKCU\\Software\\OpenShell\\StartMenu\\Settings`; upgrades preserve them.
