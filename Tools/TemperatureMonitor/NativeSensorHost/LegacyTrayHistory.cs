@@ -31,14 +31,14 @@ internal static class LegacyTrayHistory
             return true;
 
         // If MSI relocated the rollback file outside the installation
-        // folder, also require an exact known LegionShell CPU/GPU tooltip
-        // prefix. Generic .rbf files, and other apps' icons, are left alone.
+        // folder, require an explicit historic Open-Shell or LegionShell
+        // CPU/GPU tooltip. Generic "CPU Temp" / "GPU Temp" titles might
+        // belong to another monitoring app; never delete those blindly.
         string title = (initialTooltip ?? "").Trim();
         foreach (string prefix in new[]
         {
             "Open-Shell CPU temperature", "Open-Shell GPU temperature",
-            "LegionShell CPU temperature", "LegionShell GPU temperature",
-            "CPU Temp", "GPU Temp"
+            "LegionShell CPU temperature", "LegionShell GPU temperature"
         })
         {
             if (title.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
@@ -57,6 +57,8 @@ internal static class LegacyTrayHistory
                IsObsoleteLegionShellEntry(
                    @"C:\Config.Msi\150606f.rbf", "LegionShell CPU temperature") &&
                IsObsoleteLegionShellEntry(
+                   @"C:\Program Files\LegionShell\150606f.RBF", "GPU Temp: --") &&
+               !IsObsoleteLegionShellEntry(
                    @"C:\Config.Msi\150606f.RBF", "GPU Temp: --") &&
                !IsObsoleteLegionShellEntry(
                    @"C:\Program Files\Open-Shell\NativeSensorHost.exe",
