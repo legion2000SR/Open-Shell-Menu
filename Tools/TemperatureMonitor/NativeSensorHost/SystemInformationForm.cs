@@ -10,6 +10,7 @@ using System.Windows.Forms;
 internal sealed class SystemInformationForm : Form
 {
     private static SystemInformationForm? current;
+    private static System.Windows.Forms.Timer? deferredShow;
     private static readonly string HelperBuild =
         typeof(SystemInformationForm).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
@@ -99,19 +100,15 @@ internal sealed class SystemInformationForm : Form
             page.Controls.Add(list);
             tabs.TabPages.Add(page);
         }
-        // A notification-area context menu can still own foreground activation
-        // while its click handler is running. Defer the second activation until
-        // the Windows message loop has returned and dismissed that menu.
-        // This avoids requiring a second click merely to bring the viewer up.
+        // First-show activation must happen AFTER the context menu closes.
+        // Merely posting BeginInvoke can run before the shell/notify menu has
+        // finished restoring focus, leaving the new form behind Explorer.
+        // This is an extra visibility guard for the standalone shortcut too.
         Shown += (_, _) => BeginInvoke((Action)(() =>
         {
             if (IsDisposed || !Visible)
                 return;
-            BringToFront();
-            Activate();
-            TemperatureDiagnostics.Log("System Information first-show activation: " +
-                "visible=" + Visible + ", focused=" + ContainsFocus +
-                ", executable=" + Environment.ProcessPath);
+            ActivateForUserRequest();
         }));
         Shown += async (_, _) =>
         {
@@ -144,16 +141,24 @@ internal sealed class SystemInformationForm : Form
         TemperatureDiagnostics.Log("System Information window prewarmed, no hardware probes started.");
     }
 
-    // A context-menu click may still own foreground activation. Queue the
-    // actual Show until Windows has processed the menu's dismissal; one
-    // physical click is enough even on the first request.
+    // ToolStrip item clicks happen while its context menu can still own
+    // foreground activation. BeginInvoke alone is NOT enough: it can run
+    // before WM_EXITMENULOOP. Use a short, one-shot UI-thread timer instead.
+    // Repeated clicks coalesce into one real opening, not two windows.
     internal static void ShowAfterMenu()
     {
         Prewarm();
-        if (current != null && current.IsHandleCreated)
-            current.BeginInvoke((Action)ShowWindow);
-        else
-            ShowWindow();
+        deferredShow ??= new System.Windows.Forms.Timer { Interval = 100 };
+        deferredShow.Tick -= DeferredShowTick;
+        deferredShow.Tick += DeferredShowTick;
+        deferredShow.Stop();
+        deferredShow.Start();
+    }
+
+    private static void DeferredShowTick(object? sender, EventArgs e)
+    {
+        deferredShow?.Stop();
+        ShowWindow();
     }
 
     internal static bool IsReadyHidden =>
@@ -162,6 +167,9 @@ internal sealed class SystemInformationForm : Form
 
     internal static void CloseWithTray()
     {
+        deferredShow?.Stop();
+        deferredShow?.Dispose();
+        deferredShow = null;
         if (current != null && !current.IsDisposed)
             current.Close();
         current = null;
@@ -180,8 +188,35 @@ internal sealed class SystemInformationForm : Form
         if (!current.Visible)
             current.Show();
         current.FitSelectedTab();
-        current.BringToFront();
-        current.Activate();
+        current.ActivateForUserRequest();
+    }
+
+    // On Windows 11 the first request can arrive from Explorer/StartMenu or
+    // from a tray ContextMenuStrip that *just* owned foreground focus.
+    // Activate alone is advisory and may leave the window behind the menu.
+    // Briefly raise it to the topmost Z-order and immediately restore normal
+    // Z-order. It does not remain always-on-top and does not steal focus in
+    // the background: this method is only called by explicit user actions.
+    private void ActivateForUserRequest()
+    {
+        if (IsDisposed || !Visible)
+            return;
+        bool wasTopMost = TopMost;
+        if (!wasTopMost)
+            TopMost = true;
+        try
+        {
+            BringToFront();
+            Activate();
+        }
+        finally
+        {
+            if (!wasTopMost && !IsDisposed)
+                TopMost = false;
+        }
+        TemperatureDiagnostics.Log("System Information activation: visible=" +
+            Visible + ", focused=" + ContainsFocus + ", foreground=" +
+            (Form.ActiveForm == this) + ", executable=" + Environment.ProcessPath);
     }
 
     // The selected tab determines a modest content-fitting size. Long paths
