@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — LegionShell identity and heritage-preserving rebrand (13 December 2026)
+
+- Adopt **LegionShell** as the name of the independent continuation of Classic Shell and Open-Shell, crediting Ivo Beltchev, the Open-Shell maintainers and existing contributors in the README and original licence agreements.
+- Replace the original clamshell in the compiled installer, Start menu, settings DLL, updater and Programs and Features entry with the approved red, silver and black LegionShell shield. The English installer licence illustration now uses the new artwork without removing the original Classic Shell and Open-Shell credits.
+- Rename English-facing installer, update dialog, Start-menu shortcuts, settings and CPU/GPU notification labels to LegionShell. The Start button's update checker continues using published releases from `legion2000SR/Open-Shell-Menu`, not upstream or Windows Update.
+- **Preserve upgrade compatibility:** the original WiX UpgradeCodes/component IDs, executable and extension filenames, install directory `Program Files\\Open-Shell`, registry/settings paths, APPIDs, sensor IPC and Windows shell class identifiers remain unchanged.
+- Keep Classic Explorer and Classic IE feature names as recognisable historical components, maintain the upstream licence, and do not rewrite copyright notices. CI validates the new MSI product name, credits, file icon and Start-menu shortcuts.
+- This is a **development rebrand** requiring a new installer and real-machine upgrade validation. No automatic public GitHub Release.
+
 ## Unreleased — Windows 11 Explorer restart and hook recovery (12 December 2026)
 
 - Retry attaching the Open-Shell Start-menu hook after a transient Explorer startup failure instead of exiting or waiting indefinitely for another `TaskbarCreated` broadcast.
