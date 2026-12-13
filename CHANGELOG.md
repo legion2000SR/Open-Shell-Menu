@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — stable CPU Temp / GPU Temp labels in Windows 11 (13 December 2026)
+
+- Fix the names used when LegionShell first registers its two notification-area icons: Windows 11's **Personalization → Taskbar → Other system tray icons** can now record the independent, stable **CPU Temp** and **GPU Temp** labels, instead of initial changing temperature strings. Detailed hover tooltips still show temperature and hardware sensor when enabled, prefixed by the short name.
+- Add explicit **LegionShell** product and file-description metadata to the bundled `NativeSensorHost.exe` as a fallback identity for Windows.
+- Request graceful shutdown of the existing, potentially **administrator-elevated** sensor helper during MSI upgrades before its executable is replaced. This avoids Windows Installer temporarily renaming a still-running EXE to a random `.rbf` rollback filename, which could otherwise become a cached taskbar Settings label. Do not forcibly kill processes, reset the sensor driver or modify Windows tray preferences.
+- Extend Windows CI to check both initial icon identities, N/A tooltips, installer-session shutdown signalling and the executable product name. Existing tray-icon recovery and first-click System Information tests remain enabled.
+- Windows may retain **historical** `.rbf` entries in its per-user notification history; a newly registered icon cannot automatically rename old records. The application does not delete the user's cached taskbar icon placements.
+- **Not yet released:** requires the new Windows installer, CI and an actual Windows 11 Taskbar settings check. The existing published v0.0.5 installer is unchanged.
+
 **Release history:** [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) lists the actually published installer versions. Historic development headings document when code was implemented, which may precede its public release.
 
 ## v0.0.5 — LegionShell rebrand and Windows 11 improvements (published 13 December 2026)
