@@ -55,6 +55,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private Icon? ownedCpuIcon, ownedGpuIcon;
     private string cpuState = "", gpuState = "";
     private bool exiting;
+    internal bool InstallerShutdownReceived { get; private set; }
     private bool driverSetupRunning;
     private bool driverPromptOpen;
     private bool autoPromptAttempted;
@@ -331,6 +332,7 @@ internal sealed class TemperatureTray : ApplicationContext
                             {
                                 if (!exiting)
                                 {
+                                    InstallerShutdownReceived = true;
                                     TemperatureDiagnostics.Log(
                                         "LegionShell installer requested sensor helper shutdown.");
                                     ExitThread();
@@ -351,7 +353,24 @@ internal sealed class TemperatureTray : ApplicationContext
             }
         }
 
-        // CI inspects the REAL menu attached to both NotifyIcons, without
+        // CI sends the same EVENT_MODIFY_STATE signal used by SetupHelper.exe.
+    // It must not require administrator sensor access to stop the tray.
+    internal bool SignalInstallerShutdownForTest()
+    {
+        if (trayShutdownEvent == null)
+            return false;
+        IntPtr handle = OpenSignalEvent(0x0002, false, TrayShutdownEvent);
+        if (handle == IntPtr.Zero)
+        {
+            TemperatureDiagnostics.Log("Tray shutdown event OpenEvent failed: " +
+                Marshal.GetLastWin32Error());
+            return false;
+        }
+        try { return SignalEvent(handle); }
+        finally { CloseSignalHandle(handle); }
+    }
+
+    // CI inspects the REAL menu attached to both NotifyIcons, without
         // reading sensors, showing tray icons, or requiring PawnIO permissions.
         if (verifyMenuOnly || verifyIconsOnly)
         {
