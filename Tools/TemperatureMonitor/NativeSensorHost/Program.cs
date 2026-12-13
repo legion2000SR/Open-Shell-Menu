@@ -193,11 +193,12 @@ if (args.Contains("--verify-tray-shutdown", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
-// Verify that automatic cleanup of historic Windows 11 taskbar entries
-// matches only our MSI rollback paths. No registry mutations in CI.
+// Verify exact MSI .rbf matching AND actual backup/targeted deletion using
+// a temporary private HKCU fixture. Never touch real NotifyIconSettings in CI.
 if (args.Contains("--verify-tray-history", StringComparer.OrdinalIgnoreCase))
 {
-    bool valid = LegacyTrayHistory.VerifyMatching();
+    bool valid = LegacyTrayHistory.VerifyMatching() &&
+        LegacyTrayHistory.VerifyIsolatedCleanup();
     Environment.ExitCode = valid ? 0 : 1;
     TemperatureDiagnostics.Log("LegionShell stale notification cleanup matching: " +
         (valid ? "passed" : "FAILED"));
