@@ -213,7 +213,17 @@ jobs:
           # manual re-registration command without querying sensors.
           $trayIconCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-icons' -Wait -PassThru
           if ($trayIconCheck.ExitCode -ne 0) { throw "CPU/GPU tray icons were not restored when readings were unavailable" }
-          Write-Host "TRAY ICONS VERIFIED: both CPU and GPU icons and manual refresh work with N/A readings"
+          Write-Host "TRAY ICONS VERIFIED: CPU Temp and GPU Temp initial identities, dynamic N/A tooltips, and recovery all work"
+          # Ensure an installer can ask a running (possibly elevated) sensor
+          # helper to exit before Windows renames its EXE to a .rbf file.
+          $shutdownCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-shutdown' -Wait -PassThru
+          if ($shutdownCheck.ExitCode -ne 0) { throw "Installer could not stop sensor tray through its session event" }
+          Write-Host "TRAY SHUTDOWN VERIFIED: MSI event stops an active tray without hardware access"
+          $hostInfo = (Get-Item (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe")).VersionInfo
+          if ($hostInfo.ProductName -ne 'LegionShell') {
+            throw "Sensor helper Windows product name is not LegionShell: $($hostInfo.ProductName)"
+          }
+          Write-Host "TRAY EXECUTABLE VERIFIED: file metadata identifies LegionShell instead of a generic temporary filename"
           # Simulate a WMI provider that never responds. The hardware window
           # must time out and terminate only the isolated child worker.
           $wmiTimeout = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-timeout' -Wait -PassThru
