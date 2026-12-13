@@ -12,6 +12,14 @@ An icon showing `--` means it is present but no CPU temperature can be read. Ope
 
 For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Windows. It simulates missing readings and checks that both icons and manual recovery work without accessing real sensors.
 
+### Fixing the first-click activation issue
+
+The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying its prewarmed window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
+
+When the CPU/GPU temperature helper runs with administrator privileges to access PawnIO but the Start menu is unelevated, the two processes can still communicate using a dedicated **same-user, medium-integrity event**. The event can only request the read-only System Information window; it provides no ability to read sensors or elevate the Start menu. If that event cannot be used, the Start menu safely launches the normal standalone viewer instead.
+
+The Windows verification command `NativeSensorHost.exe --verify-tray-menu` now tests each menu action from **one** click, waits for its intentionally deferred display, and signals the per-session event through the same `OpenEvent` API used by the native Start menu.
+
 ### Instant and compact System Information
 
 The tray helper preconstructs the hidden System Information window and its basic Windows/CPU rows when it starts. It **does not run ten WMI hardware queries during Windows sign-in**: those bounded queries begin only when you actually open the viewer. The window opens first, then memory, GPU, disk and network information appears as the individual queries finish.
