@@ -770,6 +770,9 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	{
 		DeleteFile(msiName);
 		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
+		// Even when msiexec fails to start, do not strand a previously
+		// running interactive Explorer desktop.
+		RestoreExplorerShellIfNeeded(explorerWasRunning);
 		if (!bQuiet)
 		{
 			wchar_t strTitle[256];
@@ -794,13 +797,13 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		// upgrade could leave the desktop/taskbar missing.
 		const bool explorerWasClosedForUpgrade=explorerSession.active;
 		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
-		if (code==ERROR_SUCCESS)
-		{
-			if (explorerWasClosedForUpgrade && !bQuiet)
-				RestoreStartMenuAfterExplorerUpgrade();
-			else
-				RestoreExplorerShellIfNeeded(explorerWasRunning);
-		}
+		// MSI can stop Explorer through its own Restart Manager even
+		// without the bootstrapper's optional preflight, and it may fail to
+		// bring Explorer back on BOTH success and failure. Always restore
+		// a shell that was present before interactive setup started.
+		RestoreExplorerShellIfNeeded(explorerWasRunning);
+		if (code==ERROR_SUCCESS && explorerWasClosedForUpgrade && !bQuiet)
+			RestoreStartMenuAfterExplorerUpgrade();
 
 		return code;
 	}
