@@ -211,6 +211,13 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         this.parentPid = parentPid;
         this.verifyIconsOnly = verifyIconsOnly;
+        // Windows 11 may remember an old MSI-rollback (.rbf) copy of this
+        // helper under a random executable name. Remove ONLY obsolete,
+        // positively identified LegionShell rollback icon history; back up
+        // matching keys before deletion and leave all live EXE/pin entries
+        // and other apps untouched. Do this before registering new icons.
+        if (!verifyMenuOnly && !verifyIconsOnly)
+            LegacyTrayHistory.RemoveObsoleteEntries();
         if (!isElevated)
         {
             try
