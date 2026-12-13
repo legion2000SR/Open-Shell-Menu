@@ -23,8 +23,8 @@
 <?define CS_WIN64  = "no"?>
 <?endif ?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-	<Product Id="*" Name="Open-Shell L2K Fork" Language="1033" Version="$(env.CS_VERSION)" Manufacturer="L2K" UpgradeCode="$(var.CS_UPGRADE)">
-		<Package Description="Open-Shell L2K Fork" Comments="Start Menu Replacement" InstallerVersion="500" Compressed="yes" Platform="$(var.CS_PLATFORM)" />
+	<Product Id="*" Name="LegionShell" Language="1033" Version="$(env.CS_VERSION)" Manufacturer="LegionShell" UpgradeCode="$(var.CS_UPGRADE)">
+		<Package Description="LegionShell — based on Classic Shell and Open-Shell" Comments="Start Menu Replacement" InstallerVersion="500" Compressed="yes" Platform="$(var.CS_PLATFORM)" />
 		<Media Id="1" Cabinet="cshell.cab" EmbedCab="yes" CompressionLevel="high" />
 		<Media Id="2" Cabinet="simple.cab" EmbedCab="yes" CompressionLevel="high" />
 		<PropertyRef Id="WIX_NATIVE_MACHINE" />
@@ -37,12 +37,13 @@
 		<Condition Message="!(loc.ErrorWin7)">VersionNT&gt;=601</Condition>
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="$(var.CS_PROGRAM_FILES)" Name="PFiles">
+				<!-- Keep the existing physical path for in-place upgrades, saved settings, shell extensions and third-party scripts. -->
 				<Directory Id="APPLICATIONFOLDER" Name="Open-Shell">
 					<Directory Id="Skins" Name="Skins" />
 				</Directory>
 			</Directory>
 			<Directory Id="ProgramMenuFolder" Name="Programs">
-				<Directory Id="StartMenuDir" Name="Open-Shell">
+				<Directory Id="StartMenuDir" Name="LegionShell">
 					<Component Id="StartMenuDir" Guid="42AA415A-5E61-4238-96B2-A997D1EE5521">
 						<RemoveFolder Id="StartMenuDir" On="uninstall" />
 						<CreateFolder />
@@ -53,7 +54,7 @@
 			<Directory Id="SystemFolder" />
 			<Directory Id="System64Folder" />
 		</Directory>
-		<Feature Id="OpenShell" Level="1" Title="Open-Shell L2K Fork" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Absent="disallow" Display="expand"  Description="!(loc.OpenShellDesc)">
+		<Feature Id="OpenShell" Level="1" Title="LegionShell" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Absent="disallow" Display="expand"  Description="!(loc.OpenShellDesc)">
 			<ComponentRef Id="OpenShell.chm" />
 			<ComponentRef Id="OpenShellReadme.rtf" />
 			<ComponentRef Id="OpenShell" />
@@ -457,7 +458,7 @@
 			</Component>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="yes" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\StartMenu.exe" Vital="yes" />
-				<Shortcut Id="StartMenuSettings" Name="Start Menu Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
+				<Shortcut Id="StartMenuSettings" Name="LegionShell Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
 					<ShortcutProperty Key="System.AppUserModel.ID" Value="OpenShell.StartMenu.Settings" />
 				</Shortcut>
 			</Component>
@@ -476,7 +477,7 @@
 			</Component>
 			<Component Id="StartMenu.exe" Guid="FC69E080-4232-4161-A1E5-20E255FB2F6B" Win64="yes" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\ARM64\StartMenu.exe" Vital="yes" />
-				<Shortcut Id="StartMenuSettings" Name="Start Menu Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
+				<Shortcut Id="StartMenuSettings" Name="LegionShell Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
 					<ShortcutProperty Key="System.AppUserModel.ID" Value="OpenShell.StartMenu.Settings" />
 				</Shortcut>
 			</Component>
@@ -486,7 +487,7 @@
 			<?else ?>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="no" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\StartMenu.exe" Vital="yes" />
-				<Shortcut Id="StartMenuSettings" Name="Start Menu Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
+				<Shortcut Id="StartMenuSettings" Name="LegionShell Settings" Advertise="no" Arguments="-settings" Description="!(loc.StartSettingsDesc)" Target="[APPLICATIONFOLDER]StartMenu.exe" WorkingDirectory="APPLICATIONFOLDER">
 					<ShortcutProperty Key="System.AppUserModel.ID" Value="OpenShell.StartMenu.Settings" />
 				</Shortcut>
 			</Component>
@@ -599,7 +600,7 @@
 			</Component>
 			<Component Id="AutoRun" Guid="64987C22-72C7-419D-B5A5-D2E6CB4865B6" Win64="$(var.CS_WIN64)">
 				<RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run">
-					<RegistryValue Value="&quot;[APPLICATIONFOLDER]StartMenu.exe&quot; -autorun" Type="string" Name="Open-Shell Start Menu" />
+					<RegistryValue Value="&quot;[APPLICATIONFOLDER]StartMenu.exe&quot; -autorun" Type="string" Name="LegionShell Start Menu" />
 				</RegistryKey>
 			</Component>
 			<Component Id="TreatAs" Guid="B1E7462A-E1E2-47eb-A42C-7BD272D738AA" Win64="$(var.CS_WIN64)">
@@ -641,7 +642,7 @@
 			<?if $(var.x64)=1 ?>
 			<!-- Searchable Windows Start > All apps shortcut, independent of tray visibility. -->
 			<Component Id="SystemInformationLink" Guid="D8BEB20A-2745-4514-A0DB-8DB3145A4080" Win64="yes">
-				<Shortcut Id="SystemInformationLink" Name="System Information (L2K)" Advertise="no"
+				<Shortcut Id="SystemInformationLink" Name="System Information (LegionShell)" Advertise="no"
 					Description="View local CPU, GPU, memory, motherboard, disk and network details"
 					Target="[APPLICATIONFOLDER]NativeSensorHost.exe" Arguments="--system-info" WorkingDirectory="APPLICATIONFOLDER" />
 				<CreateFolder />
