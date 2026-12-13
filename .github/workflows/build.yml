@@ -74,6 +74,14 @@ jobs:
             $releaseBaseline = 5
             Write-Host "Preparing LegionShell v0.0.5: updater release baseline is 5"
           }
+          # The requested hotfix must not offer itself as an available update.
+          $hotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.6]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $hotfixRequest -eq "true") {
+            $releaseBaseline = 6
+            Write-Host "Preparing LegionShell v0.0.6 hotfix: updater baseline is 6"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -755,6 +763,73 @@ jobs:
             **Credits:** [Classic Shell](http://www.classicshell.net/) (Ivo Beltchev) · [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) · LegionShell (legion2000SR).
           files: |
             release/LegionShell-v0.0.5-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Explicitly approved v0.0.6 Windows 11 Explorer upgrade hotfix.
+  # No release occurs on normal pushes or pull requests.
+  publish-legionshell-v006:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.6]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download hotfix installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum hotfix executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.6-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.6-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.6 hotfix
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.6
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.6 — Windows 11 Explorer upgrade hotfix'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.6 hotfix
+
+            Fixes Windows 11 upgrades that could stop Windows Explorer and leave the desktop/taskbar blank, requiring Explorer to be launched manually. Based on user-tested build #333.
+
+            - Prevent proactive Explorer shutdown in the setup bootstrapper.
+            - Configure Windows Installer to use traditional Files in Use handling instead of automatic Restart Manager application shutdown.
+            - Attempt to restore Explorer after installer success or failure.
+            - Restore Start menu startup after Explorer returns, where applicable.
+            - Correct the installer packaging name to **LegionShellSetup**.
+            - Preserve existing user settings, install path, and upgrade identifiers.
+
+            **Upgrading:** If Windows Installer reports locked shell-extension files, choose to reboot when prompted rather than forcing Explorer to close.
+
+            **Validation:** User confirmed build #333 fixes Explorer startup on their Windows 11 PC. Release is built again from master and checked by CI. This is a prerelease and is not code-signed by SignPath.
+          files: |
+            release/LegionShell-v0.0.6-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
