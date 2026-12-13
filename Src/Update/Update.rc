@@ -181,7 +181,7 @@ STRINGTABLE
 BEGIN
     IDS_UPDATED             "No newer LegionShell release available"
     IDS_OUTOFDATE           "A newer LegionShell release is available"
-    IDS_NEWVERSION          "There is a newer Open-Shell LegionShell release.\nClick here to see what's new or to change the reminder settings."
+    IDS_NEWVERSION          "There is a newer LegionShell release.\nClick here to see what's new or to change the reminder settings."
     IDS_UPDATE_FAIL         "Failed to check for new version"
 END
 
