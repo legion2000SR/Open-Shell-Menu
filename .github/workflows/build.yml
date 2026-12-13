@@ -255,6 +255,45 @@ jobs:
             Write-Host "MSI SOURCE VERIFIED: $source"
           }
 
+      - name: Verify Explorer-aware MSI upgrade shutdown sequence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Resolve-Path 'Src/Setup/Temp/Setup64.msi').Path
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $null
+          $view = $null
+          try {
+            $database = $installer.OpenDatabase($msi, 0)
+            $seq = @{}
+            foreach ($action in @('CloseStartMenu', 'InstallValidate')) {
+              $view = $database.OpenView("SELECT `\`Sequence`\` FROM `\`InstallExecuteSequence`\` WHERE `\`Action`\` = '$action'")
+              $view.Execute()
+              $row = $view.Fetch()
+              if ($null -eq $row) { throw "Required MSI action missing: $action" }
+              $seq[$action] = [int]$row.IntegerData(1)
+              $view.Close()
+              $view = $null
+            }
+            if ($seq.CloseStartMenu -ge $seq.InstallValidate) {
+              throw 'MSI tries to validate locked Explorer files before LegionShell can gracefully exit'
+            }
+            $view = $database.OpenView('SELECT `\`Dialog`\` FROM `\`Dialog`\` WHERE `\`Dialog`\` = ''MsiRMFilesInUse''')
+            $view.Execute()
+            if ($null -eq $view.Fetch()) {
+              throw 'Restart Manager Files in Use prompt was removed from the installer'
+            }
+            Write-Host "MSI UPGRADE VERIFIED: CloseStartMenu $($seq.CloseStartMenu) before InstallValidate $($seq.InstallValidate); Restart Manager remains enabled"
+          }
+          finally {
+            if ($null -ne $view) { try { $view.Close() } catch {} }
+            foreach ($obj in @($view, $database, $installer)) {
+              if ($null -ne $obj -and [System.Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+                [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($obj)
+              }
+            }
+          }
+
       - name: Verify MSI numeric product version matches the unique CI build
         shell: pwsh
         env:
