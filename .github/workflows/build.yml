@@ -417,7 +417,7 @@ jobs:
             $record = $null
             try {
               $db = $installer.OpenDatabase($msiFile.FullName, 0)
-              $view = $db.OpenView("SELECT `Value` FROM `Property` WHERE `Property` = 'MSIRESTARTMANAGERCONTROL'")
+              $view = $db.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''MSIRESTARTMANAGERCONTROL''')
               $view.Execute()
               $record = $view.Fetch()
               if ($null -eq $record -or $record.StringData(1) -ne 'DisableShutdown') {
