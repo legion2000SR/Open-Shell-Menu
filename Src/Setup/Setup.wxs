@@ -693,6 +693,9 @@
 		<Property Id="ARPNOREPAIR" Value="1" />
 		<Property Id="START_MENU_FOLDER" Value="1" />
 		<Property Id="NOSTART" Value="0" />
+		<!-- Keep Explorer and the desktop alive during upgrades. Locked files
+		     are handled by the traditional FilesInUse dialog or reboot. -->
+		<Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
 		<Property Id="IE_BUILD" Value="0">
 			<RegistrySearch Id="IEBuild" Root="HKLM" Key="Software\Microsoft\Internet Explorer" Name="Build" Type="raw" />
 		</Property>
