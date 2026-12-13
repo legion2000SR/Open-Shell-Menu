@@ -222,14 +222,19 @@ failed:
     // Restart Manager may have closed Explorer before failing on another
     // resource. Never leave the desktop gone on this early-abort path.
     RestoreExplorerShellIfNeeded(true);
-    wchar_t message[420]={};
+    wchar_t message[600]={};
     Sprintf(message,_countof(message),
-        L"Windows Restart Manager could not safely close Explorer "
-        L"(error %lu). No files have been replaced.\n\n"
-        L"Save your work and restart Windows before trying the upgrade, "
-        L"or choose No at the prompt to let Windows Installer handle "
-        L"the file-in-use warning.",err);
-    MessageBox(NULL,message,L"LegionShell setup",MB_OK|MB_ICONWARNING);
+        L"Windows could not gracefully close Explorer (Restart Manager "
+        L"error %lu). No files have been replaced.\n\n"
+        L"Would you like to continue using Windows Installer's normal "
+        L"Files in Use handling? Windows may ask to close applications "
+        L"or require a restart to complete the upgrade.\n\n"
+        L"Yes: continue with Windows Installer.\n"
+        L"No: cancel this upgrade without changing the installation.",err);
+    int fallbackChoice=MessageBox(NULL,message,L"LegionShell setup",
+        MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2);
+    if (fallbackChoice==IDYES)
+        return true; // No active RM session; the MSI handles locked files.
     if (cancelled) *cancelled=true;
     return false;
 }
