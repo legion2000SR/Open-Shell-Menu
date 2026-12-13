@@ -1,4 +1,53 @@
-# Open-Shell — L2K Fork v0.0.1
+# LegionShell — Release notes
+
+## LegionShell v0.0.5 — First rebranded prerelease
+
+**Published 13 December 2026 · Windows x64 · Independent community fork**
+
+LegionShell continues the work of **Classic Shell (Ivo Beltchev)** and the **Open-Shell team**. This is an independent fork maintained by `legion2000SR`, not an official Classic Shell or Open-Shell release. Their authorship, licences and copyright notices are preserved.
+
+## New LegionShell identity
+
+- New crimson, charcoal and silver **LegionShell shield** replaces the original clamshell in application resources and Windows icons.
+- Updated installer backgrounds and licence-page artwork; renamed the installer, Start-menu shortcuts, settings windows, updater, temperature tray tooltips and System Information viewer.
+- Kept the historical **Classic Explorer** and **Classic IE** feature names and the original contributor credits.
+- Preserved MSI UpgradeCodes, internal executable names, Windows integration identifiers, settings/registry keys and the existing `Program Files\Open-Shell` directory to support upgrades from L2K builds. The source repository URL has not changed.
+
+## Built-in CPU and GPU temperature monitoring
+
+**Included in v0.0.5 (originally introduced in the earlier L2K previews):**
+
+- Separate Windows **system-tray icons** show live CPU and GPU temperatures in **°C**, including sensor details on hover. An unavailable reading displays `--`; it is not replaced with an invented temperature.
+- Independent colour and visibility settings: **CPU blue** (`#3B82F6`) and **GPU neon green** (`#39FF14`) by default, with user-selectable colours.
+- Configurable **1–30-second polling**, warning threshold and warning colour, enable/disable controls, and Start-button context-menu toggle.
+- Right-click either temperature icon to open **System Information...**, show or hide readings, open LegionShell Settings, select **Restore missing CPU icon**, or **Refresh temperature tray icons**. Double-click opens System Information.
+- Monitoring runs in the bundled `NativeSensorHost.exe` using **LibreHardwareMonitorLib 0.9.6**, separate from Explorer's UI thread. No additional desktop monitoring application is required. Disabling monitoring stops sensor polling and removes both tray icons.
+
+### Optional PawnIO driver for CPU sensors
+
+- The x64 installer **bundles the official signed PawnIO 2.2.0 setup**, which may enable access to CPU temperature sensors. **PawnIO is not silently installed**.
+- If the CPU reading remains unavailable after three successful polls, LegionShell can offer the driver installation **once**. Installation requires the user's explicit agreement and **Windows UAC approval**. Declining leaves the GPU monitor working and suppresses repeated prompts; manual setup remains available via **Set up CPU sensor access (PawnIO)...** in the tray menu.
+- **Run temperature monitor as administrator...** can elevate only the sensor helper for the current session. Optionally, **Run temperature monitor as administrator at sign-in** creates a per-user scheduled task after explicit consent/UAC, so the helper can start elevated at subsequent logins. This requires an administrator Windows account. Neither Explorer nor the Start menu is elevated.
+- PawnIO and administrator access **do not guarantee** a CPU reading for every processor or Windows configuration. Missing CPU readings remain `--`. Diagnostics are stored locally at `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`, not uploaded.
+
+## Windows 11 usability and reliability
+
+- **System Information opens on the first click**, with a small prewarmed window, auto-sized columns and detailed hardware information loaded only when requested. The first-click correction was confirmed on a Windows 11 desktop before the rebrand.
+- The Overview displays **all detected graphics adapters**, including integrated and discrete GPUs. WMI inventory queries have bounded timeouts so an unresponsive provider need not freeze the viewer.
+- Improved Explorer restart and delayed-start recovery, taskbar-hook checks, Windows 11 multi-monitor support and mixed-DPI handling. Interactive verification across all hardware configurations is still ongoing.
+- The **Check for LegionShell updates...** menu command checks published releases in this fork's GitHub repository, not upstream Open-Shell or Windows Update. Since v0.0.5 is a **prerelease**, enable **Include pre-release versions** when appropriate.
+
+## Download, validation and known limitations
+
+Download **LegionShell-v0.0.5-Windows-x64.exe** and **SHA256SUMS.txt** from this GitHub Release. The release was produced by successful [Windows CI run #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150), which checked compilation, installer extraction, packaged sensor helper and MSI contents. This CI-published prerelease **is not SignPath-signed**.
+
+Back up customised settings before upgrading. A green CI run does not guarantee every CPU/GPU sensor, elevation-at-logon configuration, Explorer restart or Windows 11 display arrangement has been tested on a real desktop. The exact installer build number may differ from the `v0.0.5` public release tag to keep successive development MSI upgrades ordered.
+
+**More information:** [Complete changelog](https://github.com/legion2000SR/Open-Shell-Menu/blob/master/CHANGELOG.md) · [CPU/GPU monitoring and PawnIO guide](https://github.com/legion2000SR/Open-Shell-Menu/blob/master/Tools/TemperatureMonitor/README.md) · [Classic Shell](http://www.classicshell.net/) · [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu).
+
+---
+
+## Historical release notes — Open-Shell L2K Fork v0.0.1
 
 **First public preview · branded Windows x64 installer · 11 December 2026**
 
