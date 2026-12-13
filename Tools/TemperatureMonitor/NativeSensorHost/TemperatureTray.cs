@@ -8,6 +8,7 @@ using System.Threading;
 using System.Windows.Forms;
 using System.Security.Principal;
 using System.ComponentModel;
+using Microsoft.Win32.SafeHandles;
 using LibreHardwareMonitor.Hardware;
 
 // Actual Windows notification-area icons; no overlay, and no CLR in Explorer.
@@ -18,7 +19,7 @@ internal sealed class TemperatureTray : ApplicationContext
     // This lightweight, private per-session event lets the native Start
     // button show the existing prewarmed window in this process. No WMI
     // inventory or second managed process is needed until requested.
-    private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShow";
+    private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShowV2";
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private readonly Control systemInfoDispatcher = new();
@@ -88,6 +89,108 @@ internal sealed class TemperatureTray : ApplicationContext
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(IntPtr window, uint message,
         UIntPtr wParam, IntPtr lParam);
+
+    // The sensor helper may run elevated for PawnIO while StartMenu/Explorer
+    // must remain unelevated. An event created with the elevated token's
+    // default security descriptor can reject OpenEvent(EVENT_MODIFY_STATE)
+    // from the Start menu, so the first click launches a second, cold EXE.
+    // Create a medium-integrity, SAME-USER event instead. Signalling it only
+    // opens this read-only viewer; it grants no sensor/driver privileges.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventSecurityAttributes
+    {
+        internal int Length;
+        internal IntPtr SecurityDescriptor;
+        [MarshalAs(UnmanagedType.Bool)]
+        internal bool InheritHandle;
+    }
+
+    [DllImport("advapi32.dll", EntryPoint =
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateSecurityDescriptor(
+        string sddl, uint revision, out IntPtr descriptor, out uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateEventW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateEventWithSecurity(
+        ref EventSecurityAttributes attributes,
+        [MarshalAs(UnmanagedType.Bool)] bool manualReset,
+        [MarshalAs(UnmanagedType.Bool)] bool initialState, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    [DllImport("kernel32.dll", EntryPoint = "OpenEventW",
+        CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenSignalEvent(
+        uint desiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, string name);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetEvent", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SignalEvent(IntPtr handle);
+
+    [DllImport("kernel32.dll", EntryPoint = "CloseHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseSignalHandle(IntPtr handle);
+
+    private static EventWaitHandle CreateUserSignalEvent()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            string sid = identity.User?.Value ??
+                throw new InvalidOperationException("Current Windows user SID missing");
+            // Explicit same-user DACL; medium MIC label (no writes from low
+            // integrity) lets this user's normal Explorer signal an elevated
+            // helper. Keep it session-local and not inheritable.
+            string sddl = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" +
+                sid + ")S:(ML;;NW;;;ME)";
+            if (!CreateSecurityDescriptor(sddl, 1, out IntPtr descriptor, out _))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            try
+            {
+                var attributes = new EventSecurityAttributes
+                {
+                    Length = Marshal.SizeOf<EventSecurityAttributes>(),
+                    SecurityDescriptor = descriptor,
+                    InheritHandle = false
+                };
+                IntPtr native = CreateEventWithSecurity(
+                    ref attributes, false, false, SystemInfoShowEvent);
+                if (native == IntPtr.Zero)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+
+                var safe = new SafeWaitHandle(native, ownsHandle: true);
+                try
+                {
+                    // Attach the native secure event to the BCL wait type.
+                    var result = new EventWaitHandle(false, EventResetMode.AutoReset);
+                    result.SafeWaitHandle = safe;
+                    TemperatureDiagnostics.Log(
+                        "System Information event created with same-user medium-integrity access.");
+                    return result;
+                }
+                catch
+                {
+                    safe.Dispose();
+                    throw;
+                }
+            }
+            finally { LocalFree(descriptor); }
+        }
+        catch (Exception error)
+        {
+            // Keep temperature monitoring and the standalone viewer working
+            // on locked-down systems where custom named-event ACLs are denied.
+            TemperatureDiagnostics.Log(
+                "Medium-integrity System Information event unavailable: " + error);
+            return new EventWaitHandle(
+                false, EventResetMode.AutoReset, SystemInfoShowEvent);
+        }
+    }
 
     internal TemperatureTray(int parentPid, bool verifyMenuOnly = false, bool verifyIconsOnly = false)
     {
@@ -163,8 +266,7 @@ internal sealed class TemperatureTray : ApplicationContext
             {
                 SystemInformationForm.Prewarm();
                 _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
-                systemInfoShowEvent = new EventWaitHandle(
-                    false, EventResetMode.AutoReset, SystemInfoShowEvent);
+                systemInfoShowEvent = CreateUserSignalEvent();
                 systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
                     systemInfoShowEvent,
                     (_, timedOut) =>
@@ -345,7 +447,17 @@ internal sealed class TemperatureTray : ApplicationContext
         // show a window on the *first* signal, without another helper EXE.
         if (systemInfoShowEvent == null)
             return false;
-        systemInfoShowEvent.Set();
+        // Emulate the native low-privilege Start-menu's OpenEvent + SetEvent
+        // path, not the elevated owner's EventWaitHandle.Set convenience call.
+        IntPtr signalHandle = OpenSignalEvent(0x0002, false, SystemInfoShowEvent);
+        if (signalHandle == IntPtr.Zero)
+            return false;
+        try
+        {
+            if (!SignalEvent(signalHandle))
+                return false;
+        }
+        finally { CloseSignalHandle(signalHandle); }
         for (int attempt = 0; attempt < 40; attempt++)
         {
             Application.DoEvents();
