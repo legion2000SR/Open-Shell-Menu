@@ -3213,7 +3213,15 @@ static void InitStartMenuDLL( void )
 	}
 
 	HWND hwnd=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
-	LoadLibrary(L"StartMenuDLL.dll"); // keep the DLL from unloading
+	// Keep the current module loaded without searching for a DLL by name.
+	// LoadLibrary("StartMenuDLL.dll") performs a DLL search in Explorer's
+	// process context, which is unnecessary and can resolve the wrong file.
+	// FROM_ADDRESS acquires a reference to the DLL already executing this
+	// callback; unlike PIN it preserves the existing release/unload lifecycle.
+	HMODULE retainedModule=NULL;
+	if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+		(LPCWSTR)&HookInject,&retainedModule))
+		LogToFile(STARTUP_LOG,L"StartMenu DLL: failed to retain active module: 0x%08X",GetLastError());
 	if (hwnd) PostMessage(hwnd,WM_CLEAR,0,0); // tell the exe to unhook this hook
 	if (GetWinVersion()>=WIN_VER_WIN8)
 	{
