@@ -295,7 +295,7 @@ jobs:
             $database = $installer.OpenDatabase($msi.FullName, 0)
             try {
               foreach ($table in @('Feature', 'File', 'Component', 'Shortcut')) {
-                $view = $database.OpenView("SELECT * FROM `$table`")
+                $view = $database.OpenView("SELECT * FROM " + [char]96 + $table + [char]96)
                 try {
                   $view.Execute()
                   while ($row = $view.Fetch()) {
