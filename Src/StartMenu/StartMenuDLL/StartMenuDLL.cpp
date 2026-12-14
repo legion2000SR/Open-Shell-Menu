@@ -4401,37 +4401,27 @@ if (!g_bTrimHooks)
 						}
 						if (res==CMD_SYSTEM_INFORMATION)
 						{
-							// Reuse the System Information form prewarmed by our
-							// running sensor tray, if available. This avoids launching a
-							// second .NET process (and its cold-start delay) on first click.
-							// No elevation or synchronous wait is needed in Explorer.
-							bool shownByTray=false;
-							HANDLE showEvent=OpenEvent(EVENT_MODIFY_STATE,FALSE,
-								L"Local\\OpenShellL2KSystemInfoShowV2");
-							if (showEvent)
+							// Launch from the *foreground Start-menu process* on
+							// the original click. The old cross-process event
+							// could report SetEvent success while the elevated
+							// tray process could not acquire foreground focus:
+							// first click appeared to do nothing; the second
+							// activated the already-created window.
+							//
+							// A normal ShellExecute launch inherits Windows'
+							// user-initiated foreground permission and doesn't
+							// require the sensor tray or its elevation state.
+							// Hardware collection remains on demand.
+							wchar_t sensorHost[_MAX_PATH]={};
+							DWORD hostLen=GetModuleFileName(g_Instance,sensorHost,_countof(sensorHost));
+							if (hostLen && hostLen<_countof(sensorHost) &&
+								PathRemoveFileSpec(sensorHost) && PathAppend(sensorHost,L"NativeSensorHost.exe") &&
+								PathFileExists(sensorHost))
 							{
-								// The Start-button context menu is the foreground user
-								// action. Permit the tray helper to foreground the requested
-								// viewer after this event wakes its UI thread. Without
-								// foreground handoff, Windows can display it *behind* the
-								// menu until the user clicks the command a second time.
-								// Windows revokes this permission on later user input.
-								AllowSetForegroundWindow(ASFW_ANY);
-								shownByTray=SetEvent(showEvent)!=FALSE;
-								CloseHandle(showEvent);
-							}
-							if (!shownByTray)
-							{
-								// No active tray, or insufficient permission to signal it:
-								// retain the safe standalone read-only viewer.
-								wchar_t sensorHost[_MAX_PATH]={};
-								DWORD hostLen=GetModuleFileName(g_Instance,sensorHost,_countof(sensorHost));
-								if (hostLen && hostLen<_countof(sensorHost) &&
-									PathRemoveFileSpec(sensorHost) && PathAppend(sensorHost,L"NativeSensorHost.exe") &&
-									PathFileExists(sensorHost))
-								{
-									ShellExecute(NULL,L"open",sensorHost,L"--system-info",NULL,SW_SHOWNORMAL);
-								}
+								HINSTANCE result=ShellExecute(NULL,L"open",sensorHost,
+									L"--system-info",NULL,SW_SHOWNORMAL);
+								if ((INT_PTR)result<=32)
+									LogToFile(STARTUP_LOG,L"System Information launch failed: %Id",(INT_PTR)result);
 							}
 						}
 						if (res==CMD_SETTINGS)
