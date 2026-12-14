@@ -82,6 +82,15 @@ jobs:
             $releaseBaseline = 6
             Write-Host "Preparing LegionShell v0.0.6 hotfix: updater baseline is 6"
           }
+          # An explicitly published v0.0.7 hotfix should not advertise itself
+          # as an update after installation.
+          $dllSafetyHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.7]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $dllSafetyHotfixRequest -eq "true") {
+            $releaseBaseline = 7
+            Write-Host "Preparing LegionShell v0.0.7 DLL safety hotfix: updater baseline is 7"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -830,6 +839,70 @@ jobs:
             **Validation:** User confirmed build #333 fixes Explorer startup on their Windows 11 PC. Release is built again from master and checked by CI. This is a prerelease and is not code-signed by SignPath.
           files: |
             release/LegionShell-v0.0.6-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Explicit v0.0.7 safety hotfix; not published for ordinary pushes.
+  publish-legionshell-v007:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.7]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download hotfix installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum hotfix executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.7-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.7-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.7 hotfix
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.7
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.7 — DLL initialization and loading safety hotfix'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.7 hotfix
+
+            Improves Windows DLL initialization and module loading safety. Does not change the core Start menu's Explorer integration hooks.
+
+            - Moves worker-thread creation out of DllMain and the Windows loader lock.
+            - Uses InitOnceExecuteOnce to coordinate one-time worker startup.
+            - Retains the already loaded StartMenuDLL module by address rather than searching for a DLL with LoadLibrary by filename.
+            - Retains all existing Windows 11 Start menu, Explorer and multi-monitor behaviour in source.
+
+            **Validation:** PR #41 Windows build #337 passed CI. This release is rebuilt on master and only published if CI succeeds. The changes have not been confirmed to stop Loaris heuristic detections, nor tested on all Windows 11 configurations.
+
+            **Signing:** Standard GitHub CI builds are not Authenticode-signed. Use the SHA256SUMS.txt file to verify the downloaded EXE.
+          files: |
+            release/LegionShell-v0.0.7-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
