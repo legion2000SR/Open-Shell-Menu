@@ -91,6 +91,14 @@ jobs:
             $releaseBaseline = 7
             Write-Host "Preparing LegionShell v0.0.7 DLL safety hotfix: updater baseline is 7"
           }
+          # Explicitly approved Loaris compatibility and DLL safety hotfix.
+          $loarisHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.8]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $loarisHotfixRequest -eq "true") {
+            $releaseBaseline = 8
+            Write-Host "Preparing LegionShell v0.0.8: updater baseline is 8"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -903,6 +911,75 @@ jobs:
             **Signing:** Standard GitHub CI builds are not Authenticode-signed. Use the SHA256SUMS.txt file to verify the downloaded EXE.
           files: |
             release/LegionShell-v0.0.7-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Opt-in publishing for explicitly approved v0.0.8 Loaris compatibility hotfix.
+  publish-legionshell-v008:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.8]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download hotfix installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum hotfix executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.8-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.8-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.8 hotfix
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.8
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.8 — DLL safety and Loaris compatibility hotfix'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.8 — DLL safety and Loaris compatibility
+
+            This hotfix packages the previously merged Windows DLL safety improvements, alongside clearer release documentation following a user-reported clean Loaris Trojan Remover rescan.
+
+            ### Improvements
+            - Defer StartMenuDLL initialization worker startup until after DllMain returns, avoiding thread creation while the loader lock is held.
+            - Coordinate one-time initialization with InitOnceExecuteOnce.
+            - Retain the already loaded StartMenuDLL via GetModuleHandleEx by address rather than LoadLibrary searching for a filename.
+            - Retain v0.0.6 Windows 11 Explorer upgrade fixes and existing multi-monitor, Start menu and sensor functionality.
+
+            ### Antivirus false-positive results
+            Following these changes, the maintainer reported that Loaris no longer flagged StartMenu.exe or StartMenuDLL.dll on their test PC. This is a single user-reported rescan, not an independent antivirus certification or guarantee against all false positives. No antivirus bypass or exclusion is employed.
+
+            ### Release information
+            This follow-up packaging/documentation hotfix makes no further Explorer-hook architectural changes compared with v0.0.7. Windows CI must pass before release publication. Installer is not Authenticode-signed; SHA256SUMS.txt is supplied for integrity checks.
+
+            LegionShell is an independent fork of Classic Shell and Open-Shell, preserving original contributor attribution and licensing.
+          files: |
+            release/LegionShell-v0.0.8-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
