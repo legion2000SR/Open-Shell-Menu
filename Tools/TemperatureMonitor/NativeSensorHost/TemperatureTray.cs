@@ -299,7 +299,15 @@ internal sealed class TemperatureTray : ApplicationContext
                             systemInfoDispatcher.BeginInvoke((Action)(() =>
                             {
                                 if (!exiting)
-                                    SystemInformationForm.ShowWindow();
+                                {
+                                    // The Start-button's native context menu may still
+                                    // own foreground activation when its SetEvent reaches
+                                    // our UI thread. Showing immediately can leave the
+                                    // form behind Explorer until the second click.
+                                    // Use the same deferred first-click path as the tray
+                                    // context menu, which coalesces repeated requests.
+                                    SystemInformationForm.ShowAfterMenu();
+                                }
                             }));
                         }
                         catch (ObjectDisposedException) { /* tray exiting */ }
