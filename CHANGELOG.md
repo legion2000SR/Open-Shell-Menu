@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.0.8 — Windows DLL safety and Loaris compatibility hotfix (14 December 2026)
+
+This follow-up hotfix packages the DLL safety improvements already introduced in v0.0.7, with clearer release information following a successful user retest using **Loaris Trojan Remover**. The user reported that the updated LegionShell files **were no longer flagged** in their Loaris scan. This is one user-reported test result, **not** a guarantee against detections by other scanners or future database versions.
+
+### Security and reliability improvements
+
+- **Safer DLL initialization:** StartMenuDLL.dll no longer creates an initialization worker thread from DllMain under the Windows loader lock; InitOnceExecuteOnce coordinates lazy initialization.
+- **Safer module loading:** The Explorer integration path now uses address-based GetModuleHandleEx to retain the currently loaded module rather than LoadLibrary by DLL filename.
+- **Preserved functionality:** Windows 11 Start menu, Explorer integration, taskbar and multi-monitor support are maintained. Hooks necessary for these features remain.
+- **Prior hotfix retained:** v0.0.6 avoids unnecessary Explorer shutdown during upgrades and uses traditional Files in Use and reboot handling.
+
+### Antivirus clarification
+
+Previous **Loaris heuristic detections** on StartMenu.exe and StartMenuDLL.dll were reported absent by the maintainer after installing the new build. We describe this as improved Loaris compatibility, not proof the application is malware-free or confirmation that one specific code change caused Loaris to change its result. No obfuscation, scanner bypass or antivirus exclusions were introduced.
+
+### Packaging and verification
+
+Released from master after successful Windows CI, providing a Windows x64 installer and SHA256SUMS.txt. Standard CI builds are not Authenticode-signed.
+
+**Release scope:** No new Explorer-hook architecture changes relative to v0.0.7. This is a follow-up packaging and documentation hotfix highlighting the validated Loaris retest and previous safety improvements.
+
+LegionShell remains an independent fork of Classic Shell and Open-Shell with original credits and licences preserved.
+
 ## Unreleased — user-approved Explorer upgrade preflight and narrow .rbf cleanup (13 December 2026)
 
 - Address live Windows 11 upgrade failures reporting **“The setup was unable to automatically close all requested applications”** despite successful MSI checks in clean CI: interactive EXE upgrades now offer an explicit **Yes / No / Cancel** Explorer preflight. With consent, the Windows Restart Manager API gracefully shuts down the current session's Explorer (no force-termination), then restarts/restores it after MSI completion or failure. A refusal or inability to close Explorer leaves the standard installer behaviour available, with a clear reboot/cancel path. Silent installs continue using standard MSI handling.
