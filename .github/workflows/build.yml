@@ -286,6 +286,43 @@ jobs:
             Write-Host "MSI SOURCE VERIFIED: $source"
           }
 
+      - name: Verify Classic IE is absent from MSI and installer payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($msi in @(Get-ChildItem 'Src/Setup/Temp' -Filter 'Setup*.msi' -File)) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $database = $installer.OpenDatabase($msi.FullName, 0)
+            try {
+              foreach ($table in @('Feature', 'File', 'Component', 'Shortcut')) {
+                $view = $database.OpenView("SELECT * FROM `$table`")
+                try {
+                  $view.Execute()
+                  while ($row = $view.Fetch()) {
+                    for ($i = 1; $i -le $row.FieldCount; $i++) {
+                      $value = [string]$row.StringData($i)
+                      if ($value -match 'ClassicIE|IESettings') {
+                        throw "Legacy Internet Explorer entry in $($msi.Name) / $table : $value"
+                      }
+                    }
+                  }
+                }
+                finally { $view.Close() }
+              }
+              Write-Host "CLASSIC IE REMOVAL VERIFIED: $($msi.Name)"
+            }
+            finally {
+              [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($database)
+              [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
+            }
+          }
+          foreach ($folder in @('Src/Setup/Output', 'Src/Setup/Output/x64', 'Src/Setup/Output/ARM64')) {
+            if (Test-Path $folder) {
+              $leftovers = @(Get-ChildItem -Path $folder -Filter 'ClassicIE*' -File)
+              if ($leftovers.Count -ne 0) { throw "Unexpected Classic IE binaries in $folder" }
+            }
+          }
+
       - name: Verify Explorer-aware MSI upgrade shutdown sequence
         shell: pwsh
         run: |
