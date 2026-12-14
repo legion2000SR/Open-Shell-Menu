@@ -99,6 +99,15 @@ jobs:
             $releaseBaseline = 8
             Write-Host "Preparing LegionShell v0.0.8: updater baseline is 8"
           }
+          # One-time v0.0.9 release combines Classic IE removal and the
+          # Windows 11 System Information first-click fix tested in build #343.
+          $classicIeHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.9]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $classicIeHotfixRequest -eq "true") {
+            $releaseBaseline = 9
+            Write-Host "Preparing LegionShell v0.0.9: updater baseline is 9"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -1034,6 +1043,80 @@ jobs:
             LegionShell is an independent fork of Classic Shell and Open-Shell, preserving original contributor attribution and licensing.
           files: |
             release/LegionShell-v0.0.8-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Publish v0.0.9 only for its explicitly approved master merge.
+  publish-legionshell-v009:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.9]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download hotfix installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum hotfix executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.9-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.9-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.9 hotfix
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.9
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.9 — Classic IE removal and System Information first-click hotfix'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.9 — Classic IE removal and System Information first-click fix
+
+            Removes the obsolete Classic IE feature from LegionShell, including its installer option, helper binaries, settings shortcuts, build projects and generated administrative policy resources across supported installer architectures.
+
+            ### Windows 11 reliability
+            - Restores the **verified build #343 first-click fix** for right-click Start → System Information, avoiding the previous unreliable cross-process event activation route.
+            - Launches the read-only System Information viewer directly when requested, independently of elevation state of the CPU/GPU sensor tray.
+            - Preserves the Start menu, Classic Explorer, CPU/GPU temperature monitor and Windows 11 Explorer integration.
+
+            ### Cleaner installer
+            - Stops building and packaging Classic IE binaries and its browser toolbar/BHO.
+            - Removes Classic IE from MSI features and settings shortcuts.
+            - Updates the localization resource generator to operate without the removed IE DLL.
+            - Adds CI checks for absence of Classic IE MSI components and regression of System Information launch.
+
+            ### Verification and installation notes
+            - Build #347 passed Windows CI on PR #44; the direct launch was separately confirmed on a real Windows 11 computer using build #343.
+            - This release is rebuilt on master and published only if its Windows CI build passes.
+            - Existing MSI-managed Classic IE components should be removed by an upgrade; migration from older installations should be verified on the target PC.
+            - Standard CI installers are not Authenticode-signed. SHA256SUMS.txt is included for integrity verification.
+
+            LegionShell is an independent continuation of Classic Shell / Open-Shell with original authorship and licensing retained.
+          files: |
+            release/LegionShell-v0.0.9-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
