@@ -266,7 +266,7 @@ int CalcMsiChecksum( wchar_t *const *params, int count )
 
 int MakeEnglishDll( wchar_t *const *params, int count )
 {
-	if (count<5) return 2;
+	if (count<4) return 2;
 
 	AttachConsole(ATTACH_PARENT_PROCESS);
 
@@ -310,7 +310,7 @@ int MakeEnglishDll( wchar_t *const *params, int count )
 	}
 
 	int res=1;
-	HMODULE hExplorer=NULL, hMenu=NULL, hIE=NULL;
+	HMODULE hExplorer=NULL, hMenu=NULL;
 	WORD language=MAKELANGID(LANG_ENGLISH,SUBLANG_ENGLISH_US);
 
 	// get version, strings and dialog from ClassicExplorer32.dll
@@ -408,31 +408,11 @@ int MakeEnglishDll( wchar_t *const *params, int count )
 		UpdateResource(hEn,RT_DIALOG,MAKEINTRESOURCE(id),language,pRes,SizeofResource(hMenu,hResInfo));
 	}
 
-	// get strings from ClassicIEDLL.dll
-	hIE=LoadLibraryEx(params[3],NULL,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-	if (!hIE)
-	{
-		Printf("Failed to open %S (err: %d)\n",params[3],GetLastError());
-		goto qqq;
-	}
-
-	// copy strings
-	for (int i=5000;i<6000;i+=16)
-	{
-		int id=i/16;
-		HRSRC hResInfo=FindResource(hIE,MAKEINTRESOURCE(id),RT_STRING);
-		if (!hResInfo) continue;
-		HGLOBAL hRes=LoadResource(hIE,hResInfo);
-		void *pRes=LockResource(hRes);
-		if (!pRes) continue;
-		UpdateResource(hEn,RT_STRING,MAKEINTRESOURCE(id),language,pRes,SizeofResource(hIE,hResInfo));
-	}
-
 	// get strings and dialog from Update.exe
-	hMenu=LoadLibraryEx(params[4],NULL,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+	hMenu=LoadLibraryEx(params[3],NULL,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
 	if (!hMenu)
 	{
-		Printf("Failed to open %S (err: %d)\n",params[4],GetLastError());
+		Printf("Failed to open %S (err: %d)\n",params[3],GetLastError());
 		goto qqq;
 	}
 
@@ -468,7 +448,6 @@ qqq:
 	}
 	if (hExplorer) FreeLibrary(hExplorer);
 	if (hMenu) FreeLibrary(hMenu);
-	if (hIE) FreeLibrary(hIE);
 
 	return res;
 }
@@ -906,7 +885,7 @@ static HRESULT CALLBACK TaskDialogCallback( HWND hwnd, UINT uNotification, WPARA
 // Usage:
 //   no parameters - saves a troubleshooting log
 //   crcmsi <msi path> // creates a file with checksum of all msi files
-//   makeEN <explorer dll> <start menu dll> <ie dll> <update exe> // extracts the localization resources and creates a sample en-US.DLL
+//   makeEN <explorer dll> <start menu dll> <update exe> // extracts localization resources without obsolete Classic IE
 //   extract <dll> <csv> // extracts the string table, the dialog text, and the L10N text from a DLL and stores it in a CSV
 //   extract en-us.dll <dll> <csv> // extracts the string table, the dialog text, and the L10N text from two DLL and stores it in a CSV
 //   import <dll> <csv> // replaces the string table in the DLL with the text from the CSV
