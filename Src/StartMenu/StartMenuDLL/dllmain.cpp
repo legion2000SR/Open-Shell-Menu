@@ -46,6 +46,7 @@ static int g_LoadDialogs[]=
 };
 
 static HANDLE g_DllInitThread;
+static INIT_ONCE g_DllInitOnce=INIT_ONCE_STATIC_INIT;
 
 static DWORD CALLBACK DllInitThread( void* )
 {
@@ -72,12 +73,20 @@ static DWORD CALLBACK DllInitThread( void* )
 	return 0;
 }
 
+// Avoid CreateThread inside DllMain while the Windows loader lock is held.
+// Initialise lazily on first use, once per process. Keep the existing worker
+// thread because loading translations involves COM and other DLL operations.
+static BOOL CALLBACK StartDllInitOnce( PINIT_ONCE, PVOID, PVOID* )
+{
+	g_DllInitThread=CreateThread(NULL,0,DllInitThread,NULL,0,NULL);
+	return g_DllInitThread!=NULL;
+}
+
 STARTMENUAPI void WaitDllInitThread( void )
 {
-	if (!g_DllInitThread)
+	if (!InitOnceExecuteOnce(&g_DllInitOnce,StartDllInitOnce,NULL,NULL) ||
+		!g_DllInitThread)
 	{
-		// Thread creation can fail under resource pressure. Avoid waiting on
-		// an invalid handle and keep Explorer responsive.
 		LogToFile(STARTUP_LOG,L"StartMenu DLL: initialization thread unavailable");
 		return;
 	}
@@ -92,7 +101,7 @@ extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpRe
 	{
 		LogToFile(STARTUP_LOG,L"StartMenu DLL: DLL_PROCESS_ATTACH");
 		g_Instance=hInstance;
-		g_DllInitThread=CreateThread(NULL,0,DllInitThread,NULL,0,NULL);
+		// No worker startup under the loader lock. WaitDllInitThread starts it on demand.
 	}
 	if (dwReason==DLL_PROCESS_DETACH)
 	{
