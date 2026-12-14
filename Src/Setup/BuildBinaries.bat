@@ -45,7 +45,7 @@ echo --- x86
 
 REM ********* Make en-US.dll
 cd ..
-..\build\bin\Release\Utility.exe makeEN ..\build\bin\Setup\ClassicExplorer32.dll ..\build\bin\Setup\StartMenuDLL.dll ..\build\bin\Setup\ClassicIEDLL_32.dll ..\build\bin\Release\Update.exe
+..\build\bin\Release\Utility.exe makeEN ..\build\bin\Setup\ClassicExplorer32.dll ..\build\bin\Setup\StartMenuDLL.dll ..\build\bin\Release\Update.exe
 @if ERRORLEVEL 1 exit /b 1
 
 ..\build\bin\Release\Utility.exe extract en-US.dll en-US.csv
@@ -59,8 +59,6 @@ REM ********* Copy binaries
 
 copy /B ..\..\build\bin\Setup\ClassicExplorer32.dll Output > nul
 copy /B ..\..\build\bin\Setup\ClassicExplorerSettings.exe Output > nul
-copy /B ..\..\build\bin\Setup\ClassicIEDLL_32.dll Output > nul
-copy /B ..\..\build\bin\Setup\ClassicIE_32.exe Output > nul
 copy /B ..\..\build\bin\Setup\StartMenu.exe Output > nul
 copy /B ..\..\build\bin\Setup\StartMenuDLL.dll Output > nul
 copy /B ..\..\build\bin\Setup\StartMenuHelper32.dll Output > nul
@@ -70,15 +68,11 @@ copy /B ..\..\build\bin\Release\SetupHelper.exe Output > nul
 copy /B ..\..\build\bin\Release\Utility.exe Output > nul
 
 copy /B ..\..\build\bin\SetupARM64\ClassicExplorer64.dll Output\ARM64 > nul
-copy /B ..\..\build\bin\SetupARM64\ClassicIEDLL_64.dll Output\ARM64 > nul
-copy /B ..\..\build\bin\SetupARM64\ClassicIE_64.exe Output\ARM64 > nul
 copy /B ..\..\build\bin\SetupARM64\StartMenu.exe Output\ARM64 > nul
 copy /B ..\..\build\bin\SetupARM64\StartMenuDLL.dll Output\ARM64 > nul
 copy /B ..\..\build\bin\SetupARM64\StartMenuHelper64.dll Output\ARM64 > nul
 
 copy /B ..\..\build\bin\Setup64\ClassicExplorer64.dll Output\x64 > nul
-copy /B ..\..\build\bin\Setup64\ClassicIEDLL_64.dll Output\x64 > nul
-copy /B ..\..\build\bin\Setup64\ClassicIE_64.exe Output\x64 > nul
 copy /B ..\..\build\bin\Setup64\StartMenu.exe Output\x64 > nul
 copy /B ..\..\build\bin\Setup64\StartMenuDLL.dll Output\x64 > nul
 copy /B ..\..\build\bin\Setup64\StartMenuHelper64.dll Output\x64 > nul
@@ -123,7 +117,6 @@ cd ..\Localization\English
 @if ERRORLEVEL 1 exit /b 1
 ..\..\..\build\bin\Setup\ClassicExplorerSettings.exe -saveadmx en-US
 @if ERRORLEVEL 1 exit /b 1
-..\..\..\build\bin\Setup\ClassicIE_32.exe -saveadmx en-US
 @if ERRORLEVEL 1 exit /b 1
 md en-US
 copy /B *.adml en-US > nul

@@ -40,7 +40,7 @@ The GitHub source and Releases URLs remain at [legion2000SR/Open-Shell-Menu](htt
 - Classic-style Start menus (including the single-column Classic layout) on supported Windows versions.
 - Customizable Start button, menu appearance, layouts and shortcuts.
 - File Explorer toolbar and classic status-bar enhancements.
-- Legacy features retained by upstream Open-Shell, subject to the Windows version (including the Windows 7 classic copy UI and historical Internet Explorer integrations).
+- Legacy Explorer-related features retained where compatible with the Windows version (including the Windows 7 classic copy UI). **Classic IE / Internet Explorer integration is no longer built or installed** by LegionShell; the Start menu and Classic Explorer are unaffected.
 
 ### Windows 11 compatibility and resilience (December 2026)
 
