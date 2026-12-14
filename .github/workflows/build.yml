@@ -261,6 +261,23 @@ jobs:
           if ($wmiTimeout.ExitCode -ne 0) { throw "WMI timeout test failed; hardware details may hang indefinitely" }
           Write-Host "WMI TIMEOUT VERIFIED: blocked child is terminated, UI can finish with partial data"
 
+      - name: Verify Start-button System Information uses tested direct launch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Get-Content 'Src/StartMenu/StartMenuDLL/StartMenuDLL.cpp' -Raw
+          $start = $source.IndexOf('if (res==CMD_SYSTEM_INFORMATION)')
+          $end = $source.IndexOf('if (res==CMD_SETTINGS)', $start)
+          if ($start -lt 0 -or $end -le $start) { throw 'System Information command missing' }
+          $handler = $source.Substring($start, $end - $start)
+          if (-not $handler.Contains('ShellExecute(NULL,L"open",sensorHost')) {
+            throw 'Regression: System Information does not use the tested direct launch'
+          }
+          if ($handler.Contains('OpenEvent(') -or $handler.Contains('SetEvent(')) {
+            throw 'Regression: System Information still relies on tray IPC'
+          }
+          Write-Host 'FIRST-CLICK PATH VERIFIED: direct launch retained from build #343'
+
       - name: Build installers
         shell: cmd
         env:
