@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — remove Classic IE from LegionShell (14 December 2026)
+
+- Remove the obsolete Internet Explorer toolbar/BHO feature from the installer feature list, including all x86, x64 and ARM64 ClassicIE binaries, IE Settings shortcuts, and IE-specific detection.
+- Stop building ClassicIE and ClassicIEDLL as part of OpenShell.sln. Remove their installer staging, translation-extraction input, ADMX generation and symbol archival steps.
+- Preserve Start Menu, Classic Explorer, update checker, temperature monitor, and System Information.
+- Add Windows CI checks to reject Classic IE feature, binary and shortcut references in every generated MSI and to verify the installer staging folders contain no ClassicIE binaries.
+- **Upgrade behaviour:** Windows Installer's major-upgrade mechanism should remove old MSI-managed IE components. Confirm on an existing v0.0.8 installation as well as clean Windows 11 installation; do not manually delete unrelated Internet Explorer settings or user files.
+- Previous ClassicIE source and historical localized documentation may remain in version control for project history; they are not part of released builds.
+
+
 ## v0.0.8 — Windows DLL safety and Loaris compatibility hotfix (14 December 2026)
 
 This follow-up hotfix packages the DLL safety improvements already introduced in v0.0.7, with clearer release information following a successful user retest using **Loaris Trojan Remover**. The user reported that the updated LegionShell files **were no longer flagged** in their Loaris scan. This is one user-reported test result, **not** a guarantee against detections by other scanners or future database versions.
