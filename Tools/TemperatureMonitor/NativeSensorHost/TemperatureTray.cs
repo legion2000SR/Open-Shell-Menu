@@ -1132,18 +1132,19 @@ internal sealed class TemperatureTray : ApplicationContext
         var reading = Volatile.Read(ref latest);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
+        int pixelSize = settings.Enabled && (settings.ShowCpu || settings.ShowGpu) ? GetSmallIconSize() : 16;
         UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState,
-            "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu);
+            "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu, pixelSize);
         UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState,
-            "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu);
+            "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu, pixelSize);
     }
 
     private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref string previous,
-        string kind, float? value, string sensorName, bool visible)
+        string kind, float? value, string sensorName, bool visible, int pixelSize)
     {
         if (!visible)
         {
-            icon.Visible = false;
+            if (icon.Visible) icon.Visible = false;
             return;
         }
 
@@ -1159,7 +1160,6 @@ internal sealed class TemperatureTray : ApplicationContext
             ? settings.CpuNumberColor : settings.GpuNumberColor;
         Color textColor = degrees >= settings.WarningThreshold
             ? settings.WarningColor : baseColor;
-        int pixelSize = GetSmallIconSize();
         string state = digits + "/" + textColor.ToArgb() + "/" + pixelSize;
         if (state != previous)
         {
@@ -1203,7 +1203,8 @@ internal sealed class TemperatureTray : ApplicationContext
         string tip = settings.ShowTooltip
             ? stableName + ": " + description + " (" + sensorName + ")"
             : stableName;
-        icon.Text = tip.Length > 120 ? tip[..120] : tip;
+        if (tip.Length > 120) tip = tip[..120];
+        if (!string.Equals(icon.Text, tip, StringComparison.Ordinal)) icon.Text = tip;
     }
 
     private static int GetSmallIconSize()
