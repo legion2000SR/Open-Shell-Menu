@@ -28,11 +28,7 @@
 CClassicExplorerModule _AtlModule;
 bool g_bLogLevel;
 
-void InitClassicCopyProcess( void );
-void InitClassicCopyThread( void );
-void FreeClassicCopyThread( void );
 
-bool g_bHookCopyThreads;
 bool g_bExplorerExe;
 LPCWSTR g_LoadedSettingsAtom;
 
@@ -144,10 +140,6 @@ extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpRe
 		{
 			SETTING_SHARE_OVERLAY,
 			SETTING_SHARE_EXPLORER,
-			SETTING_FILE_EXPLORER,
-			SETTING_REPLACE_FILE,
-			SETTING_REPLACE_FOLDER,
-			SETTING_MORE,
 			SETTING_WHITE_LIST,
 			SETTING_BLACK_LIST,
 		};
@@ -155,10 +147,6 @@ extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpRe
 		CSetting settings[]={
 			{L"ShareOverlay",CSetting::TYPE_BOOL,0,0,0},
 			{L"ShareExplorer",CSetting::TYPE_BOOL,0,0,1},
-			{L"FileExplorer",CSetting::TYPE_BOOL,0,0,1},
-			{L"ReplaceFileUI",CSetting::TYPE_BOOL,0,0,1},
-			{L"ReplaceFolderUI",CSetting::TYPE_BOOL,0,0,1},
-			{L"EnableMore",CSetting::TYPE_BOOL,0,0,0},
 			{L"ProcessWhiteList",CSetting::TYPE_STRING,0,0,L""},
 			{L"ProcessBlackList",CSetting::TYPE_STRING,0,0,L""},
 			{NULL}
@@ -168,22 +156,12 @@ extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpRe
 		GetModuleFileName(NULL,path,_countof(path));
 		const wchar_t *exe=PathFindFileName(path);
 		g_bExplorerExe=(_wcsicmp(exe,L"explorer.exe")==0 || _wcsicmp(exe,L"verclsid.exe")==0);
-		bool bReplaceUI=false;
-		if (GetWinVersion()<=WIN_VER_WIN7)
-		{
-			settings[SETTING_REPLACE_FILE].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
-			settings[SETTING_REPLACE_FOLDER].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
-			settings[SETTING_MORE].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
-			bReplaceUI=(GetSettingBool(settings[SETTING_REPLACE_FILE]) || GetSettingBool(settings[SETTING_REPLACE_FOLDER]) || GetSettingBool(settings[SETTING_MORE]));
-		}
-
-		settings[SETTING_FILE_EXPLORER].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
 		if (_wcsicmp(exe,L"regsvr32.exe")!=0 && _wcsicmp(exe,L"msiexec.exe")!=0 && _wcsicmp(exe,L"ClassicExplorerSettings.exe")!=0 && !g_bExplorerExe)
 		{
 			// some arbitrary app
 			settings[SETTING_SHARE_OVERLAY].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
 			settings[SETTING_SHARE_EXPLORER].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
-			if ((!GetSettingBool(settings[SETTING_SHARE_OVERLAY]) || GetSettingBool(settings[SETTING_SHARE_EXPLORER])) && (!bReplaceUI || GetSettingBool(settings[SETTING_FILE_EXPLORER])))
+			if (!GetSettingBool(settings[SETTING_SHARE_OVERLAY]) || GetSettingBool(settings[SETTING_SHARE_EXPLORER]))
 				return FALSE;
 
 			settings[SETTING_WHITE_LIST].LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
@@ -238,21 +216,10 @@ extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpRe
 
 		g_LoadedSettingsAtom=(LPCWSTR)GlobalAddAtom(L"ClassicExplorer.LoadedSettings");
 
-		g_bHookCopyThreads=(bReplaceUI && (g_bExplorerExe || !GetSettingBool(settings[SETTING_FILE_EXPLORER])));
-		if (g_bHookCopyThreads)
-		{
-			InitClassicCopyProcess();
-			InitClassicCopyThread();
-		}
 
 		g_DllInitThread=CreateThread(NULL,0,DllInitThread,NULL,0,NULL);
 	}
 
-	if (dwReason==DLL_THREAD_ATTACH)
-	{
-		if (g_bHookCopyThreads)
-			InitClassicCopyThread();
-	}
 
 	if (dwReason==DLL_THREAD_DETACH)
 	{
@@ -260,8 +227,6 @@ extern "C" BOOL WINAPI DllMain( HINSTANCE hInstance, DWORD dwReason, LPVOID lpRe
 		if (pData)
 			LocalFree((HLOCAL)pData);
 		TlsSetValue(g_TlsIndex,NULL);
-		if (g_bHookCopyThreads)
-			FreeClassicCopyThread();
 	}
 
 	if (dwReason==DLL_PROCESS_DETACH)
