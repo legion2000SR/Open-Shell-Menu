@@ -29,7 +29,7 @@ The Windows CI-generated version number (e.g. `0.0.261`) is used for unique MSI 
 
 LegionShell follows this development lineage: **Classic Shell (Ivo Beltchev) → Open-Shell (the Open-Shell team) → LegionShell (legion2000SR)**. These earlier projects retain their individual credits and copyright notices. LegionShell uses its **own shield icon** rather than the original clamshell. The upstream [licences](LICENSE) and [original author notices](Src/LICENSE.txt) remain in force; this rebrand does not claim that LegionShell authored the original application.
 
-For reliable upgrades from existing L2K/Open-Shell installations, the **internal executable filenames** (`StartMenu.exe`, `Update.exe`, `NativeSensorHost.exe`), WiX **UpgradeCode**, per-user settings and registry keys, shell extension identifiers, AppUserModel IDs and **Program Files\\Open-Shell** installation directory remain unchanged. The **installed product display name**, Start-menu folder, taskbar/application icon, settings titles, update dialog and CPU/GPU tray tooltips instead use **LegionShell**. Existing pinned taskbar shortcuts or Windows 11 notification icon placement may require a refresh after the new icon is installed.
+For reliable upgrades from existing L2K/Open-Shell installations, the **internal executable filenames** (`StartMenu.exe`, `Update.exe`, `NativeSensorHost.exe`), WiX **UpgradeCode**, per-user settings and registry keys, shell extension identifiers, AppUserModel IDs remain unchanged. The **installed product display name**, Start-menu folder, taskbar/application icon, settings titles, update dialog and CPU/GPU tray tooltips instead use **LegionShell**. Existing pinned taskbar shortcuts or Windows 11 notification icon placement may require a refresh after the new icon is installed.
 
 The GitHub source and Releases URLs remain at [legion2000SR/Open-Shell-Menu](https://github.com/legion2000SR/Open-Shell-Menu) until a deliberate repository rename; the updater continues checking this fork's published releases, not upstream.
 
@@ -40,11 +40,11 @@ The GitHub source and Releases URLs remain at [legion2000SR/Open-Shell-Menu](htt
 - Classic-style Start menus (including the single-column Classic layout) on supported Windows versions.
 - Customizable Start button, menu appearance, layouts and shortcuts.
 - File Explorer toolbar and classic status-bar enhancements.
-- Legacy Explorer-related features retained where compatible with the Windows version (including the Windows 7 classic copy UI). **Classic IE / Internet Explorer integration is no longer built or installed** by LegionShell; the Start menu and Classic Explorer are unaffected.
+- Classic Explorer remains available for supported modern Windows versions; the Windows 7 classic copy replacement is no longer compiled. **Classic IE / Internet Explorer integration is no longer built or installed** by LegionShell; the Start menu and Classic Explorer are unaffected.
 
 ### Supported platforms and development policy
 
-LegionShell is developed primarily for Windows 11, with x64 as the primary tested architecture and ARM64 core-menu compatibility a development priority. Windows 10 remains a secondary compatibility target where practical; Windows 7, 8 and 8.1 are no longer supported targets. Existing legacy code may remain until its removal is tested safely. This policy does not imply that every Windows 11 build or ARM64 feature has been validated.
+LegionShell is developed primarily for Windows 11, with x64 as the primary tested architecture and ARM64 core-menu compatibility a development priority. Windows 10 remains a secondary compatibility target where practical; Windows 7, 8 and 8.1 are no longer supported; the installer requires Windows 10 or newer. Existing legacy code may remain until its removal is tested safely. This policy does not imply that every Windows 11 build or ARM64 feature has been validated.
 
 Prioritise Windows 11 Explorer recovery, multi-monitor and mixed-DPI correctness, taskbar integration, accessibility, native appearance, and measured latency and memory improvements. Preserve Windows security boundaries and existing user settings during upgrades. Do not claim performance gains or interactive compatibility solely from a successful server-based CI build.
 
@@ -94,6 +94,11 @@ Hardware inventory is read-only, stays local and is not transmitted. The single-
 
 ## Install and download
 
+New installations default to `C:\Program Files\LegionShell`. Upgrades from the standard `C:\Program Files\Open-Shell` path migrate automatically, retaining settings and existing eligible elevated sensor logon tasks. Custom installation paths are preserved. MSI removes its managed old files; the x64 migration helper removes empty legacy directories or renames unexpected remnants to a separate `LegionShell-legacy-backup-<id>` directory to avoid deleting personal files. Custom skins in that backup may need manual restoration. Locked files or migration failures may require a reboot or manual recovery. Do not delete the old folder before upgrading. The internal OpenShell registry names remain intentionally unchanged.
+
+Build #366 passed automated upgrade testing from v0.0.9, including absence of the old directory and sensor task retargeting. Live desktop upgrades and custom-file recovery still require device testing. Immersive is the default for new settings; high-contrast fallback and existing explicit skin preferences remain.
+
+
 Download published LegionShell builds from the [fork's Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases) and successfully built **development EXE installers** from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions). These are distinct from [upstream Open-Shell releases](https://github.com/Open-Shell/Open-Shell-Menu/releases). The new bundled sensor helper targets **Windows x64**. Back up your settings before replacing an existing Open-Shell installation; development artifacts are not public releases and have not necessarily received all interactive Windows 11 compatibility tests.
 
 Windows 11 may initially hide the temperature icons under the notification-area overflow menu; use Windows taskbar settings to show them.
@@ -118,7 +123,7 @@ The MSI requests the existing Start menu to exit, **waits for the original Start
 2. If CPU shows `--` while GPU works, inspect the local diagnostic log at `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`.
 3. If the application offers **Set up CPU sensor access (PawnIO)...**, review the prompt. The existing x64 LegionShell installer includes a verified copy of the **official PawnIO 2.2.0 installer**, but the **system driver is never installed automatically**; it requires your consent and Windows UAC approval. A manual setup option is available in the tray context menu.
 4. If CPU hardware access still requires elevation, **Run temperature monitor as administrator...** elevates **only the sensor helper for that session**—not Explorer or the main Start menu.
-5. For optional elevation at future interactive sign-ins, select **Run temperature monitor as administrator at sign-in** in the Temperature Monitor settings. After confirmation and initial UAC approval, it creates a per-user, highest-privilege Windows Task Scheduler logon task, without storing a password. This is intended for administrator accounts with Open-Shell installed under protected Program Files; successful reboot behaviour has not yet been fully verified on hardware.
+5. For optional elevation at future interactive sign-ins, select **Run temperature monitor as administrator at sign-in** in the Temperature Monitor settings. After confirmation and initial UAC approval, it creates a per-user, highest-privilege Windows Task Scheduler logon task, without storing a password. This is intended for administrator accounts with LegionShell installed under protected Program Files; successful reboot behaviour has not yet been fully verified on hardware.
 
 **Security and uninstall:** The PawnIO payload is checked during packaging against its pinned hash and Authenticode signature. LegionShell does not disable Windows security features or grant unrestricted access to the PawnIO driver. **Disable the elevated-at-sign-in option before uninstalling** to remove its per-user scheduled task. Removing Open-Shell does not automatically uninstall the shared PawnIO system driver.
 
