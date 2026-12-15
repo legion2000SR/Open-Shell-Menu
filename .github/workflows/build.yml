@@ -631,7 +631,7 @@ jobs:
             if (Test-Path $log) { Get-Content $log -Tail 120 }
             throw "Open-Shell installer failed with exit code $($proc.ExitCode)"
           }
-          $appFolder = Join-Path $env:ProgramFiles 'Open-Shell'
+          $appFolder = Join-Path $env:ProgramFiles 'LegionShell'
           foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
             $candidate = Join-Path $appFolder $name
             if (!(Test-Path -Path $candidate -PathType Leaf)) {
