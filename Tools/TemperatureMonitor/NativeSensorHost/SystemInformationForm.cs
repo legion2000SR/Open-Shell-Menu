@@ -23,6 +23,7 @@ internal sealed class SystemInformationForm : Form
     private readonly TableLayoutPanel navigation = new() { Dock = DockStyle.Top, Height = 34, RowCount = 1, ColumnCount = 8, Margin = Padding.Empty, Padding = Padding.Empty };
     private readonly List<Panel> sections = new();
     private readonly List<Button> navigationButtons = new();
+    private readonly Dictionary<ListView, Panel> darkHeaders = new();
     private Panel? selectedPage;
     private static readonly Color Canvas = Color.FromArgb(18, 18, 20);
     private static readonly Color Surface = Color.FromArgb(29, 29, 32);
@@ -84,15 +85,8 @@ internal sealed class SystemInformationForm : Form
         list.BorderStyle = BorderStyle.None;
         list.GridLines = false;
         list.OwnerDraw = true;
+        list.HeaderStyle = ColumnHeaderStyle.None;
         list.HandleCreated += (_, _) => SetWindowTheme(list.Handle, "DarkMode_Explorer", null);
-        list.DrawColumnHeader += (_, e) =>
-        {
-            using var brush = new SolidBrush(Canvas);
-            e.Graphics.FillRectangle(brush, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", list.Font,
-                Rectangle.Inflate(e.Bounds, -6, 0), Muted,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        };
         list.DrawItem += (_, e) => { if (list.View != View.Details) e.DrawDefault = true; };
         list.DrawSubItem += (_, e) =>
         {
@@ -193,6 +187,23 @@ internal sealed class SystemInformationForm : Form
             list.Columns.Add("Property", 175);
             list.Columns.Add("Value", 350);
             page.Controls.Add(list);
+            if (dark)
+            {
+                var header = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Canvas };
+                header.Paint += (_, e) =>
+                {
+                    int split = list.Columns[0].Width;
+                    TextRenderer.DrawText(e.Graphics, "Property", list.Font,
+                        new Rectangle(6, 0, Math.Max(0, split - 12), header.Height), Muted,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    TextRenderer.DrawText(e.Graphics, "Value", list.Font,
+                        new Rectangle(split + 6, 0, Math.Max(0, header.Width - split - 12), header.Height), Muted,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                };
+                page.Controls.Add(header);
+                darkHeaders.Add(list, header);
+                list.SizeChanged += (_, _) => FillValueColumn(list);
+            }
             int index = sections.Count;
             sections.Add(page);
             pages.Controls.Add(page);
@@ -200,7 +211,8 @@ internal sealed class SystemInformationForm : Form
             {
                 Text = section, Dock = DockStyle.Fill, Margin = Padding.Empty,
                 FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
-                AutoEllipsis = true, AccessibleName = section
+                AutoEllipsis = false, AccessibleName = section,
+                TextAlign = ContentAlignment.MiddleCenter, Padding = Padding.Empty
             };
             tab.FlatAppearance.BorderSize = 0;
             if (dark)
@@ -218,9 +230,10 @@ internal sealed class SystemInformationForm : Form
             }
             tab.Click += (_, _) => SelectSection(index);
             navigationButtons.Add(tab);
-            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5f));
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, section == "Motherboard" ? 16f : 12f));
             navigation.Controls.Add(tab, index, 0);
         }
+        navigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         SelectSection(0);
         // First-show activation must happen AFTER the context menu closes.
         // Merely posting BeginInvoke can run before the shell/notify menu has
@@ -372,10 +385,18 @@ internal sealed class SystemInformationForm : Form
     // The selected tab determines a modest content-fitting size. Long paths
     // and hardware names are capped and remain available in row tooltips.
     // Do not silently undo a size the user has chosen by dragging the frame.
+    private void FillValueColumn(ListView list)
+    {
+        if (list.Columns.Count < 2 || list.ClientSize.Width < 1) return;
+        int width = Math.Max(1, list.ClientSize.Width - list.Columns[0].Width);
+        if (list.Columns[1].Width != width) list.Columns[1].Width = width;
+        if (darkHeaders.TryGetValue(list, out var header)) header.Invalidate();
+    }
+
     private void FitSelectedTab()
     {
         var page = selectedPage;
-        if (IsDisposed || page == null || page.Controls.Count != 1)
+        if (IsDisposed || page == null || page.Controls.Count == 0)
             return;
         if (page.Controls[0] is not ListView list || list.Columns.Count < 2)
             return;
@@ -396,7 +417,8 @@ internal sealed class SystemInformationForm : Form
         propertyWidth = Math.Clamp(propertyWidth, 140, 240);
         valueWidth = Math.Clamp(valueWidth, 190, 510);
         list.Columns[0].Width = propertyWidth;
-        list.Columns[1].Width = Math.Max(valueWidth, list.ClientSize.Width - propertyWidth - SystemInformation.VerticalScrollBarWidth);
+        if (dark) FillValueColumn(list);
+        else list.Columns[1].Width = Math.Max(valueWidth, list.ClientSize.Width - propertyWidth);
 
         if (!Visible || !IsHandleCreated || manuallySized ||
             WindowState != FormWindowState.Normal ||
@@ -735,7 +757,7 @@ internal sealed class SystemInformationForm : Form
     private static string FormatTab(Panel page)
     {
         var lines = new List<string> { "LegionShell - System Information", "[" + page.Text + "]" };
-        if (page.Controls.Count == 1 && page.Controls[0] is ListView list)
+        if (page.Controls.Count > 0 && page.Controls[0] is ListView list)
             foreach (ListViewItem item in list.Items)
                 if (item.SubItems.Count > 1)
                     lines.Add(item.Text + ": " + item.SubItems[1].Text);
