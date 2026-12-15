@@ -42,6 +42,12 @@ The GitHub source and Releases URLs remain at [legion2000SR/Open-Shell-Menu](htt
 - File Explorer toolbar and classic status-bar enhancements.
 - Legacy Explorer-related features retained where compatible with the Windows version (including the Windows 7 classic copy UI). **Classic IE / Internet Explorer integration is no longer built or installed** by LegionShell; the Start menu and Classic Explorer are unaffected.
 
+### Supported platforms and development policy
+
+LegionShell is developed primarily for Windows 11, with x64 as the primary tested architecture and ARM64 core-menu compatibility a development priority. Windows 10 remains a secondary compatibility target where practical; Windows 7, 8 and 8.1 are no longer supported targets. Existing legacy code may remain until its removal is tested safely. This policy does not imply that every Windows 11 build or ARM64 feature has been validated.
+
+Prioritise Windows 11 Explorer recovery, multi-monitor and mixed-DPI correctness, taskbar integration, accessibility, native appearance, and measured latency and memory improvements. Preserve Windows security boundaries and existing user settings during upgrades. Do not claim performance gains or interactive compatibility solely from a successful server-based CI build.
+
 ### Windows 11 compatibility and resilience (December 2026)
 
 - Safer Explorer process and taskbar ownership validation before attaching hooks.
