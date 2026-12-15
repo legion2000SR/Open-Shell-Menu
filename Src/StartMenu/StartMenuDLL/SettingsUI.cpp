@@ -4442,17 +4442,17 @@ CSetting g_Settings[]={
 	{L"GlassOpacity",CSetting::TYPE_INT,IDS_GLASS_OPACITY,IDS_GLASS_OPACITY_TIP,DEFAULT_GLASS_OPACITY,0,L"EnableGlass"},
 
 {L"Skin",CSetting::TYPE_GROUP,IDS_SKIN_SETTINGS,0,0,CSetting::FLAG_BASIC|CSetting::FLAG_MENU_CLASSIC1,NULL,NULL,&g_SkinSettingsPanelClassic1},
-	{L"SkinC1",CSetting::TYPE_STRING,0,0,L"Windows Aero"},
+	{L"SkinC1",CSetting::TYPE_STRING,0,0,L"Immersive"},
 	{L"SkinVariationC1",CSetting::TYPE_STRING,0,0,L""},
 	{L"SkinOptionsC1",CSetting::TYPE_MULTISTRING,0,0,L""},
 
 {L"Skin",CSetting::TYPE_GROUP,IDS_SKIN_SETTINGS,0,0,CSetting::FLAG_BASIC|CSetting::FLAG_MENU_CLASSIC2,NULL,NULL,&g_SkinSettingsPanelClassic2},
-	{L"SkinC2",CSetting::TYPE_STRING,0,0,L"Windows Aero"},
+	{L"SkinC2",CSetting::TYPE_STRING,0,0,L"Immersive"},
 	{L"SkinVariationC2",CSetting::TYPE_STRING,0,0,L""},
 	{L"SkinOptionsC2",CSetting::TYPE_MULTISTRING,0,0,L""},
 
 {L"Skin7",CSetting::TYPE_GROUP,IDS_SKIN_SETTINGS,0,0,CSetting::FLAG_BASIC|CSetting::FLAG_MENU_WIN7,NULL,NULL,&g_SkinSettingsPanelWin7},
-	{L"SkinW7",CSetting::TYPE_STRING,0,0,L"Windows Aero"},
+	{L"SkinW7",CSetting::TYPE_STRING,0,0,L"Immersive"},
 	{L"SkinVariationW7",CSetting::TYPE_STRING,0,0,L""},
 	{L"SkinOptionsW7",CSetting::TYPE_MULTISTRING,0,0,L""},
 
@@ -5078,14 +5078,8 @@ void UpdateSettings( void )
 	{
 		const wchar_t *skin12, *skin3;
 		const wchar_t *options1=L"", *options2=L"", *options3=L"";
-		bool bClassic;
-		if (GetWinVersion()<WIN_VER_WIN8)
-			bClassic=!IsAppThemed();
-		else
-		{
-			HIGHCONTRAST contrast={sizeof(contrast)};
-			bClassic=(SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON));
-		}
+		HIGHCONTRAST contrast={sizeof(contrast)};
+		const bool bClassic=SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON);
 
 		if (bClassic)
 		{
@@ -5104,23 +5098,6 @@ void UpdateSettings( void )
 				options2=L"NO_ICONS=1\nUSER_IMAGE=1\nUSER_NAME=0\nCENTER_NAME=0\nSMALL_ICONS=0\nTHICK_BORDER=0\nSOLID_SELECTION=0\n";
 				options3=L"USER_IMAGE=1\nSMALL_ICONS=0\nTHICK_BORDER=0\nSOLID_SELECTION=0\n";
 			}
-		}
-		else if (GetWinVersion()<WIN_VER_WIN8)
-		{
-			BOOL comp=FALSE;
-			skin12=(SUCCEEDED(DwmIsCompositionEnabled(&comp)) && comp)?L"Windows Aero":L"Windows Basic";
-			skin3=L"Windows Aero";
-			options1=L"CAPTION=1\nUSER_IMAGE=0\nUSER_NAME=0\nCENTER_NAME=0\nSMALL_ICONS=0\nLARGE_FONT=0\nDISABLE_MASK=0\nWHITE_SUBMENUS=1\n";
-			options2=L"NO_ICONS=1\nUSER_IMAGE=1\nUSER_NAME=0\nCENTER_NAME=0\nSMALL_ICONS=0\nLARGE_FONT=0\nDISABLE_MASK=0\nWHITE_SUBMENUS=1\n";
-			options3=L"USER_IMAGE=1\nSMALL_ICONS=0\nLARGE_FONT=0\nDISABLE_MASK=0\nWHITE_SUBMENUS=1\n";
-		}
-		else if (GetWinVersion()<WIN_VER_WIN10)
-		{
-			skin12=L"Windows 8";
-			skin3=L"Windows 8";
-			options1=L"CAPTION=1\nUSER_IMAGE=0\nUSER_NAME=0\nCENTER_NAME=0\nSMALL_ICONS=0\nLARGE_FONT=0\nDISABLE_MASK=0\nOPAQUE=0\nWHITE_SUBMENUS=1\n";
-			options2=L"NO_ICONS=1\nUSER_IMAGE=1\nUSER_NAME=0\nCENTER_NAME=0\nSMALL_ICONS=0\nLARGE_FONT=0\nDISABLE_MASK=0\nOPAQUE=0\nGLASS_SHADOW=0\nBLACK_TEXT=0\nBLACK_FRAMES=0\nWHITE_SUBMENUS=1\n";
-			options3=L"USER_IMAGE=1\nSMALL_ICONS=0\nLARGE_FONT=0\nDISABLE_MASK=0\nOPAQUE=0\nGLASS_SHADOW=0\nBLACK_TEXT=0\nBLACK_FRAMES=0\nWHITE_SUBMENUS=1\n";
 		}
 		else
 		{

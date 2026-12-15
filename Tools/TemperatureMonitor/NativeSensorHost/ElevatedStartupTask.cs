@@ -121,6 +121,130 @@ internal static class ElevatedStartupTask
         }
     }
 
+    // Only retarget existing, enabled, product-owned interactive tasks.
+    // This installer entry point runs as SYSTEM after a successful MSI upgrade.
+    internal static bool MigrateLegacyTasks()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            if (!identity.IsSystem)
+                return false;
+            string executable = Path.GetFullPath(Environment.ProcessPath!);
+            string directory = Path.GetDirectoryName(executable)!;
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (!directory.Equals(Path.Combine(programFiles, "LegionShell"),
+                    StringComparison.OrdinalIgnoreCase) || !File.Exists(executable))
+                return false;
+            string legacy = Path.Combine(programFiles, "Open-Shell", "NativeSensorHost.exe");
+            Type comType = Type.GetTypeFromProgID("Schedule.Service")!;
+            dynamic scheduler = Activator.CreateInstance(comType)!;
+            scheduler.Connect();
+            dynamic root = scheduler.GetFolder("\\");
+            dynamic tasks = root.GetTasks(1);
+            bool success = true;
+            for (int i = 1; i <= (int)tasks.Count; i++)
+            {
+                try
+                {
+                    dynamic task = tasks.Item(i);
+                    string name = task.Name;
+                    if (!name.StartsWith(TaskPrefix, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string sid = new SecurityIdentifier(name.Substring(TaskPrefix.Length)).Value;
+                    dynamic definition = task.Definition;
+                    if ((int)definition.Principal.LogonType != 3 ||
+                        (int)definition.Principal.RunLevel != 1 ||
+                        (int)definition.Actions.Count != 1 ||
+                        (int)definition.Triggers.Count != 1)
+                        continue;
+                    string principal = definition.Principal.UserId;
+                    string principalSid = principal.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
+                        ? new SecurityIdentifier(principal).Value
+                        : ((SecurityIdentifier)new NTAccount(principal).Translate(typeof(SecurityIdentifier))).Value;
+                    if (!sid.Equals(principalSid, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    dynamic action = definition.Actions.Item(1);
+                    dynamic trigger = definition.Triggers.Item(1);
+                    if ((int)action.Type != 0 || (int)trigger.Type != 9 ||
+                        !string.Equals((string)action.Path, legacy, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals((string)action.Arguments, "--tray --scheduled", StringComparison.Ordinal))
+                        continue;
+                    string triggerUser = trigger.UserId;
+                    if (string.IsNullOrWhiteSpace(triggerUser))
+                        continue;
+                    string triggerSid = triggerUser.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
+                        ? new SecurityIdentifier(triggerUser).Value
+                        : ((SecurityIdentifier)new NTAccount(triggerUser).Translate(typeof(SecurityIdentifier))).Value;
+                    if (!sid.Equals(triggerSid, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    // Retain existing task definition, enabled state, principal and ACL.
+                    string sddl = task.GetSecurityDescriptor(7);
+                    action.Path = executable;
+                    action.WorkingDirectory = directory;
+                    // UPDATE | DONT_ADD_PRINCIPAL_ACE; no new task or credential.
+                    root.RegisterTaskDefinition(name, definition, 20, sid, null, 3, sddl);
+                }
+                catch (Exception error)
+                {
+                    success = false;
+                    TemperatureDiagnostics.Log("Legacy sensor task migration failed: " + error);
+                }
+            }
+            return success;
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Sensor startup migration failed: " + error);
+            return false;
+        }
+    }
+
+    // MSI removes its own files. Retire the old directory without following
+    // junctions or recursively deleting files that may belong to the user.
+    // Unowned remnants are preserved in a protected sibling backup, never
+    // loaded into the new application directory.
+    internal static bool RetireLegacyDirectory()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            if (!identity.IsSystem)
+                return false;
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string directory = Path.GetDirectoryName(Path.GetFullPath(Environment.ProcessPath!))!;
+            if (!directory.Equals(Path.Combine(programFiles, "LegionShell"), StringComparison.OrdinalIgnoreCase))
+                return false;
+            string legacy = Path.Combine(programFiles, "Open-Shell");
+            if (!Directory.Exists(legacy))
+                return true;
+            if ((File.GetAttributes(legacy) & FileAttributes.ReparsePoint) != 0)
+                return false;
+            // Only delete known empty directories, never recurse.
+            string skins = Path.Combine(legacy, "Skins");
+            if (Directory.Exists(skins) &&
+                (File.GetAttributes(skins) & FileAttributes.ReparsePoint) == 0 &&
+                !Directory.EnumerateFileSystemEntries(skins).Any())
+                Directory.Delete(skins, false);
+            if (!Directory.EnumerateFileSystemEntries(legacy).Any())
+            {
+                Directory.Delete(legacy, false);
+                return true;
+            }
+            // If MSI left custom skins or other unowned files, retain them
+            // in an isolated sibling directory rather than delete user data.
+            string backup = Path.Combine(programFiles, "LegionShell-legacy-backup-" + Guid.NewGuid().ToString("N"));
+            Directory.Move(legacy, backup);
+            TemperatureDiagnostics.Log("Preserved old Open-Shell remnants at " + backup);
+            return true;
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Legacy installation directory retirement failed: " + error);
+            return false;
+        }
+    }
+
     private static bool IsProtectedInstallLocation(string executable)
     {
         // A persistent elevated task must never point into an ordinary

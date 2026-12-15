@@ -307,7 +307,6 @@ END
 IDR_CLASSICEXPLORER     REGISTRY                "ClassicExplorer.rgs"
 IDR_EXPLORERBAND        REGISTRY                "ExplorerBand.rgs"
 IDR_EXPLORERBHO         REGISTRY                "ExplorerBHO.rgs"
-IDR_CLASSICCOPYEXT      REGISTRY                "ClassicCopyExt.rgs"
 IDR_SHAREOVERLAY        REGISTRY                "ShareOverlay.rgs"
 
 /////////////////////////////////////////////////////////////////////////////

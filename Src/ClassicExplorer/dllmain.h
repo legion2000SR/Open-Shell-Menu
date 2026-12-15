@@ -30,7 +30,7 @@ struct TlsData
 	class CExplorerBand *band;
 
 	// one hook for each copy thread
-	HHOOK copyHook;
+
 
 	// bCopyMultiFile is true if the first dialog in this thread is multi-file (IDD_FILEMULTI)
 	// if so, all the rest are multi-file. this makes the UI consistent (like the position of the Yes button doesn't change)
