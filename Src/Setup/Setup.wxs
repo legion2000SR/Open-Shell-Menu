@@ -675,6 +675,9 @@
 			<Custom Action="LegacyDefaultPathSlash" After="LegacyDefaultPath">1</Custom>
 			<Custom Action="PreservePreviousInstallPath" Before="CostInitialize"><![CDATA[NOT APPLICATIONFOLDER AND LEGACYINSTALLPATH AND (Installed OR NOT (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH))]]></Custom>
 		</InstallUISequence>
+		<?if $(var.x64)=1 ?>
+		<CustomAction Id="MigrateSensorStartupTasks" FileKey="NativeSensorHost.exe" ExeCommand="--migrate-startup-tasks" Execute="commit" Impersonate="no" Return="ignore" />
+		<?endif ?>
 		<CustomAction Id="LaunchStartMenu" Impersonate="yes" ExeCommand="" FileKey="StartMenu.exe" Return="asyncNoWait" />
 		<CustomAction Id="CloseStartMenu" Impersonate="yes" BinaryKey="SetupHelper.exe" Return="ignore" ExeCommand="exitSM" />
 		<WixVariable Id="WixUIBannerBmp" Value="..\Setup\banner.jpg" />
@@ -689,6 +692,9 @@
 			<Custom Action="PreservePreviousInstallPath" Before="CostInitialize"><![CDATA[NOT APPLICATIONFOLDER AND LEGACYINSTALLPATH AND (Installed OR NOT (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH))]]></Custom>
 			<RemoveExistingProducts After="InstallInitialize" />
 			<Custom Action="CloseStartMenu" Before="InstallValidate"><![CDATA[((!StartMenu=3) AND (&StartMenu=2)) OR PREVIOUSVERSIONSINSTALLED OR REINSTALL]]></Custom>
+			<?if $(var.x64)=1 ?>
+			<Custom Action="MigrateSensorStartupTasks" Before="InstallFinalize"><![CDATA[PREVIOUSVERSIONSINSTALLED AND NOT Installed AND &StartMenu=3 AND (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH)]]></Custom>
+			<?endif ?>
 			<Custom Action="LaunchStartMenu" After="InstallFinalize"><![CDATA[(!StartMenu=3 OR &StartMenu=3) AND NOT REMOVE AND NOSTART<>1]]></Custom>
 		</InstallExecuteSequence>
 		<Binary Id="SetupHelper.exe" SourceFile="Output\SetupHelper.exe" />
