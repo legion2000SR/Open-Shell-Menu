@@ -26,10 +26,12 @@ internal sealed class SystemInformationForm : Form
     };
     private readonly Button close = new() { Text = "Close", Width = 92, DialogResult = DialogResult.Cancel };
     private readonly Button refresh = new() { Text = "Refresh", Width = 92 };
-    private readonly Button copy = new() { Text = "Copy summary", Width = 115 };
+    private readonly Button copy = new() { Text = "Copy tab", Width = 115 };
     private CancellationTokenSource? request;
     private bool collecting;
     private bool manuallySized;
+    private System.Windows.Forms.Timer? activationRetry;
+    private int activationAttempts;
 
     internal sealed record Entry(string Category, string Property, string Value);
     private const int ProbeTimeoutSeconds = 4;
@@ -77,7 +79,7 @@ internal sealed class SystemInformationForm : Form
         Controls.Add(bottom);
         close.Click += (_, _) => Close();
         refresh.Click += async (_, _) => await ReloadAsync();
-        copy.Click += (_, _) => CopySummary();
+        copy.Click += (_, _) => CopySelectedTab();
 
         foreach (string section in new[]
         {
@@ -109,6 +111,7 @@ internal sealed class SystemInformationForm : Form
             if (IsDisposed || !Visible)
                 return;
             ActivateForUserRequest();
+            ScheduleActivationRetry();
         }));
         Shown += async (_, _) =>
         {
@@ -117,6 +120,9 @@ internal sealed class SystemInformationForm : Form
         };
         FormClosed += (_, _) =>
         {
+            activationRetry?.Stop();
+            activationRetry?.Dispose();
+            activationRetry = null;
             request?.Cancel();
             request?.Dispose();
             request = null;
@@ -189,6 +195,7 @@ internal sealed class SystemInformationForm : Form
             current.Show();
         current.FitSelectedTab();
         current.ActivateForUserRequest();
+        current.ScheduleActivationRetry();
     }
 
     // On Windows 11 the first request can arrive from Explorer/StartMenu or
@@ -217,6 +224,29 @@ internal sealed class SystemInformationForm : Form
         TemperatureDiagnostics.Log("System Information activation: visible=" +
             Visible + ", focused=" + ContainsFocus + ", foreground=" +
             (Form.ActiveForm == this) + ", executable=" + Environment.ProcessPath);
+    }
+
+    // A context-menu owner can restore focus after our first Show/Activate.
+    // Retry briefly only for an explicit open request, never during polling.
+    private void ScheduleActivationRetry()
+    {
+        activationRetry ??= new System.Windows.Forms.Timer { Interval = 150 };
+        activationRetry.Tick -= RetryActivation;
+        activationRetry.Tick += RetryActivation;
+        activationAttempts = 0;
+        activationRetry.Stop();
+        activationRetry.Start();
+    }
+
+    private void RetryActivation(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !Visible || WindowState == FormWindowState.Minimized ||
+            ContainsFocus || ++activationAttempts > 3)
+        {
+            activationRetry?.Stop();
+            return;
+        }
+        ActivateForUserRequest();
     }
 
     // The selected tab determines a modest content-fitting size. Long paths
@@ -582,27 +612,50 @@ internal sealed class SystemInformationForm : Form
         return roundTrip.Any(e => e.Property == "Worker probe" && e.Value == "Ready");
     }
 
-    private void CopySummary()
+    private static string FormatTab(TabPage page)
     {
-        var lines = new List<string> { "LegionShell - System Information" };
-        foreach (TabPage page in tabs.TabPages)
-        {
-            lines.Add("");
-            lines.Add("[" + page.Text + "]");
-            var list = (ListView)page.Controls[0];
+        var lines = new List<string> { "LegionShell - System Information", "[" + page.Text + "]" };
+        if (page.Controls.Count == 1 && page.Controls[0] is ListView list)
             foreach (ListViewItem item in list.Items)
-                lines.Add(item.Text + ": " + item.SubItems[1].Text);
-        }
+                if (item.SubItems.Count > 1)
+                    lines.Add(item.Text + ": " + item.SubItems[1].Text);
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private void CopySelectedTab()
+    {
+        if (tabs.SelectedTab is not TabPage page)
+            return;
         try
         {
-            Clipboard.SetText(string.Join(Environment.NewLine, lines));
-            status.Text = "Summary copied. Review hardware details before sharing.";
+            Clipboard.SetText(FormatTab(page));
+            status.Text = page.Text + " copied. Review hardware details before sharing.";
         }
         catch (Exception error)
         {
-            TemperatureDiagnostics.Log("Could not copy system summary: " + error.GetType().Name);
+            TemperatureDiagnostics.Log("Could not copy system information tab: " + error.GetType().Name);
             status.Text = "Clipboard unavailable.";
         }
+    }
+
+    internal static bool VerifySelectedTabCopy()
+    {
+        using var viewer = new SystemInformationForm();
+        viewer.RenderEntries(new List<Entry>
+        {
+            new("Overview", "Operating system", "Test Windows"),
+            new("Processor", "Model", "Test CPU"),
+            new("Graphics", "Graphics adapter", "Test GPU"),
+            new("Graphics", "Driver version", "1.2.3")
+        });
+        viewer.tabs.SelectedTab = viewer.tabs.TabPages.Cast<TabPage>()
+            .Single(p => p.Text == "Graphics");
+        string copied = FormatTab(viewer.tabs.SelectedTab!);
+        return copied.Contains("[Graphics]") &&
+            copied.Contains("Graphics adapter: Test GPU") &&
+            copied.Contains("Driver version: 1.2.3") &&
+            !copied.Contains("[Overview]") && !copied.Contains("Test CPU") &&
+            !copied.Contains("Test Windows");
     }
 
     private static List<Entry> CollectProbe(int index)
@@ -632,8 +685,7 @@ internal sealed class SystemInformationForm : Form
                 break;
             case 2:
                 Query("Win32_VideoController", "Graphics",
-                    new[] { ("Name", "Graphics adapter"), ("DriverVersion", "Driver version"),
-                            ("VideoProcessor", "Processor") }, Add, CancellationToken.None);
+                    new[] { ("Name", "Graphics adapter"), ("DriverVersion", "Driver version") }, Add, CancellationToken.None);
                 break;
             case 3:
                 Query("Win32_BaseBoard", "Motherboard",

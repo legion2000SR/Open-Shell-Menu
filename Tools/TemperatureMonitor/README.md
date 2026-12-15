@@ -225,3 +225,7 @@ motherboard thermal-zone readings or distance-to-limit values.
 ## Installation directory migration
 
 Current development installers default to `C:\Program Files\LegionShell`. On x64 upgrades from the old standard directory, the installer attempts to retarget existing eligible elevated sensor logon tasks without creating new tasks or changing their principal, arguments or security descriptor. Existing per-user registry preferences remain under OpenShell. Build #366 passed the automated upgrade and task-action checks; actual sign-in and sensor readings still require hardware testing. If a task fails to migrate, reconfigure elevated startup using the existing settings and UAC approval.
+
+### System Information beta hotfix (v0.0.11)
+
+The Graphics tab lists each adapter and its driver version without a redundant processor row. **Copy tab** copies only the current pane. Explicit opening requests receive short, bounded activation retries; real Windows desktop foreground behaviour still needs testing. The selected-tab formatting regression is included in Windows CI.

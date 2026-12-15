@@ -15,6 +15,8 @@ A classic Windows Start menu, Explorer enhancements and integrated CPU/GPU monit
 
 ## L2K release update checker
 
+The v0.0.11 beta hotfix recognises the branded `LegionShell-vX.Y.Z-Windows-x64.exe` release assets. Enable **Include pre-release versions** to receive eligible betas. Earlier affected versions may need a manual upgrade from the Releases page.
+
 The bundled **LegionShell Update** tool checks releases published at [this fork's GitHub Releases page](https://github.com/legion2000SR/Open-Shell-Menu/releases), **not** upstream Open-Shell. Right-click the **LegionShell Start button → Check for LegionShell updates...** to open the update dialog and begin a manual check; **Check now** inside the updater does the same. The existing **Automatically check for new versions** setting controls background checks (normally weekly). This checks published fork releases, **not** Windows Update, and does not install anything without user action.
 
 By default the checker shows only stable, non-draft GitHub releases. Enable **Include pre-release versions** in LegionShell Update if you also want to be notified of preview releases. As of 12 December 2026, the fork's v0.0.4 release is marked **pre-release** on GitHub, so stable-only checks do not offer it.
@@ -82,6 +84,8 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
 
 ### System Information viewer (Windows 11 development builds)
+
+The v0.0.11 hotfix adds bounded first-open activation retries, displays each graphics adapter with its driver version without redundant processor rows, and makes **Copy tab** copy only the selected pane.
 
 Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
 
