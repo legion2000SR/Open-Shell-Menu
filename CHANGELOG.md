@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased — Windows 11-first cleanup and installation migration (15 December 2026)
+## v0.0.11 beta hotfix — prepared 15 December 2026
+
+- Recognise branded LegionShell release installers in the update checker, including opted-in prereleases.
+- Retry System Information activation briefly after an explicit opening request to address foreground focus races.
+- Remove redundant graphics processor rows; retain each adapter and driver version.
+- Copy tab copies only the selected pane; add an automated selected-tab formatting regression check.
+- Development build #373 passed CI; publication requires the master build to pass. Real-desktop foreground behaviour remains subject to testing.
+
+## v0.0.10 beta — Windows 11-first cleanup and installation migration (15 December 2026)
 
 - Require Windows 10 or newer; Windows 11 is the primary target. Correct MSI version detection using the Windows build registry property.
 - Default to `C:\Program Files\LegionShell`; migrate standard Open-Shell installations while retaining custom paths, settings and upgrade identifiers.
