@@ -106,8 +106,6 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="ClassicCopy.cpp" />
-    <ClCompile Include="ClassicCopyExt.cpp" />
     <ClCompile Include="ClassicExplorer.cpp" />
     <ClCompile Include="ClassicExplorer_i.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -125,7 +123,6 @@
     <Midl Include="ClassicExplorer.idl" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="ClassicCopyExt.rgs" />
     <None Include="ClassicExplorer.rgs" />
     <None Include="ClassicExplorer32.def" />
     <None Include="ClassicExplorer64.def" />
@@ -140,7 +137,6 @@
     <Text Include="..\Localization\English\ClassicExplorerADMX.txt" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="ClassicCopyExt.h" />
     <ClInclude Include="ClassicExplorer_h.h" />
     <ClInclude Include="dllmain.h" />
     <ClInclude Include="ExplorerBand.h" />
