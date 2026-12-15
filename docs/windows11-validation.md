@@ -42,3 +42,7 @@ See `Src/BUILDME.txt` and `.github/workflows/build.yml` for the current build pr
 ## Release gate
 
 Do not merge a Windows 11 compatibility change until CI passes and Windows VM smoke tests are recorded. Keep a rollback path for any code that runs inside Explorer.
+
+## Directory migration and legacy retirement
+
+Validate fresh installation to `C:\Program Files\LegionShell`, upgrade from v0.0.9 in the former Open-Shell directory, preservation of explicit custom install paths and skin settings, task retargeting, old-directory absence, custom-file backup, locked-file/reboot recovery and uninstall. Verify high-contrast and all classic layouts on Windows 11 and secondary Windows 10. Build #366 passed the automated standard-path upgrade; custom paths and live Explorer behaviour require separate testing. Older operating systems are unsupported; do not remove shared modern compatibility logic solely because its name refers to an older Windows version.
