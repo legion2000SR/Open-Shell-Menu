@@ -200,6 +200,51 @@ internal static class ElevatedStartupTask
         }
     }
 
+    // MSI removes its own files. Retire the old directory without following
+    // junctions or recursively deleting files that may belong to the user.
+    // Unowned remnants are preserved in a protected sibling backup, never
+    // loaded into the new application directory.
+    internal static bool RetireLegacyDirectory()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            if (!identity.IsSystem)
+                return false;
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string directory = Path.GetDirectoryName(Path.GetFullPath(Environment.ProcessPath!))!;
+            if (!directory.Equals(Path.Combine(programFiles, "LegionShell"), StringComparison.OrdinalIgnoreCase))
+                return false;
+            string legacy = Path.Combine(programFiles, "Open-Shell");
+            if (!Directory.Exists(legacy))
+                return true;
+            if ((File.GetAttributes(legacy) & FileAttributes.ReparsePoint) != 0)
+                return false;
+            // Only delete known empty directories, never recurse.
+            string skins = Path.Combine(legacy, "Skins");
+            if (Directory.Exists(skins) &&
+                (File.GetAttributes(skins) & FileAttributes.ReparsePoint) == 0 &&
+                !Directory.EnumerateFileSystemEntries(skins).Any())
+                Directory.Delete(skins, false);
+            if (!Directory.EnumerateFileSystemEntries(legacy).Any())
+            {
+                Directory.Delete(legacy, false);
+                return true;
+            }
+            // If MSI left custom skins or other unowned files, retain them
+            // in an isolated sibling directory rather than delete user data.
+            string backup = Path.Combine(programFiles, "LegionShell-legacy-backup-" + Guid.NewGuid().ToString("N"));
+            Directory.Move(legacy, backup);
+            TemperatureDiagnostics.Log("Preserved old Open-Shell remnants at " + backup);
+            return true;
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Legacy installation directory retirement failed: " + error);
+            return false;
+        }
+    }
+
     private static bool IsProtectedInstallLocation(string executable)
     {
         // A persistent elevated task must never point into an ordinary
