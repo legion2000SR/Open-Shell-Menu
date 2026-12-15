@@ -5,7 +5,9 @@ using LibreHardwareMonitor.Hardware;
 // Installer-only migration of existing elevated tasks; never create a new task.
 if (args.Contains("--migrate-startup-tasks", StringComparer.OrdinalIgnoreCase))
 {
-    Environment.ExitCode = ElevatedStartupTask.MigrateLegacyTasks() ? 0 : 1;
+    bool tasksMigrated = ElevatedStartupTask.MigrateLegacyTasks();
+    bool directoryRetired = ElevatedStartupTask.RetireLegacyDirectory();
+    Environment.ExitCode = tasksMigrated && directoryRetired ? 0 : 1;
     return;
 }
 
