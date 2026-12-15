@@ -34,7 +34,7 @@
 		<?if $(var.x64)=1 ?>
 		<Condition Message="!(loc.Error64bit)">NOT (WIX_NATIVE_MACHINE AND WIX_NATIVE_MACHINE="43620")</Condition>
 		<?endif ?>
-		<Condition Message="LegionShell requires Windows 10 or Windows 11.">Installed OR (VersionNT &gt;= 1000 OR (VersionNT = 603 AND WindowsBuild &gt;= 10240))</Condition>
+		<Condition Message="LegionShell requires Windows 10 or Windows 11.">Installed OR (VersionNT &gt;= 1000 OR (VersionNT = 603 AND WINDOWSBUILDNUM &gt;= 10240))</Condition>
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="$(var.CS_PROGRAM_FILES)" Name="PFiles">
 				<!-- Keep the existing physical path for in-place upgrades, saved settings, shell extensions and third-party scripts. -->
