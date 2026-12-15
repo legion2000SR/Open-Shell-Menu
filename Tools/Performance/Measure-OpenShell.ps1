@@ -18,7 +18,9 @@ param(
     [ValidateRange(1, 300)][int]$IdleSamples = 20,
     [ValidateRange(100, 10000)][int]$SampleIntervalMs = 500,
     [ValidateRange(100, 10000)][int]$OpenTimeoutMs = 2000,
-    [string]$OutputDirectory = '.\perf-results'
+    [string]$OutputDirectory = '.\perf-results',
+    [string]$BuildLabel = 'unspecified',
+    [ValidateRange(0,100)][int]$WarmupIterations = 10
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +59,7 @@ namespace L2KPerf {
 }
 
 function Read-Stats {
-    $procs = @(Get-Process -Name StartMenu -ErrorAction SilentlyContinue)
+    $procs = @(Get-Process -Name StartMenu -ErrorAction SilentlyContinue | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId)
     if ($procs.Count -eq 0) { throw 'StartMenu.exe is not running.' }
     $private = [long]0; $working = [long]0; $handles = 0; $threads = 0; $cpu = [double]0
     foreach ($p in $procs) {
@@ -96,16 +98,29 @@ function Get-Percentile([double[]]$sorted, [double]$percentile) {
 
 # Establish a quiet, reproducible state. Do not close user applications.
 if ([L2KPerf.Native]::MenuVisible()) { throw 'Close the Open-Shell menu before benchmarking.' }
+$session = (Get-Process -Id $PID).SessionId
+$process = @(Get-Process StartMenu | Where-Object SessionId -eq $session)
+if ($process.Count -ne 1) { throw 'Expected one StartMenu process in current session.' }
+$binary = $process[0].Path
+$installDir = Split-Path -Parent $binary
+$binaryHash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
+$installedBytes = (Get-ChildItem -LiteralPath $installDir -File -Recurse -ErrorAction Stop | Measure-Object Length -Sum).Sum
+$cpuName = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+$os = Get-CimInstance Win32_OperatingSystem
 $baseline = Read-Stats
+$idleWatch = [Diagnostics.Stopwatch]::StartNew()
 $idle = @()
 for ($i = 0; $i -lt $IdleSamples; $i++) {
     $idle += Read-Stats
     Start-Sleep -Milliseconds $SampleIntervalMs
 }
 
+$idleWatch.Stop()
+$idleEnd = Read-Stats
+$idleCpu = [math]::Round(100 * ($idleEnd.CpuSeconds - $baseline.CpuSeconds) / $idleWatch.Elapsed.TotalSeconds / [Environment]::ProcessorCount, 4)
 $latencies = [System.Collections.Generic.List[double]]::new()
 $measurements = @()
-for ($i = 1; $i -le $Iterations; $i++) {
+for ($i = 1; $i -le ($Iterations + $WarmupIterations); $i++) {
     if ([L2KPerf.Native]::MenuVisible()) { throw "Menu still visible before trial $i. Close it and retry." }
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     [L2KPerf.Native]::CtrlEsc()
@@ -119,8 +134,10 @@ for ($i = 1; $i -le $Iterations; $i++) {
         [L2KPerf.Native]::Escape()
         throw "Trial ${i}: Open-Shell menu did not become visible within $OpenTimeoutMs ms. Verify Ctrl+Esc opens Open-Shell (not Windows Start), the interactive session, and the Start menu configuration. No latency result was recorded."
     }
-    $latencies.Add($sw.Elapsed.TotalMilliseconds)
-    $measurements += Read-Stats
+    if ($i -gt $WarmupIterations) {
+        $latencies.Add($sw.Elapsed.TotalMilliseconds)
+        $measurements += (Read-Stats | Select-Object *, @{Name='LatencyMs';Expression={$sw.Elapsed.TotalMilliseconds}})
+    }
     [L2KPerf.Native]::Escape()
     $closed = $false
     $closeWatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -134,7 +151,17 @@ for ($i = 1; $i -le $Iterations; $i++) {
 $orderedTimes = [double[]]@($latencies | Sort-Object)
 $final = Read-Stats
 $summary = [ordered]@{
-    Benchmark = 'Open-Shell L2K Fork interactive menu visible latency'
+    Benchmark = 'LegionShell / upstream Open-Shell interactive menu visible latency'
+    BuildLabel = $BuildLabel
+    BinarySHA256 = $binaryHash
+    BinaryVersion = (Get-Item -LiteralPath $binary).VersionInfo.FileVersion
+    CPU = $cpuName
+    LogicalProcessors = [Environment]::ProcessorCount
+    OSVersion = $os.Version
+    OSBuild = $os.BuildNumber
+    InstalledMiB = [math]::Round($installedBytes / 1MB, 3)
+    IdleCpuPercent = $idleCpu
+    WarmupIterations = $WarmupIterations
     Timestamp = (Get-Date).ToString('o')
     Iterations = $Iterations
     IdleSamples = $IdleSamples
