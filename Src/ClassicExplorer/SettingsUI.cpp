@@ -604,9 +604,7 @@ void UpdateSettings( void )
 	UpdateSetting(L"UpIconSize",CComVariant((dpi>=120)?36:30),false);
 	FindSetting(L"UpHotkey2")->pLinkTo=FindSetting(L"UpHotkey");
 
-	if (GetWinVersion()>=WIN_VER_WIN8)
-	{
-		// Windows 8
+
 		HideSettingGroup(L"StatusBar",true);
 			HideSetting(L"ShowFreeSpace",true);
 			FindSetting(L"ShowFreeSpace2")->pLinkTo=FindSetting(L"ShowFreeSpace");
@@ -628,18 +626,6 @@ void UpdateSettings( void )
 		{
 			FindSetting(L"TreeStyle")[1].flags|=CSetting::FLAG_HIDDEN;
 		}
-	}
-	else
-	{
-		// Windows 7
-		int delay=0;
-		BOOL comp;
-		if (SUCCEEDED(DwmIsCompositionEnabled(&comp)) && comp)
-			delay=500;
-		UpdateSetting(L"MoreProgressDelay",CComVariant(delay),false);
-		HideSetting(L"UpHotkey2",true);
-		HideSettingGroup(L"StatusBar8",true);
-	}
 
 	CRegKey regKey;
 	wchar_t language[100]=L"";
@@ -652,21 +638,18 @@ void UpdateSettings( void )
 	UpdateSetting(L"Language",language,false);
 }
 
-static bool g_bCopyHook0; // initial state of the copy hook before the settings are edited
 
 void InitSettings( void )
 {
 	InitSettings(g_Settings,COMPONENT_EXPLORER,NULL);
-	g_bCopyHook0=GetWinVersion()<WIN_VER_WIN8 && (GetSettingBool(L"ReplaceFileUI") || GetSettingBool(L"ReplaceFolderUI") || GetSettingBool(L"EnableMore"));
 }
 
 void ClosingSettings( HWND hWnd, int flags, int command )
 {
 	if (command==IDOK)
 	{
-		bool bCopyHook=GetWinVersion()<WIN_VER_WIN8 && (GetSettingBool(L"ReplaceFileUI") || GetSettingBool(L"ReplaceFolderUI") || GetSettingBool(L"EnableMore"));
 
-		if ((flags&CSetting::FLAG_COLD) || (bCopyHook && !g_bCopyHook0))
+		if (flags&CSetting::FLAG_COLD)
 			MessageBox(hWnd,LoadStringEx(IDS_NEW_SETTINGS2),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONWARNING);
 		else if (flags&CSetting::FLAG_WARM)
 			MessageBox(hWnd,LoadStringEx(IDS_NEW_SETTINGS1),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONINFORMATION);
