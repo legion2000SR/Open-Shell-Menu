@@ -116,6 +116,14 @@ jobs:
             $releaseBaseline = 10
             Write-Host "Preparing LegionShell v0.0.10 beta: updater baseline is 10"
           }
+          # Maintainer-approved beta hotfix.
+          $betaHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.11]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $betaHotfixRequest -eq "true") {
+            $releaseBaseline = 11
+            Write-Host "Preparing LegionShell v0.0.11: updater baseline is 11"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -249,6 +257,9 @@ jobs:
           # just the first one returned by Win32_VideoController.
           $gpuOverview = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-gpus' -Wait -PassThru
           if ($gpuOverview.ExitCode -ne 0) { throw "System Information Overview multi-GPU regression check failed" }
+          $copyTab = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-copy' -Wait -PassThru
+          if ($copyTab.ExitCode -ne 0) { throw "System Information selected-tab copy regression check failed" }
+          Write-Host "SYSTEM INFORMATION COPY VERIFIED: only the selected tab is formatted"
           Write-Host "SYSTEM INFO OVERVIEW VERIFIED: all graphics adapters are represented"
           # A missing CPU temperature must display "--", not remove the
           # CPU notification icon. Exercise actual icon creation and the
@@ -1226,6 +1237,71 @@ jobs:
             The installer is not Authenticode-signed. SHA256SUMS.txt is supplied. LegionShell retains original Classic Shell and Open-Shell attribution and licensing.
           files: |
             release/LegionShell-v0.0.10-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Publish v0.0.11 only for its explicitly approved master merge.
+  publish-legionshell-v011:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.11]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.11-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.11-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.11 beta
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.11
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.11 — Updater and System Information beta hotfix'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.11 — Beta hotfix
+
+            - Fix update detection for branded LegionShell installers, including eligible beta releases when pre-release updates are enabled.
+            - Improve System Information first-click activation with bounded foreground retries.
+            - Remove redundant graphics processor rows while preserving separate graphics adapters and their driver versions.
+            - Copy tab now copies only the selected System Information pane.
+            - Retain Windows 11-first support and installation directory migration from v0.0.10.
+
+            ### Validation and installation
+            Development build #373 passed Windows CI. This beta is rebuilt from master and published only after successful CI, including the selected-tab formatting regression check. Desktop foreground behaviour and broader hardware compatibility require real-device testing.
+            Users of earlier builds with broken update detection may need to download this hotfix manually. The installer is not Authenticode-signed; SHA256SUMS.txt is provided.
+
+            LegionShell preserves original Classic Shell and Open-Shell attribution and licensing.
+          files: |
+            release/LegionShell-v0.0.11-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
