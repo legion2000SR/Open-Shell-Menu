@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — installation directory and skin defaults
+
+- Default the installer to Program Files\\LegionShell; use MSI major upgrades to replace the previous default Open-Shell location while retaining registered custom paths and internal settings keys.
+- Set Immersive as the base skin default for all three menu styles; retain Windows-specific accessibility fallbacks and explicit user selections.
+- Update the installed-program smoke test to verify the new directory.
+
 ## Unreleased — remove Classic IE from LegionShell (14 December 2026)
 
 - Remove the obsolete Internet Explorer toolbar/BHO feature from the installer feature list, including all x86, x64 and ARM64 ClassicIE binaries, IE Settings shortcuts, and IE-specific detection.
