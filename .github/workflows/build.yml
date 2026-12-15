@@ -610,7 +610,30 @@ jobs:
           if ($restartCheck.ExitCode -ne 0) { throw "LegionShell installer Restart Manager preflight is unavailable" }
           Write-Host "EXPLORER PREFLIGHT VERIFIED: safe Restart Manager session opens and closes without stopping Explorer"
 
-      - name: Smoke test actual Start Menu installation on clean Windows runner
+      - name: Seed real v0.0.9 installation for directory migration test
+        if: github.ref == 'refs/heads/master' || github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $old = Join-Path $env:RUNNER_TEMP 'LegionShell-v0.0.9-Windows-x64.exe'
+          Invoke-WebRequest 'https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.9/LegionShell-v0.0.9-Windows-x64.exe' -OutFile $old
+          $checksumFile = Join-Path $env:RUNNER_TEMP 'v009-SHA256SUMS.txt'
+          Invoke-WebRequest 'https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.9/SHA256SUMS.txt' -OutFile $checksumFile
+          $expected = ((Get-Content $checksumFile | Select-Object -First 1) -split '\s+')[0]
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne $expected) { throw 'Baseline checksum mismatch' }
+          $p = Start-Process $old -ArgumentList '/qn NOSTART=1 START_MENU_FOLDER=1' -PassThru
+          if (-not $p.WaitForExit(180000) -or $p.ExitCode -ne 0) { throw 'Baseline install failed' }
+          $legacy = Join-Path $env:ProgramFiles 'Open-Shell'
+          if (-not (Test-Path (Join-Path $legacy 'NativeSensorHost.exe'))) { throw 'Old directory missing' }
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $taskName = "OpenShell-TemperatureTray-$sid"
+          $action = New-ScheduledTaskAction -Execute (Join-Path $legacy 'NativeSensorHost.exe') -Argument '--tray --scheduled' -WorkingDirectory $legacy
+          $trigger = New-ScheduledTaskTrigger -AtLogOn -User $sid
+          $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Highest
+          Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+          Write-Host 'Baseline v0.0.9 and existing elevated task installed'
+
+      - name: Smoke test actual Start Menu installation after legacy upgrade
         # The old native-temperature branch-only condition skipped this test
         # for master releases. A packaged file's mere existence did not show
         # it would actually be installed or launch on a user machine.
@@ -631,7 +654,19 @@ jobs:
             if (Test-Path $log) { Get-Content $log -Tail 120 }
             throw "Open-Shell installer failed with exit code $($proc.ExitCode)"
           }
-          $appFolder = Join-Path $env:ProgramFiles 'Open-Shell'
+          $appFolder = Join-Path $env:ProgramFiles 'LegionShell'
+          $oldFolder = Join-Path $env:ProgramFiles 'Open-Shell'
+          if (Test-Path -LiteralPath $oldFolder) { Get-ChildItem -LiteralPath $oldFolder -Force -Recurse | Select-Object FullName | Out-Host; throw 'Old Open-Shell installation directory remains after upgrade' }
+          $registeredPath = (Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').Path
+          if ($registeredPath.TrimEnd('\') -ne $appFolder) { throw 'Registry path not migrated' }
+          $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $task = Get-ScheduledTask -TaskName "OpenShell-TemperatureTray-$sid"
+          if ($task.Actions.Execute -ne (Join-Path $appFolder 'NativeSensorHost.exe') -or
+              $task.Actions.Arguments -ne '--tray --scheduled' -or
+              $task.Principal.RunLevel -ne 'Highest') { throw 'Elevated task not correctly migrated' }
+          Unregister-ScheduledTask -TaskName $task.TaskName -Confirm:$false
+          Write-Host 'LEGACY UPGRADE AND ELEVATED TASK MIGRATION VERIFIED'
+
           foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
             $candidate = Join-Path $appFolder $name
             if (!(Test-Path -Path $candidate -PathType Leaf)) {
