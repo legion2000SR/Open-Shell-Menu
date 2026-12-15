@@ -1592,7 +1592,7 @@ static void ComputeTaskbarColors( int *data )
 {
 	bool bDefLook;
 	int look=GetSettingInt(L"TaskbarLook",bDefLook);
-	if (GetWinVersion()<WIN_VER_WIN10 || !IsAppThemed() || look==TASKBAR_AEROGLASS || (look==TASKBAR_TRANSPARENT && g_TaskbarTexture))
+	if (!IsAppThemed() || look==TASKBAR_AEROGLASS || (look==TASKBAR_TRANSPARENT && g_TaskbarTexture))
 	{
 		memset(data,0,16);
 	}
@@ -1858,46 +1858,15 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 		UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
 		return res;
 	}
-	if ((uMsg==WM_DWMCOLORIZATIONCOLORCHANGED || uMsg==WM_SETTINGCHANGE) && taskBar && taskBar->bCustomLook && SetWindowCompositionAttribute && GetWinVersion()<WIN_VER_WIN10)
-	{
-		LRESULT res=DefSubclassProc(hWnd,uMsg,wParam,lParam);
-		UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
-		return res;
-	}
 	if (uMsg==WM_PAINT && taskBar)
 	{
 		if (taskBar->bCustomLook)
 		{
 			TTaskbarLook look=(TTaskbarLook)GetSettingInt(L"TaskbarLook");
-			WORD winVer=GetWinVersion();
-			BOOL blurBehind;
-			int margin;
+			const BOOL blurBehind=TRUE;
+			const int margin=look==TASKBAR_OPAQUE?0:-1;
 			enum { FLAG_BLUR=1, FLAG_MARGIN=2, FLAG_ATTRIBUTE=4};
-			int flags=0;
-			if (winVer==WIN_VER_WIN7)
-			{
-				blurBehind=look==TASKBAR_GLASS;
-				margin=look==TASKBAR_OPAQUE?0:-1;
-				flags=FLAG_BLUR|FLAG_MARGIN;
-			}
-			else if (winVer==WIN_VER_WIN8)
-			{
-				blurBehind=look==TASKBAR_OPAQUE;
-				margin=look==TASKBAR_OPAQUE?0:-1;
-				flags=FLAG_BLUR|FLAG_MARGIN|((look==TASKBAR_TRANSPARENT && g_TaskbarTexture)?FLAG_ATTRIBUTE:0);
-			}
-			else if (winVer==WIN_VER_WIN81)
-			{
-				blurBehind=look==TASKBAR_OPAQUE;
-				margin=look==TASKBAR_OPAQUE?0:-1;
-				flags=FLAG_BLUR|FLAG_MARGIN|((look==TASKBAR_OPAQUE || g_TaskbarTexture)?FLAG_ATTRIBUTE:0);
-			}
-			else if (winVer>=WIN_VER_WIN10)
-			{
-				blurBehind=TRUE;
-				margin=look==TASKBAR_OPAQUE?0:-1;
-				flags=(look==TASKBAR_AEROGLASS?FLAG_BLUR:0)|(look!=TASKBAR_GLASS?FLAG_MARGIN:0)|FLAG_ATTRIBUTE;
-			}
+			const int flags=(look==TASKBAR_AEROGLASS?FLAG_BLUR:0)|(look!=TASKBAR_GLASS?FLAG_MARGIN:0)|FLAG_ATTRIBUTE;
 
 			if (flags&FLAG_BLUR)
 			{
@@ -1962,13 +1931,6 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 	if (uMsg==WM_MOVE)
 	{
 		ResetHotCorners();
-	}
-	if (uMsg==WM_NCLBUTTONDOWN && taskBar && GetWinVersion()==WIN_VER_WIN7 && taskBar->bReplaceButton)
-	{
-		g_bSuppressMessage243=true;
-		LRESULT res=DefSubclassProc(hWnd,uMsg,wParam,lParam);
-		g_bSuppressMessage243=false;
-		return res;
 	}
 	if (uMsg==WM_PARENTNOTIFY && taskBar && LOWORD(wParam)==WM_CREATE && GetWinVersion()>=WIN_VER_WIN10)
 	{
@@ -2559,16 +2521,6 @@ void UpdateTaskBars( TUpdateTaskbar update )
 			// set custom look
 			taskBar.bCustomLook=bCustomLook;
 
-			if (!bCustomLook && GetWinVersion()<WIN_VER_WIN10)
-			{
-				DWM_BLURBEHIND blur={DWM_BB_ENABLE,GetWinVersion()<WIN_VER_WIN8};
-				DwmEnableBlurBehindWindow(taskBar.taskBar,&blur);
-				if (GetWinVersion()==WIN_VER_WIN7)
-				{
-					MARGINS margins={0};
-					DwmExtendFrameIntoClientArea(taskBar.taskBar,&margins);
-				}
-			}
 		}
 	}
 	for (id_taskbar_map::iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
