@@ -34,7 +34,7 @@
 		<?if $(var.x64)=1 ?>
 		<Condition Message="!(loc.Error64bit)">NOT (WIX_NATIVE_MACHINE AND WIX_NATIVE_MACHINE="43620")</Condition>
 		<?endif ?>
-		<Condition Message="!(loc.ErrorWin7)">VersionNT&gt;=601</Condition>
+		<Condition Message="LegionShell requires Windows 10 or Windows 11.">Installed OR (VersionNT &gt;= 1000 OR (VersionNT = 603 AND WindowsBuild &gt;= 10240))</Condition>
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="$(var.CS_PROGRAM_FILES)" Name="PFiles">
 				<!-- Keep the existing physical path for in-place upgrades, saved settings, shell extensions and third-party scripts. -->
@@ -473,7 +473,6 @@
 					<Icon Id="StartScreen.exe" SourceFile="..\StartMenu\StartMenuDLL\startb.ico" />
 				</Shortcut>
 				<CreateFolder />
-				<Condition>VersionNT&gt;601</Condition>
 			</Component>
 			<Component Id="OpenShellReadme.rtf" Guid="A6B815ED-91BD-4F61-83B3-F98041026BB9" Win64="$(var.CS_WIN64)">
 				<File Id="OpenShellReadme.rtf" KeyPath="yes" Source="..\Localization\$(var.CS_LANG_FOLDER)\OpenShellReadme.rtf" Vital="yes" />
@@ -526,7 +525,6 @@
 			</Component>
 			<Component Id="Metro.skin" Guid="E7ADDABB-E019-4893-B0C8-200367EEEBAC" Win64="$(var.CS_WIN64)">
 				<File Id="Metro.skin" KeyPath="yes" Checksum="yes" Source="Output\Metro.skin" Vital="yes" />
-				<Condition>VersionNT&gt;601</Condition>
 			</Component>
 			<Component Id="ClassicSkin.skin7" Guid="24A14A38-B51B-4F6E-8922-95F868F78934" Win64="$(var.CS_WIN64)">
 				<File Id="ClassicSkin.skin7" KeyPath="yes" Checksum="yes" Source="Output\Classic Skin.skin7" Vital="yes" />
@@ -542,18 +540,15 @@
 			</Component>
 			<Component Id="Metro.skin7" Guid="4CA9B157-C098-4137-BD17-107C79CBCF44" Win64="$(var.CS_WIN64)">
 				<File Id="Metro.skin7" KeyPath="yes" Checksum="yes" Source="Output\Metro.skin7" Vital="yes" />
-				<Condition>VersionNT&gt;601</Condition>
 			</Component>
 			<Component Id="Metallic.skin7" Guid="2167BBCA-FD42-4285-AE00-9CDDDF436B30" Win64="$(var.CS_WIN64)">
 				<File Id="Metallic.skin7" KeyPath="yes" Checksum="yes" Source="Output\Metallic.skin7" Vital="yes" />
 			</Component>
 			<Component Id="Immersive.skin" Guid="045C48C3-FE11-4C66-AD7F-3F3EE35B4DEA" Win64="$(var.CS_WIN64)">
 				<File Id="Immersive.skin" KeyPath="yes" Checksum="yes" Source="Output\Immersive.skin" Vital="yes" />
-				<Condition>VersionNT&gt;601</Condition>
 			</Component>
 			<Component Id="Immersive.skin7" Guid="FFECA17A-C005-4D84-9F7C-DBC8EA2E1B5A" Win64="$(var.CS_WIN64)">
 				<File Id="Immersive.skin7" KeyPath="yes" Checksum="yes" Source="Output\Immersive.skin7" Vital="yes" />
-				<Condition>VersionNT&gt;601</Condition>
 			</Component>
 		</DirectoryRef>
 		<DirectoryRef Id="TARGETDIR">
