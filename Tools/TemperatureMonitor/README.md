@@ -66,7 +66,7 @@ Right-click **either** L2K CPU or GPU temperature tray icon and choose **System 
 
 This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
 
-**Additional ways to open it in builds containing the accessibility fix:** Right-click the **LegionShell Start button** and select **System Information...**; or run `"%ProgramFiles%\\Open-Shell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
+**Additional ways to open it in builds containing the accessibility fix:** Right-click the **LegionShell Start button** and select **System Information...**; or run `"%ProgramFiles%\\LegionShell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
 
 **If the item is missing from the CPU/GPU tray menu:** Verify that the icons actually belong to LegionShell (their tooltip begins `LegionShell CPU temperature` or `LegionShell GPU temperature`). Close any stale `NativeSensorHost.exe` process after installing the newer build, then restart Open-Shell or sign out and back in. Previous test MSI builds can share the same product version as a later release and prevent the helper from being refreshed: install a genuinely newer version. The current helper records its executable path and whether both tray menus contain the command in `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log`.
 
@@ -221,3 +221,7 @@ hardware, sensor names, and values to
 `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` (no network telemetry).
 Only actual CPU temperature values are accepted; we do not substitute
 motherboard thermal-zone readings or distance-to-limit values.
+
+## Installation directory migration
+
+Current development installers default to `C:\Program Files\LegionShell`. On x64 upgrades from the old standard directory, the installer attempts to retarget existing eligible elevated sensor logon tasks without creating new tasks or changing their principal, arguments or security descriptor. Existing per-user registry preferences remain under OpenShell. Build #366 passed the automated upgrade and task-action checks; actual sign-in and sensor readings still require hardware testing. If a task fails to migrate, reconfigure elevated startup using the existing settings and UAC approval.
