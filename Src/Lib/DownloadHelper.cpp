@@ -755,7 +755,8 @@ VersionData::TLoadResult VersionData::Load(bool official)
 					name.size()>=8 && name.compare(name.size()-8,8,"-x64.exe")==0;
 				const bool regularSetup=name.rfind("OpenShellSetup",0)==0 &&
 					name.size()>=4 && name.compare(name.size()-4,4,".exe")==0;
-				if ((forkSetup || regularSetup) &&
+				const bool legionSetup=name=="LegionShell-"+canonical+"-Windows-x64.exe";
+				if ((legionSetup || forkSetup || regularSetup) &&
 					url.rfind(trustedPrefix,0)==0)
 				{
 					assetUrl=url;
