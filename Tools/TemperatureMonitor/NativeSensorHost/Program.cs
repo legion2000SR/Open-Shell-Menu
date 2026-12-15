@@ -78,6 +78,22 @@ if (args.Contains("--verify-system-info-gpus", StringComparer.OrdinalIgnoreCase)
     return;
 }
 
+// Test tab-specific formatting on an STA thread without touching the clipboard.
+if (args.Contains("--verify-system-info-copy", StringComparer.OrdinalIgnoreCase))
+{
+    bool passed = false;
+    var testThread = new Thread(() =>
+    {
+        try { passed = SystemInformationForm.VerifySelectedTabCopy(); }
+        catch (Exception error) { TemperatureDiagnostics.Log("Tab copy regression: " + error); }
+    });
+    testThread.SetApartmentState(ApartmentState.STA);
+    testThread.Start();
+    testThread.Join();
+    Environment.ExitCode = passed ? 0 : 1;
+    return;
+}
+
 // A standalone, on-demand hardware information viewer. This launches no
 // temperature monitoring and does not compete for the tray mutex. Use an STA
 // UI thread so Windows Forms clipboard operations work correctly.
