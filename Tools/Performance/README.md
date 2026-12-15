@@ -27,3 +27,18 @@ The tool emits a JSON summary and CSV process samples. The JSON includes median/
 5. Reject or revise any change with regressions in correctness, memory or p95 latency; a single impressive microbenchmark is insufficient.
 
 CI only parses the PowerShell benchmark script and builds the Windows software. It does not simulate an interactive Explorer desktop or publish an invented latency score.
+
+
+## Upstream comparison protocol
+
+Baseline installers: [Open-Shell 4.4.198](https://github.com/Open-Shell/Open-Shell-Menu/releases/tag/v4.4.198) and [LegionShell 0.0.9](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.9). Use an isolated Windows 11 VM with a clean snapshot or the same dedicated physical test machine. Do not install both simultaneously (shared MSI identifiers and settings). Record the exact versions, keep the same menu style, Immersive skin, DPI, power plan and search configuration. Disable LegionShell temperature monitoring for the comparable core-menu measurement; report its additional costs separately.
+
+For each version, restore the same snapshot, install, reboot, wait for background activity to settle, configure Ctrl+Esc and run:
+
+```powershell
+powershell.exe -NoProfile -File .\Tools\Performance\Measure-OpenShell.ps1 -BuildLabel "upstream-4.4.198" -Iterations 100 -WarmupIterations 10 -IdleSamples 120 -OutputDirectory .\perf-results
+```
+
+Repeat with label legionshell-0.0.9 and then the candidate build. Copy results out before restoring snapshots. Run each version at least three times, alternating order where practical. The added fields record the StartMenu executable SHA-256 and file version, CPU, Windows build, install directory footprint and idle CPU percentage normalized by logical processor count. CSV now includes individual measured latencies.
+
+Compare median and p95 latency, idle private bytes, working set, idle CPU and installed footprint across runs. These are measurements of the core StartMenu process and directory, not total Explorer overhead, logon delay, cold launch, search latency or sensor usage. Those need separate instrumented tests; do not claim measurements of them from this script. No benchmark result is inferred from a successful build.
