@@ -19,12 +19,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="ClassicCopy.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="ClassicCopyExt.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="ClassicExplorer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -62,9 +56,6 @@
     <None Include="ClassicExplorer64.def">
       <Filter>Source Files</Filter>
     </None>
-    <None Include="ClassicCopyExt.rgs">
-      <Filter>Resource Files</Filter>
-    </None>
     <None Include="ClassicExplorer.rgs">
       <Filter>Resource Files</Filter>
     </None>
@@ -87,9 +78,6 @@
     </Text>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="ClassicCopyExt.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="dllmain.h">
       <Filter>Header Files</Filter>
     </ClInclude>
