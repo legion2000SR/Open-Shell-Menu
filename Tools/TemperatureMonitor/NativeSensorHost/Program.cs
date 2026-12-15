@@ -2,6 +2,13 @@ using System.Windows.Forms;
 using System.Security.Principal;
 using LibreHardwareMonitor.Hardware;
 
+// Installer-only migration of existing elevated tasks; never create a new task.
+if (args.Contains("--migrate-startup-tasks", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = ElevatedStartupTask.MigrateLegacyTasks() ? 0 : 1;
+    return;
+}
+
 // Internal UAC-authorised entry point for registering/removing the elevated
 // interactive sensor logon task. Do this before acquiring the tray mutex.
 int startupCommandIndex = Array.FindIndex(args,
