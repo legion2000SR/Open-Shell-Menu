@@ -26,7 +26,7 @@ typedef BOOL (WINAPI *FWow64RevertWow64FsRedirection)( PVOID OldValue );
 
 enum
 {
-	ERR_WRONG_OS=101, // the OS is too old, Windows 7 or up is required
+	ERR_WRONG_OS=101, // the OS is too old, Windows 10 or newer is required
 	ERR_OLD_VERSION, // detected version older than 1.0.0
 	ERR_HASH_NOTFOUND, // the HASH resource is missing
 	ERR_MSIRES_NOTFOUND, // missing MSI resource
@@ -652,20 +652,20 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	#pragma warning(suppress:4996)
 	WORD winVer=LOWORD(GetVersion());
 	winVer=MAKEWORD(HIBYTE(winVer),LOBYTE(winVer));
-	if (winVer<0x601)
+	if (winVer<0xA00)
 	{
 		if (!bQuiet)
 		{
 			wchar_t strTitle[256];
 			if (!LoadString(hInstance,IDS_APP_TITLE,strTitle,_countof(strTitle))) strTitle[0]=0;
 			wchar_t strText[256];
-			if (!LoadString(hInstance,IDS_ERR_WIN7,strText,_countof(strText))) strText[0]=0;
+			lstrcpyn(strText,L"LegionShell requires Windows 10 or Windows 11.",_countof(strText));
 			MessageBox(NULL,strText,strTitle,MB_OK|MB_ICONERROR);
 		}
 		return ERR_WRONG_OS;
 	}
 
-	// dynamically link to IsWow64Process because it is not available for Windows 2000
+	// Resolve WOW64 APIs for architecture selection.
 	HMODULE hKernel32=GetModuleHandle(L"kernel32.dll");
 	FIsWow64Process isWow64Process=(FIsWow64Process)GetProcAddress(hKernel32,"IsWow64Process");
 	FWow64DisableWow64FsRedirection wow64DisableWow64FsRedirection=(FWow64DisableWow64FsRedirection)GetProcAddress(hKernel32,"Wow64DisableWow64FsRedirection");
@@ -677,7 +677,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 			wchar_t strTitle[256];
 			if (!LoadString(hInstance,IDS_APP_TITLE,strTitle,_countof(strTitle))) strTitle[0]=0;
 			wchar_t strText[256];
-			if (!LoadString(hInstance,IDS_ERR_WIN7,strText,_countof(strText))) strText[0]=0;
+			lstrcpyn(strText,L"LegionShell requires Windows 10 or Windows 11.",_countof(strText));
 			MessageBox(NULL,strText,strTitle,MB_OK|MB_ICONERROR);
 		}
 		return ERR_WRONG_OS;
