@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -15,7 +17,86 @@ internal sealed class SystemInformationForm : Form
         typeof(SystemInformationForm).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion ?? "unknown-build";
-    private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
+    private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Alignment = TabAlignment.Left, Multiline = true, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(34, 132) };
+    private static readonly Color Canvas = Color.FromArgb(18, 18, 20);
+    private static readonly Color Surface = Color.FromArgb(29, 29, 32);
+    private static readonly Color Ink = Color.FromArgb(235, 235, 239);
+    private static readonly Color Muted = Color.FromArgb(170, 170, 178);
+    private static readonly Color Accent = Color.FromArgb(224, 63, 72);
+    private readonly bool dark = !SystemInformation.HighContrast;
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string? app, string? id);
+
+    private void PaintNavigation(object? sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
+        Rectangle bounds = tabs.GetTabRect(e.Index);
+        bool selected = e.Index == tabs.SelectedIndex;
+        using var fill = new SolidBrush(selected ? Color.FromArgb(60, 30, 35) : Canvas);
+        e.Graphics.FillRectangle(fill, bounds);
+        if (selected)
+        {
+            using var marker = new SolidBrush(Accent);
+            e.Graphics.FillRectangle(marker, bounds.Left, bounds.Top, 3, bounds.Height);
+        }
+        TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, Font,
+            Rectangle.Inflate(bounds, -8, 0), selected ? Color.White : Muted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+        if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
+    }
+
+    private void ApplyDarkStyle()
+    {
+        BackColor = Canvas;
+        ForeColor = Ink;
+        status.ForeColor = Muted;
+        tabs.DrawItem += PaintNavigation;
+        tabs.SelectedIndexChanged += (_, _) => tabs.Invalidate();
+        HandleCreated += (_, _) =>
+        {
+            int enabled = 1;
+            DwmSetWindowAttribute(Handle, 20, ref enabled, sizeof(int));
+        };
+        foreach (Button button in new[] { close, refresh, copy })
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            button.BackColor = Surface;
+            button.ForeColor = Ink;
+            button.FlatAppearance.BorderColor = Color.FromArgb(72, 72, 78);
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(60, 30, 35);
+        }
+    }
+
+    private void StyleList(ListView list)
+    {
+        list.BackColor = Surface;
+        list.ForeColor = Ink;
+        list.BorderStyle = BorderStyle.None;
+        list.GridLines = false;
+        list.OwnerDraw = true;
+        list.HandleCreated += (_, _) => SetWindowTheme(list.Handle, "DarkMode_Explorer", null);
+        list.DrawColumnHeader += (_, e) =>
+        {
+            using var brush = new SolidBrush(Canvas);
+            e.Graphics.FillRectangle(brush, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, e.Header?.Text ?? "", list.Font,
+                Rectangle.Inflate(e.Bounds, -6, 0), Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        };
+        list.DrawItem += (_, e) => { if (list.View != View.Details) e.DrawDefault = true; };
+        list.DrawSubItem += (_, e) =>
+        {
+            bool selected = e.Item?.Selected == true;
+            using var brush = new SolidBrush(selected ? Color.FromArgb(65, 34, 39) :
+                (e.ItemIndex % 2 == 0 ? Surface : Color.FromArgb(25, 25, 28)));
+            e.Graphics.FillRectangle(brush, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, e.SubItem?.Text ?? "", list.Font,
+                Rectangle.Inflate(e.Bounds, -6, 0), selected || e.ColumnIndex != 0 ? Ink : Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        };
+    }
     private readonly Label status = new()
     {
         Dock = DockStyle.Bottom,
@@ -49,8 +130,10 @@ internal sealed class SystemInformationForm : Form
         ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
         // Start compact. The selected tab can grow (within screen limits)
         // to fit its rows, but a user's manual resize is always respected.
-        MinimumSize = new System.Drawing.Size(500, 330);
-        Size = new System.Drawing.Size(610, 390);
+        MinimumSize = new Size(620, 410);
+        Size = new Size(760, 470);
+        if (dark) ApplyDarkStyle();
+        else { tabs.DrawMode = TabDrawMode.Normal; tabs.Alignment = TabAlignment.Top; tabs.SizeMode = TabSizeMode.Normal; }
         ShowIcon = false;
         ControlBox = true;
         MinimizeBox = true;
@@ -97,6 +180,7 @@ internal sealed class SystemInformationForm : Form
                 HideSelection = false,
                 ShowItemToolTips = true
             };
+            if (dark) { page.BackColor = Surface; page.ForeColor = Ink; StyleList(list); }
             list.Columns.Add("Property", 175);
             list.Columns.Add("Value", 350);
             page.Controls.Add(list);
@@ -287,7 +371,7 @@ internal sealed class SystemInformationForm : Form
         int chromeHeight = Math.Max(110, Height - list.ClientSize.Height);
         int desiredWidth = Math.Clamp(propertyWidth + valueWidth + chromeWidth + 18,
             MinimumSize.Width, Math.Max(MinimumSize.Width, Math.Min(850, screen.Width - 32)));
-        int rows = Math.Clamp(list.Items.Count, 5, 15);
+        int rows = Math.Clamp(list.Items.Count, 8, 15);
         int desiredHeight = Math.Clamp(rows * Math.Max(21, list.Font.Height + 6) +
             chromeHeight + 14, MinimumSize.Height,
             Math.Max(MinimumSize.Height, Math.Min(585, screen.Height - 32)));
