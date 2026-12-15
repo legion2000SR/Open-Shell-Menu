@@ -4442,17 +4442,17 @@ CSetting g_Settings[]={
 	{L"GlassOpacity",CSetting::TYPE_INT,IDS_GLASS_OPACITY,IDS_GLASS_OPACITY_TIP,DEFAULT_GLASS_OPACITY,0,L"EnableGlass"},
 
 {L"Skin",CSetting::TYPE_GROUP,IDS_SKIN_SETTINGS,0,0,CSetting::FLAG_BASIC|CSetting::FLAG_MENU_CLASSIC1,NULL,NULL,&g_SkinSettingsPanelClassic1},
-	{L"SkinC1",CSetting::TYPE_STRING,0,0,L"Windows Aero"},
+	{L"SkinC1",CSetting::TYPE_STRING,0,0,L"Immersive"},
 	{L"SkinVariationC1",CSetting::TYPE_STRING,0,0,L""},
 	{L"SkinOptionsC1",CSetting::TYPE_MULTISTRING,0,0,L""},
 
 {L"Skin",CSetting::TYPE_GROUP,IDS_SKIN_SETTINGS,0,0,CSetting::FLAG_BASIC|CSetting::FLAG_MENU_CLASSIC2,NULL,NULL,&g_SkinSettingsPanelClassic2},
-	{L"SkinC2",CSetting::TYPE_STRING,0,0,L"Windows Aero"},
+	{L"SkinC2",CSetting::TYPE_STRING,0,0,L"Immersive"},
 	{L"SkinVariationC2",CSetting::TYPE_STRING,0,0,L""},
 	{L"SkinOptionsC2",CSetting::TYPE_MULTISTRING,0,0,L""},
 
 {L"Skin7",CSetting::TYPE_GROUP,IDS_SKIN_SETTINGS,0,0,CSetting::FLAG_BASIC|CSetting::FLAG_MENU_WIN7,NULL,NULL,&g_SkinSettingsPanelWin7},
-	{L"SkinW7",CSetting::TYPE_STRING,0,0,L"Windows Aero"},
+	{L"SkinW7",CSetting::TYPE_STRING,0,0,L"Immersive"},
 	{L"SkinVariationW7",CSetting::TYPE_STRING,0,0,L""},
 	{L"SkinOptionsW7",CSetting::TYPE_MULTISTRING,0,0,L""},
 
