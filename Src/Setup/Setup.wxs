@@ -37,8 +37,8 @@
 		<Condition Message="!(loc.ErrorWin7)">VersionNT&gt;=601</Condition>
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="$(var.CS_PROGRAM_FILES)" Name="PFiles">
-				<!-- Keep the existing physical path for in-place upgrades, saved settings, shell extensions and third-party scripts. -->
-				<Directory Id="APPLICATIONFOLDER" Name="Open-Shell">
+				<!-- New default path; preserve custom paths and migrate the old default during major upgrades. -->
+				<Directory Id="APPLICATIONFOLDER" Name="LegionShell">
 					<Directory Id="Skins" Name="Skins" />
 				</Directory>
 			</Directory>
@@ -646,7 +646,7 @@
 		</DirectoryRef>
 		<Icon Id="icon.ico" SourceFile="..\Setup\OpenShell.ico" />
 		<Property Id="ARPPRODUCTICON" Value="icon.ico" />
-		<Property Id="ApplicationFolderName" Value="Open-Shell" />
+		<Property Id="ApplicationFolderName" Value="LegionShell" />
 		<Property Id="WixAppFolder" Value="WixPerMachineFolder" />
 		<Property Id="ALLUSERS" Value="1" />
 		<Property Id="ARPHELPLINK" Value="https://github.com/legion2000SR/Open-Shell-Menu/issues" />
@@ -659,12 +659,22 @@
 		<!-- Keep Explorer and the desktop alive during upgrades. Locked files
 		     are handled by the traditional FilesInUse dialog or reboot. -->
 		<Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
-		<Property Id="APPLICATIONFOLDER">
+		<Property Id="LEGACYINSTALLPATH" Secure="yes">
 			<RegistrySearch Id="Path" Root="HKLM" Key="Software\OpenShell\OpenShell" Name="Path" Type="raw" Win64="$(var.CS_WIN64)" />
 		</Property>
 		<Property Id="WINDOWSBUILDNUM" Secure="yes">
 			<RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuild" Type="raw" />
 		</Property>
+		<!-- AppSearch must not overwrite a directory explicitly supplied by the caller.
+		     MSI paths are case-insensitive; accept registry paths with or without a final separator. -->
+		<CustomAction Id="PreservePreviousInstallPath" Property="APPLICATIONFOLDER" Value="[LEGACYINSTALLPATH]" />
+		<CustomAction Id="LegacyDefaultPath" Property="LEGACYDEFAULTPATH" Value="[$(var.CS_PROGRAM_FILES)]Open-Shell" />
+		<CustomAction Id="LegacyDefaultPathSlash" Property="LEGACYDEFAULTPATHSLASH" Value="[$(var.CS_PROGRAM_FILES)]Open-Shell\" />
+		<InstallUISequence>
+			<Custom Action="LegacyDefaultPath" After="AppSearch">1</Custom>
+			<Custom Action="LegacyDefaultPathSlash" After="LegacyDefaultPath">1</Custom>
+			<Custom Action="PreservePreviousInstallPath" Before="CostInitialize"><![CDATA[NOT APPLICATIONFOLDER AND LEGACYINSTALLPATH AND (Installed OR NOT (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH))]]></Custom>
+		</InstallUISequence>
 		<CustomAction Id="LaunchStartMenu" Impersonate="yes" ExeCommand="" FileKey="StartMenu.exe" Return="asyncNoWait" />
 		<CustomAction Id="CloseStartMenu" Impersonate="yes" BinaryKey="SetupHelper.exe" Return="ignore" ExeCommand="exitSM" />
 		<WixVariable Id="WixUIBannerBmp" Value="..\Setup\banner.jpg" />
@@ -674,6 +684,9 @@
 			<UpgradeVersion Property="PREVIOUSVERSIONSINSTALLED" Minimum="0.0.0" IncludeMinimum="yes" MigrateFeatures="no" />
 		</Upgrade>
 		<InstallExecuteSequence>
+			<Custom Action="LegacyDefaultPath" After="AppSearch">1</Custom>
+			<Custom Action="LegacyDefaultPathSlash" After="LegacyDefaultPath">1</Custom>
+			<Custom Action="PreservePreviousInstallPath" Before="CostInitialize"><![CDATA[NOT APPLICATIONFOLDER AND LEGACYINSTALLPATH AND (Installed OR NOT (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH))]]></Custom>
 			<RemoveExistingProducts After="InstallInitialize" />
 			<Custom Action="CloseStartMenu" Before="InstallValidate"><![CDATA[((!StartMenu=3) AND (&StartMenu=2)) OR PREVIOUSVERSIONSINSTALLED OR REINSTALL]]></Custom>
 			<Custom Action="LaunchStartMenu" After="InstallFinalize"><![CDATA[(!StartMenu=3 OR &StartMenu=3) AND NOT REMOVE AND NOSTART<>1]]></Custom>
