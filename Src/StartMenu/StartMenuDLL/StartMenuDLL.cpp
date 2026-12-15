@@ -55,10 +55,8 @@ static bool g_bInMenu;
 static DWORD g_LastClickTime;
 static DWORD g_LastHoverPos;
 static bool g_bCrashDump;
-static int g_SkipMetroCount;
 static DWORD g_StartButtonOldSizes[12];
 const int FIRST_BUTTON_BITMAP=6801;
-static HWND g_TopDesktopBar;
 static DWORD g_AppManagerThread;
 static std::set<HWND> g_EdgeWindows;
 static bool g_bTrimHooks;
@@ -1102,116 +1100,7 @@ static LRESULT CALLBACK HookAppManager( int code, WPARAM wParam, LPARAM lParam )
 				SetEvent(info.event);
 			}
 		}
-		int corner;
-		if ((msg->message==WM_MOUSEMOVE || msg->message==WM_LBUTTONDOWN) && (corner=GetSettingInt(L"DisableHotCorner"))>0)
-		{
-			{
-				// ignore the mouse messages if there is a menu
-				GUITHREADINFO info={sizeof(info)};
-				if (GetGUIThreadInfo(GetCurrentThreadId(),&info) && (info.flags&GUI_INMENUMODE))
-					return CallNextHookEx(NULL,code,wParam,lParam);
-			}
-			CPoint pt(GetMessagePos());
-			HMONITOR monitor=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
-			if (GetMetroMode(monitor)!=METRO_NONE)
-			{
-				if (!IsWin81Update1())
-					return CallNextHookEx(NULL,code,wParam,lParam);
-				typedef BOOL (WINAPI *tGetWindowBand)(HWND,DWORD*);
-				static tGetWindowBand GetWindowBand=(tGetWindowBand)GetProcAddress(GetModuleHandle(L"user32.dll"),"GetWindowBand");
-				for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
-				{
-					DWORD band;
-					if (!GetWindowBand || !GetWindowBand(it->second.taskBar,&band) || band==1)
-						continue;
-					UINT uEdge=GetTaskbarPosition(it->second.taskBar,NULL,NULL,NULL);
-					if (uEdge!=ABE_BOTTOM)
-						continue;
 
-					// check if the mouse is over the taskbar
-					RECT taskRect;
-					GetWindowRect(it->second.taskBar,&taskRect);
-					if (PtInRect(&taskRect,pt))
-					{
-						POINT pt2=pt;
-						ScreenToClient(it->second.taskBar,&pt2);
-						if (pt2.x<32)
-						{
-							if (msg->message==WM_LBUTTONDOWN)
-							{
-								// forward the mouse click to the taskbar
-								PostMessage(it->second.taskBar,WM_NCLBUTTONDOWN,MK_LBUTTON,MAKELONG(pt.x,pt.y));
-								msg->message=WM_NULL;
-							}
-							wchar_t className[256]={0};
-							GetClassName(msg->hwnd,className,_countof(className));
-							if (wcscmp(className,L"ImmersiveSwitchList")==0)
-							{
-								// suppress the opening of the ImmersiveSwitchList
-								msg->message=WM_NULL;
-								ShowWindow(msg->hwnd,SW_HIDE); // hide the popup
-							}
-							if (wcscmp(className,L"EdgeUiInputWndClass")==0)
-							{
-								// suppress the hot corners
-								msg->message=WM_NULL;
-							}
-						}
-						break;
-					}
-				}
-				return CallNextHookEx(NULL,code,wParam,lParam);
-			}
-			if (corner==1)
-			{
-				for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
-				{
-					UINT uEdge=GetTaskbarPosition(it->second.taskBar,NULL,NULL,NULL);
-					if (uEdge==ABE_BOTTOM)
-					{
-						// check if the mouse is over the taskbar
-						RECT taskRect;
-						GetWindowRect(it->second.taskBar,&taskRect);
-						if (PtInRect(&taskRect,pt))
-						{
-							POINT pt2=pt;
-							ScreenToClient(it->second.taskBar,&pt2);
-							if (pt2.x<32)
-							{
-								corner=2;
-								if (msg->message==WM_LBUTTONDOWN)
-								{
-									// forward the mouse click to the taskbar
-									PostMessage(it->second.taskBar,WM_NCLBUTTONDOWN,MK_LBUTTON,MAKELONG(pt.x,pt.y));
-									msg->message=WM_NULL;
-								}
-								wchar_t className[256]={0};
-								GetClassName(msg->hwnd,className,_countof(className));
-								if (wcscmp(className,L"ImmersiveSwitchList")==0)
-								{
-									// suppress the opening of the ImmersiveSwitchList
-									msg->message=WM_NULL;
-									ShowWindow(msg->hwnd,SW_HIDE); // hide the popup
-								}
-							}
-							break;
-						}
-					}
-				}
-			}
-			if (corner==2)
-			{
-				wchar_t className[256]={0};
-				GetClassName(msg->hwnd,className,_countof(className));
-				if (wcscmp(className,L"EdgeUiInputWndClass")==0)
-				{
-					// suppress the hot corners
-					msg->message=WM_NULL;
-					ShowWindow(msg->hwnd,SW_HIDE);
-					g_EdgeWindows.insert(msg->hwnd);
-				}
-			}
-		}
 	}
 	return CallNextHookEx(NULL,code,wParam,lParam);
 }
@@ -2069,61 +1958,6 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 		if (taskBar->bReplaceButton)
 			DestroyStartButton(taskBar->taskbarId);
 		g_TaskbarInfos.erase(g_TaskbarInfos.find(taskBar->taskbarId));
-	}
-	if (uMsg==WM_TIMER && wParam=='CLSM')
-	{
-		if (GetMetroMode(NULL)==METRO_NONE)
-		{
-			KillTimer(hWnd,'CLSM');
-			return 0;
-		}
-		SetForegroundWindow(hWnd);
-		LogToFile(STARTUP_LOG,L"StartMenu DLL: skipping Metro");
-		if (GetSettingInt(L"SkipMetroCount")<0)
-		{
-			INPUT inputs[4]={
-				{INPUT_KEYBOARD},
-				{INPUT_KEYBOARD},
-				{INPUT_KEYBOARD},
-				{INPUT_KEYBOARD},
-			};
-			inputs[0].ki.wVk=VK_LWIN;
-			inputs[1].ki.wVk='D';
-			inputs[2].ki.wVk='D';
-			inputs[2].ki.dwFlags=KEYEVENTF_KEYUP;
-			inputs[3].ki.wVk=VK_LWIN;
-			inputs[3].ki.dwFlags=KEYEVENTF_KEYUP;
-			SendInput(_countof(inputs),inputs,sizeof(INPUT));
-		}
-		else
-		{
-			HWND hwnd=FindWindow(L"ModeInputWnd",NULL);
-			if (hwnd)
-			{
-				DWORD process;
-				GetWindowThreadProcessId(hwnd,&process);
-				if (process==GetCurrentProcessId())
-				{
-					IObjectWithSite *pObject=(IObjectWithSite*)GetWindowLongPtr(hwnd,0);
-					if (pObject)
-					{
-						CComPtr<IUnknown> pSite;
-						pObject->GetSite(IID_IUnknown,(void**)&pSite);
-						if (pSite)
-						{
-							CComPtr<IImmersiveLauncher80> pLauncher;
-							IUnknown_QueryService(pSite,SID_ImmersiveLauncher,IID_IImmersiveLauncher80,(void**)&pLauncher);
-							if (pLauncher)
-								pLauncher->Dismiss(5);
-						}
-					}
-				}
-			}
-		}
-		g_SkipMetroCount--;
-		if (g_SkipMetroCount<=0)
-			KillTimer(hWnd,'CLSM');
-		return 0;
 	}
 	if (uMsg==WM_MOVE)
 	{
@@ -3322,21 +3156,6 @@ if (!g_bTrimHooks)
 			g_pAppVisibility->Advise(monitor,&g_AppVisibilityMonitorCookie);
 			monitor->Release();
 		}
-		if (GetWinVersion()<WIN_VER_WIN10)
-		{
-			HWND hwndAppManager=FindWindow(L"ApplicationManager_DesktopShellWindow",NULL);
-			if (hwndAppManager)
-			{
-				g_AppManagerThread=GetWindowThreadProcessId(hwndAppManager,NULL);
-				g_AppManagerHook=SetWindowsHookEx(WH_GETMESSAGE,HookAppManager,g_Instance,g_AppManagerThread);
-			}
-			if (GetWinVersion()==WIN_VER_WIN8 && GetSettingBool(L"SkipMetro"))
-			{
-				g_SkipMetroCount=abs(GetSettingInt(L"SkipMetroCount"));
-				SetTimer(g_TaskBar,'CLSM',500,NULL);
-				PostMessage(g_TaskBar,WM_TIMER,'CLSM',0);
-			}
-		}
 
 		EnumWindows(HookAllTaskbarsEnum,0);
 	}
@@ -3716,23 +3535,7 @@ static LRESULT CALLBACK HookProgManThread( int code, WPARAM wParam, LPARAM lPara
 				}
 			}
 		}
-		if ((msg->message==WM_MOUSEMOVE || msg->message==WM_LBUTTONDOWN) && GetWinVersion()>=WIN_VER_WIN8 && HIWORD(msg->lParam)<10 && GetSettingInt(L"DisableHotCorner")==2)
-		{
-			if (msg->hwnd!=g_TopDesktopBar || !g_TopDesktopBar || !IsWindow(g_TopDesktopBar))
-			{
-				wchar_t name[100];
-				if (!GetClassName(msg->hwnd,name,_countof(name)) || _wcsicmp(name,L"WorkerW")!=0)
-					return CallNextHookEx(NULL,code,wParam,lParam);
-				HWND parent=GetParent(msg->hwnd);
-				if (parent!=g_ProgWin && !FindWindowEx(parent,NULL,L"SHELLDLL_DefView",NULL))
-					return CallNextHookEx(NULL,code,wParam,lParam);
-				g_EdgeWindows.erase(g_TopDesktopBar);
-				g_TopDesktopBar=msg->hwnd;
-			}
-			g_EdgeWindows.insert(g_TopDesktopBar);
-			ShowWindow(g_TopDesktopBar,SW_HIDE);
-			msg->message=WM_NULL;
-		}
+
 	}
 	return CallNextHookEx(NULL,code,wParam,lParam);
 }
