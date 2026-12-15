@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Windows 11-first cleanup and installation migration (15 December 2026)
+
+- Require Windows 10 or newer; Windows 11 is the primary target. Correct MSI version detection using the Windows build registry property.
+- Default to `C:\Program Files\LegionShell`; migrate standard Open-Shell installations while retaining custom paths, settings and upgrade identifiers.
+- Retarget eligible existing elevated sensor startup tasks on x64. Remove empty old directories; preserve unexpected remnants in an isolated sibling backup rather than recursively deleting user files.
+- Default to Immersive with high-contrast fallback; retain selectable classic layouts and existing explicit preferences.
+- Remove Windows 7 copy hooks from compilation, Windows 8 hot-corner and boot-to-desktop paths, and obsolete pre-Windows 10 taskbar composition branches. Some historical source and compatibility paths remain.
+- Build #366 passed compilation, packaging and v0.0.9 upgrade checks including old-directory removal and scheduled-task retargeting. Real desktop, locked-file and custom-remnant scenarios remain to be validated.
+
+
 ## Unreleased — remove Classic IE from LegionShell (14 December 2026)
 
 - Remove the obsolete Internet Explorer toolbar/BHO feature from the installer feature list, including all x86, x64 and ARM64 ClassicIE binaries, IE Settings shortcuts, and IE-specific detection.
