@@ -391,7 +391,7 @@ protected:
 		}
 		KillTimer(TIMER_RESCAN_TASKBARS);
 		PruneDestroyedSecondaryTaskbars();
-		EnumWindows(HookAllTaskbarsEnum,0);
+		EnumThreadWindows(GetCurrentThreadId(),HookAllTaskbarsEnum,0);
 		// Recalculate placement using each taskbar's monitor geometry.
 		for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 		{
@@ -426,9 +426,9 @@ static const TaskbarInfo *GetDefaultTaskbarInfo( void )
 		HMONITOR monitor=MonitorFromPoint(CPoint(GetMessagePos()),MONITOR_DEFAULTTONEAREST);
 		for (std::map<size_t,TaskbarInfo>::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 		{
-			MONITORINFO info;
-			HMONITOR monitor2=NULL;
-			if (GetTaskbarPosition(it->second.taskBar,&info,&monitor2,NULL)!=0xFFFFFFFF && monitor2==monitor)
+			// Only monitor identity is required here, not work-area geometry.
+			HWND bar=it->second.taskBar;
+			if (IsWindow(bar) && MonitorFromWindow(bar,MONITOR_DEFAULTTONULL)==monitor)
 				return &it->second;
 		}
 		id_taskbar_map::const_iterator it=g_TaskbarInfos.find(g_LastTaskbar);
@@ -1719,7 +1719,9 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 {
 	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
 		NativeTemperatureTaskbar::Detach();
-	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_WINDOWPOSCHANGED || uMsg==WM_DISPLAYCHANGE))
+	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_DISPLAYCHANGE || uMsg==WM_DPICHANGED ||
+		(uMsg==WM_WINDOWPOSCHANGED && lParam &&
+		 (((const WINDOWPOS*)lParam)->flags&(SWP_NOMOVE|SWP_NOSIZE))!=(SWP_NOMOVE|SWP_NOSIZE))))
 		NativeTemperatureTaskbar::Reposition();
 	if (uMsg==WM_MOUSEACTIVATE && (HIWORD(lParam)==WM_MBUTTONDOWN || GetWinVersion()>=WIN_VER_WIN10))
 	{
@@ -2223,9 +2225,8 @@ static BOOL CALLBACK HookAllTaskbarsEnum( HWND hwnd, LPARAM lParam )
 {
 	// look for top-level windows with class "Shell_SecondaryTrayWnd" in the current thread
 	if (GetWindowThreadProcessId(hwnd,NULL)!=GetCurrentThreadId()) return TRUE;
-	wchar_t name[256];
-	GetClassName(hwnd,name,_countof(name));
-	if (_wcsicmp(name,L"Shell_SecondaryTrayWnd")==0)
+	wchar_t name[64]={0};
+	if (GetClassName(hwnd,name,_countof(name)) && _wcsicmp(name,L"Shell_SecondaryTrayWnd")==0)
 		HandleSecondaryTaskbar(hwnd);
 	return TRUE;
 }
@@ -3109,7 +3110,7 @@ if (!g_bTrimHooks)
 			monitor->Release();
 		}
 
-		EnumWindows(HookAllTaskbarsEnum,0);
+		EnumThreadWindows(GetCurrentThreadId(),HookAllTaskbarsEnum,0);
 	}
 	g_NewWindowHook=SetWindowsHookEx(WH_CBT,HookNewWindow,g_Instance,GetCurrentThreadId());
 
@@ -3620,7 +3621,7 @@ if (!g_bTrimHooks)
 					HWND child=(HWND)msg->lParam;
 					if (IsWindow(child))
 					{
-						wchar_t className[100];
+						wchar_t className[100]={0};
 						GetClassName(child,className,_countof(className));
 						if (_wcsicmp(className,L"Shell_SecondaryTrayWnd")==0)
 							HandleSecondaryTaskbar((HWND)msg->lParam);
