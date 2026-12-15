@@ -17,7 +17,13 @@ internal sealed class SystemInformationForm : Form
         typeof(SystemInformationForm).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion ?? "unknown-build";
-    private readonly TabControl tabs = new() { Dock = DockStyle.Fill, Alignment = TabAlignment.Left, Multiline = true, DrawMode = TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(34, 132) };
+    // Use ordinary managed panels and buttons instead of a native tab HWND.
+    // Native tab chrome remains light even with owner-drawn tab labels.
+    private readonly Panel pages = new() { Dock = DockStyle.Fill };
+    private readonly TableLayoutPanel navigation = new() { Dock = DockStyle.Top, Height = 34, RowCount = 1, ColumnCount = 8, Margin = Padding.Empty, Padding = Padding.Empty };
+    private readonly List<Panel> sections = new();
+    private readonly List<Button> navigationButtons = new();
+    private Panel? selectedPage;
     private static readonly Color Canvas = Color.FromArgb(18, 18, 20);
     private static readonly Color Surface = Color.FromArgb(29, 29, 32);
     private static readonly Color Ink = Color.FromArgb(235, 235, 239);
@@ -29,22 +35,24 @@ internal sealed class SystemInformationForm : Form
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hwnd, string? app, string? id);
 
-    private void PaintNavigation(object? sender, DrawItemEventArgs e)
+    private void SelectSection(int index)
     {
-        if (e.Index < 0 || e.Index >= tabs.TabPages.Count) return;
-        Rectangle bounds = tabs.GetTabRect(e.Index);
-        bool selected = e.Index == tabs.SelectedIndex;
-        using var fill = new SolidBrush(selected ? Color.FromArgb(60, 30, 35) : Canvas);
-        e.Graphics.FillRectangle(fill, bounds);
-        if (selected)
+        if (index < 0 || index >= sections.Count) return;
+        selectedPage = sections[index];
+        for (int i = 0; i < sections.Count; i++)
         {
-            using var marker = new SolidBrush(Accent);
-            e.Graphics.FillRectangle(marker, bounds.Left, bounds.Top, 3, bounds.Height);
+            bool active = i == index;
+            sections[i].Visible = active;
+            Button button = navigationButtons[i];
+            button.BackColor = dark ? (active ? Color.FromArgb(60, 30, 35) : Canvas) :
+                (active ? SystemColors.Highlight : SystemColors.Control);
+            button.ForeColor = dark ? (active ? Color.White : Muted) :
+                (active ? SystemColors.HighlightText : SystemColors.ControlText);
+            button.AccessibleDescription = active ? "Selected section" : "Select section";
+            button.Invalidate();
         }
-        TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, Font,
-            Rectangle.Inflate(bounds, -8, 0), selected ? Color.White : Muted,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-        if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
+        selectedPage.BringToFront();
+        FitSelectedTab();
     }
 
     private void ApplyDarkStyle()
@@ -52,8 +60,8 @@ internal sealed class SystemInformationForm : Form
         BackColor = Canvas;
         ForeColor = Ink;
         status.ForeColor = Muted;
-        tabs.DrawItem += PaintNavigation;
-        tabs.SelectedIndexChanged += (_, _) => tabs.Invalidate();
+        navigation.BackColor = Canvas;
+        pages.BackColor = Surface;
         HandleCreated += (_, _) =>
         {
             int enabled = 1;
@@ -125,15 +133,15 @@ internal sealed class SystemInformationForm : Form
 
     internal SystemInformationForm()
     {
-        Text = "System Information - LegionShell (" + HelperBuild + ")";
+        Text = "System Information - LegionShell";
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true; // Visible and Alt+Tab accessible, like a normal desktop window.
         // Start compact. The selected tab can grow (within screen limits)
         // to fit its rows, but a user's manual resize is always respected.
-        MinimumSize = new Size(620, 410);
-        Size = new Size(760, 470);
+        MinimumSize = new Size(650, 330);
+        Size = new Size(740, 420);
         if (dark) ApplyDarkStyle();
-        else { tabs.DrawMode = TabDrawMode.Normal; tabs.Alignment = TabAlignment.Top; tabs.SizeMode = TabSizeMode.Normal; }
+
         ShowIcon = false;
         ControlBox = true;
         MinimizeBox = true;
@@ -145,7 +153,7 @@ internal sealed class SystemInformationForm : Form
             if (Visible && WindowState == FormWindowState.Normal)
                 manuallySized = true;
         };
-        tabs.SelectedIndexChanged += (_, _) => FitSelectedTab();
+
 
         var bottom = new FlowLayoutPanel()
         {
@@ -157,7 +165,8 @@ internal sealed class SystemInformationForm : Form
         bottom.Controls.Add(close);
         bottom.Controls.Add(refresh);
         bottom.Controls.Add(copy);
-        Controls.Add(tabs);
+        Controls.Add(pages);
+        Controls.Add(navigation);
         Controls.Add(status);
         Controls.Add(bottom);
         close.Click += (_, _) => Close();
@@ -170,7 +179,7 @@ internal sealed class SystemInformationForm : Form
             "Storage", "Windows", "Network"
         })
         {
-            var page = new TabPage(section);
+            var page = new Panel { Text = section, Dock = DockStyle.Fill, Visible = false, Padding = new Padding(8) };
             var list = new ListView
             {
                 Dock = DockStyle.Fill,
@@ -184,8 +193,35 @@ internal sealed class SystemInformationForm : Form
             list.Columns.Add("Property", 175);
             list.Columns.Add("Value", 350);
             page.Controls.Add(list);
-            tabs.TabPages.Add(page);
+            int index = sections.Count;
+            sections.Add(page);
+            pages.Controls.Add(page);
+            var tab = new Button
+            {
+                Text = section, Dock = DockStyle.Fill, Margin = Padding.Empty,
+                FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+                AutoEllipsis = true, AccessibleName = section
+            };
+            tab.FlatAppearance.BorderSize = 0;
+            if (dark)
+            {
+                tab.FlatAppearance.MouseOverBackColor = Color.FromArgb(44, 29, 32);
+                tab.FlatAppearance.MouseDownBackColor = Color.FromArgb(60, 30, 35);
+                tab.Paint += (_, e) =>
+                {
+                    if (ReferenceEquals(selectedPage, page))
+                    {
+                        using var marker = new SolidBrush(Accent);
+                        e.Graphics.FillRectangle(marker, 0, tab.Height - 3, tab.Width, 3);
+                    }
+                };
+            }
+            tab.Click += (_, _) => SelectSection(index);
+            navigationButtons.Add(tab);
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5f));
+            navigation.Controls.Add(tab, index, 0);
         }
+        SelectSection(0);
         // First-show activation must happen AFTER the context menu closes.
         // Merely posting BeginInvoke can run before the shell/notify menu has
         // finished restoring focus, leaving the new form behind Explorer.
@@ -338,7 +374,7 @@ internal sealed class SystemInformationForm : Form
     // Do not silently undo a size the user has chosen by dragging the frame.
     private void FitSelectedTab()
     {
-        var page = tabs.SelectedTab;
+        var page = selectedPage;
         if (IsDisposed || page == null || page.Controls.Count != 1)
             return;
         if (page.Controls[0] is not ListView list || list.Columns.Count < 2)
@@ -360,7 +396,7 @@ internal sealed class SystemInformationForm : Form
         propertyWidth = Math.Clamp(propertyWidth, 140, 240);
         valueWidth = Math.Clamp(valueWidth, 190, 510);
         list.Columns[0].Width = propertyWidth;
-        list.Columns[1].Width = valueWidth;
+        list.Columns[1].Width = Math.Max(valueWidth, list.ClientSize.Width - propertyWidth - SystemInformation.VerticalScrollBarWidth);
 
         if (!Visible || !IsHandleCreated || manuallySized ||
             WindowState != FormWindowState.Normal ||
@@ -371,7 +407,7 @@ internal sealed class SystemInformationForm : Form
         int chromeHeight = Math.Max(110, Height - list.ClientSize.Height);
         int desiredWidth = Math.Clamp(propertyWidth + valueWidth + chromeWidth + 18,
             MinimumSize.Width, Math.Max(MinimumSize.Width, Math.Min(850, screen.Width - 32)));
-        int rows = Math.Clamp(list.Items.Count, 8, 15);
+        int rows = Math.Clamp(list.Items.Count, 5, 15);
         int desiredHeight = Math.Clamp(rows * Math.Max(21, list.Font.Height + 6) +
             chromeHeight + 14, MinimumSize.Height,
             Math.Max(MinimumSize.Height, Math.Min(585, screen.Height - 32)));
@@ -533,7 +569,7 @@ internal sealed class SystemInformationForm : Form
             return;
 
         var displayed = BuildDisplayedEntries(entries);
-        foreach (TabPage page in tabs.TabPages)
+        foreach (Panel page in sections)
         {
             if (page.Controls.Count == 0)
                 continue;
@@ -696,7 +732,7 @@ internal sealed class SystemInformationForm : Form
         return roundTrip.Any(e => e.Property == "Worker probe" && e.Value == "Ready");
     }
 
-    private static string FormatTab(TabPage page)
+    private static string FormatTab(Panel page)
     {
         var lines = new List<string> { "LegionShell - System Information", "[" + page.Text + "]" };
         if (page.Controls.Count == 1 && page.Controls[0] is ListView list)
@@ -708,7 +744,7 @@ internal sealed class SystemInformationForm : Form
 
     private void CopySelectedTab()
     {
-        if (tabs.SelectedTab is not TabPage page)
+        if (selectedPage is not Panel page)
             return;
         try
         {
@@ -732,9 +768,8 @@ internal sealed class SystemInformationForm : Form
             new("Graphics", "Graphics adapter", "Test GPU"),
             new("Graphics", "Driver version", "1.2.3")
         });
-        viewer.tabs.SelectedTab = viewer.tabs.TabPages.Cast<TabPage>()
-            .Single(p => p.Text == "Graphics");
-        string copied = FormatTab(viewer.tabs.SelectedTab!);
+        viewer.SelectSection(viewer.sections.FindIndex(p => p.Text == "Graphics"));
+        string copied = FormatTab(viewer.selectedPage!);
         return copied.Contains("[Graphics]") &&
             copied.Contains("Graphics adapter: Test GPU") &&
             copied.Contains("Driver version: 1.2.3") &&
