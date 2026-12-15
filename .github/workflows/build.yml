@@ -108,6 +108,14 @@ jobs:
             $releaseBaseline = 9
             Write-Host "Preparing LegionShell v0.0.9: updater baseline is 9"
           }
+          # Maintainer-approved Windows 11-first beta.
+          $betaRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.10]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $betaRequest -eq "true") {
+            $releaseBaseline = 10
+            Write-Host "Preparing LegionShell v0.0.10 beta: updater baseline is 10"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -1152,6 +1160,72 @@ jobs:
             LegionShell is an independent continuation of Classic Shell / Open-Shell with original authorship and licensing retained.
           files: |
             release/LegionShell-v0.0.9-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Publish v0.0.10 only for its explicitly approved master merge.
+  publish-legionshell-v010:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.10]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.10-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.10-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.10 beta
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.10
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.10 — Windows 11-first beta'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.10 — Windows 11-first beta
+
+            - Windows 11 is the primary target; Windows 10 is the minimum supported OS.
+            - New default installation directory: C:\Program Files\LegionShell.
+            - Standard Open-Shell installations migrate automatically, retaining settings and eligible elevated sensor startup tasks.
+            - Empty old directories are removed; unexpected remnants are preserved in an isolated sibling backup, not recursively deleted. Custom installation paths are retained.
+            - Immersive default skin, with high-contrast fallback and classic layouts retained.
+            - Removes Windows 7 copy hooks from the build, Windows 8 hot-corner and boot-to-desktop paths, and obsolete taskbar composition branches.
+            - Retains the Classic IE removal and System Information first-click fix.
+
+            ### Beta validation
+            Build #366 passed the automated standard-path v0.0.9 upgrade and scheduled-task migration checks, including old-directory absence. This beta is published only after the new master build passes. Live desktop upgrades, locked files, custom remnants, ARM64 sensor support and broader hardware compatibility remain unverified. Back up custom settings and skins before upgrading. No measured performance improvement is claimed.
+
+            The installer is not Authenticode-signed. SHA256SUMS.txt is supplied. LegionShell retains original Classic Shell and Open-Shell attribution and licensing.
+          files: |
+            release/LegionShell-v0.0.10-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
