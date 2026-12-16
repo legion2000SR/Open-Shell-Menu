@@ -4981,11 +4981,9 @@ LRESULT CMenuContainer::OnRefreshIcons( UINT uMsg, WPARAM wParam, LPARAM lParam,
 {
 	for (std::vector<CMenuContainer*>::iterator it=s_Menus.begin();it!=s_Menus.end();++it)
 		if (!(*it)->m_bDestroyed)
-		{
 			(*it)->Invalidate();
-			if (m_pProgramsTree && m_pProgramsTree->m_hWnd)
-				m_pProgramsTree->Invalidate();
-		}
+	if (m_pProgramsTree && m_pProgramsTree->m_hWnd)
+		m_pProgramsTree->Invalidate();
 	return 0;
 }
 
@@ -7544,6 +7542,9 @@ POINT CMenuContainer::CalculateCorner( void )
 // Toggles the start menu
 HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPrograms )
 {
+	// A monitor can disappear between the queued open request and dispatch.
+	TaskbarInfo *openingTaskbar=GetTaskbarInfo(taskbarId);
+	if (!openingTaskbar || !::IsWindow(openingTaskbar->taskBar)) return NULL;
 	s_bAllPrograms=false;
 	if (bAllPrograms)
 	{
@@ -7567,19 +7568,25 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		}
 
 		s_LastFGWindow=GetForegroundWindow();
-		SetForegroundWindow(GetTaskbarInfo(taskbarId)->startButton);
+		SetForegroundWindow(openingTaskbar->startButton);
 		EnableStartTooltip(false);
 	}
 
+	// The first-run style prompt is a one-time per-user marker. Avoid registry
+	// access on every warm opening once the marker has been confirmed.
+	static bool stylePromptRecorded=false;
+	if (!stylePromptRecorded)
 	{
 		CRegKey regKey;
 		if (regKey.Open(HKEY_CURRENT_USER,GetSettingsRegPath())!=ERROR_SUCCESS)
 			regKey.Create(HKEY_CURRENT_USER,GetSettingsRegPath());
 
 		DWORD val;
-		if (regKey.QueryDWORDValue(L"ShowedStyle2",val)!=ERROR_SUCCESS)
+		if (regKey.QueryDWORDValue(L"ShowedStyle2",val)==ERROR_SUCCESS)
+			stylePromptRecorded=true;
+		else
 		{
-			regKey.SetDWORDValue(L"ShowedStyle2",1);
+			stylePromptRecorded=(regKey.SetDWORDValue(L"ShowedStyle2",1)==ERROR_SUCCESS);
 			if (GetSettingBool(L"EnableSettings") && !IsSettingLocked(L"MenuStyle") && !IsSettingForcedDefault(L"MenuStyle"))
 			{
 				if (regKey.QueryDWORDValue(L"ShowedStyle2",val)==ERROR_SUCCESS && val)
@@ -7601,6 +7608,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 	s_StartMenuParams.uEdge=0xFFFFFFFF;
 	s_TaskBarId=taskbarId;
 	TaskbarInfo *taskBar=GetTaskbarInfo(taskbarId);
+	if (!taskBar || !::IsWindow(taskBar->taskBar)) return NULL;
 	s_TaskBar=taskBar->taskBar;
 	s_StartButton=taskBar->startButton;
 	s_bAllPrograms=bAllPrograms;
