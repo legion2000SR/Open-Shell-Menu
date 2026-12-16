@@ -872,6 +872,19 @@
 #define IDS_MENU_OPACITY                     7223
 #define IDS_MENU_OPACITY_TIP                 7224
 
+#define IDS_LS_TINT_0 7225
+#define IDS_LS_TINT_1 7226
+#define IDS_LS_TINT_2 7227
+#define IDS_LS_TINT_3 7228
+#define IDS_LS_TINT_4 7229
+#define IDS_LS_TINT_5 7230
+#define IDS_LS_TINT_6 7231
+#define IDS_LS_TINT_7 7232
+#define IDS_LS_TINT_8 7233
+#define IDS_LS_TINT_9 7234
+#define IDS_LS_TINT_10 7235
+#define IDS_LS_TINT_11 7236
+
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED

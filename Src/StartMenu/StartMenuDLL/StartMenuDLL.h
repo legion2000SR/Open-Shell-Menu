@@ -62,6 +62,8 @@ struct TaskbarInfo
 	int pointerId;
 	bool bTimer;
 	bool bCustomLook;
+	HWND tintWindow=NULL;
+	BYTE tintAlpha=255;
 	bool bReplaceButton; // replace start button with own one
 	bool bHideButton; // hide old start button (if we have own button)
 	bool bRecreatingButton;

@@ -4472,6 +4472,11 @@ CSetting g_Settings[]={
 	{L"StartButtonText",CSetting::TYPE_STRING,IDS_BUTTON_TEXT,IDS_BUTTON_TEXT_TIP,L"$Menu.Start",0,L"#StartButtonType=1",L"ClasicButton"},
 
 {L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+	{L"TaskbarTintEnabled",CSetting::TYPE_BOOL,IDS_LS_TINT_0,IDS_LS_TINT_1,0,CSetting::FLAG_CALLBACK},
+	{L"TaskbarWindowOpacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+	{L"TaskbarTintColor",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+	{L"TaskbarTintStrength",CSetting::TYPE_INT,IDS_LS_TINT_6,IDS_LS_TINT_7,20,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+	{L"TaskbarTintImage",CSetting::TYPE_BITMAP_JPG,IDS_LS_TINT_8,IDS_LS_TINT_9,L"",CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
 	{L"CustomTaskbar",CSetting::TYPE_BOOL,IDS_TASK_CUSTOM,IDS_TASK_CUSTOM_TIP,0,CSetting::FLAG_CALLBACK},
 	{L"TaskbarLook",CSetting::TYPE_INT,IDS_TASK_LOOK,IDS_TASK_LOOK_TIP,1,CSetting::FLAG_CALLBACK,L"CustomTaskbar",L"CustomTaskbar"},
 		{L"Opaque",CSetting::TYPE_RADIO,IDS_TASK_OPAQUE,IDS_TASK_OPAQUE_TIP},
@@ -4872,6 +4877,16 @@ void UpdateSettings( void )
 	UpdateSetting(L"MenuUsername",CComVariant(title),false);
 
 	{
+		if (IsWin11())
+			UpdateSettingText(L"CustomTaskbar",IDS_LS_TINT_10,IDS_LS_TINT_11,false);
+		else
+		{
+			HideSetting(L"TaskbarTintEnabled",true);
+			HideSetting(L"TaskbarWindowOpacity",true);
+			HideSetting(L"TaskbarTintColor",true);
+			HideSetting(L"TaskbarTintStrength",true);
+			HideSetting(L"TaskbarTintImage",true);
+		}
 		HideSettingGroup(L"WindowsMenu",true);
 		HideSettingGroup(L"AllProgramsSkin",true);
 		UpdateSetting(L"CascadeAll",CComVariant(0),false); HideSetting(L"CascadeAll",true);
@@ -5133,7 +5148,13 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 
 void SettingChangedCallback( const CSetting *pSetting )
 {
-	if (wcscmp(pSetting->name,L"CustomTaskbar")==0 || wcscmp(pSetting->name,L"TaskbarLook")==0 || wcscmp(pSetting->name,L"TaskbarOpacity")==0 || wcscmp(pSetting->name,L"TaskbarColor")==0 || wcscmp(pSetting->name,L"TaskbarTextColor")==0)
+	if (wcsncmp(pSetting->name,L"TaskbarTint",11)==0 || wcscmp(pSetting->name,L"TaskbarWindowOpacity")==0)
+	{
+		UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
+		g_bTaskbarsChanged=true;
+		g_bTaskbarsUpdated=true;
+	}
+	else if (wcscmp(pSetting->name,L"CustomTaskbar")==0 || wcscmp(pSetting->name,L"TaskbarLook")==0 || wcscmp(pSetting->name,L"TaskbarOpacity")==0 || wcscmp(pSetting->name,L"TaskbarColor")==0 || wcscmp(pSetting->name,L"TaskbarTextColor")==0)
 	{
 		UpdateTaskBars(TASKBAR_UPDATE);
 		UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);

@@ -63,6 +63,8 @@ static std::set<HWND> g_EdgeWindows;
 static DWORD g_TaskbarThreadId;
 static HWND g_CurrentTaskList, g_CurrentTaskChevron, g_CurrentRebar, g_CurrentTaskbarPart, g_CurrentTaskbarButton, g_CurrentDesktopButton;
 static HBITMAP g_TaskbarTexture;
+static HBITMAP g_TintImage=NULL;
+static bool g_TintClosing=false;
 static SIZE g_TaskbarTextureSize;
 static TTaskbarTile g_TaskbarTileH, g_TaskbarTileV;
 static RECT g_TaskbarMargins;
@@ -1722,6 +1724,174 @@ static LRESULT CALLBACK SubclassTrayButtonProc( HWND hWnd, UINT uMsg, WPARAM wPa
 	return DefSubclassProc(hWnd,uMsg,wParam,lParam);
 }
 
+// A non-activating child follows the taskbar through auto-hide and monitor changes.
+// It owns only its own pixels. Never replace the shell's XAML brushes or input surface.
+static void RemoveTaskbarTint( TaskbarInfo &bar )
+{
+	HWND layer=bar.tintWindow;
+	bar.tintWindow=NULL;
+	if (layer && IsWindow(layer) && GetParent(layer)==bar.taskBar &&
+		GetProp(layer,L"LegionShell.TintOwner")==bar.taskBar)
+		DestroyWindow(layer);
+}
+
+static BYTE TaskbarTintAlpha( int strength )
+{
+	if (strength<=0) return 0;
+	if (strength>40) strength=40;
+	return (BYTE)((strength*255+50)/100);
+}
+
+// Do not take over a layered window belonging to Windows or another utility.
+static void ApplyTaskbarOpacity( TaskbarInfo &bar, int percent )
+{
+	HWND window=bar.taskBar;
+	LONG style=GetWindowLong(window,GWL_EXSTYLE);
+	const wchar_t *key=L"LegionShell.OwnsTaskbarAlpha";
+	bool own=GetProp(window,key)==window;
+	if (own && !(style&WS_EX_LAYERED))
+	{
+		RemoveProp(window,key);
+		own=false;
+	}
+	if (own)
+	{
+		BYTE alpha=0;
+		DWORD flags=0;
+		COLORREF color=0;
+		if (!GetLayeredWindowAttributes(window,&color,&alpha,&flags) ||
+			flags!=LWA_ALPHA || alpha!=bar.tintAlpha)
+		{
+			RemoveProp(window,key);
+			return;
+		}
+	}
+	if (percent>=100)
+	{
+		if (own)
+		{
+			SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
+			SetWindowLong(window,GWL_EXSTYLE,style&~WS_EX_LAYERED);
+			RemoveProp(window,key);
+			RedrawWindow(window,NULL,NULL,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
+		}
+		return;
+	}
+	if (percent<50) percent=50;
+	BYTE alpha=(BYTE)((percent*255+50)/100);
+	if (own && alpha==bar.tintAlpha) return;
+	if (!own)
+	{
+		if (style&(WS_EX_LAYERED|WS_EX_NOREDIRECTIONBITMAP)) return;
+		if (!SetProp(window,key,window)) return;
+		SetWindowLong(window,GWL_EXSTYLE,style|WS_EX_LAYERED);
+	}
+	if (SetLayeredWindowAttributes(window,0,alpha,LWA_ALPHA))
+		bar.tintAlpha=alpha;
+	else if (!own)
+	{
+		SetWindowLong(window,GWL_EXSTYLE,style);
+		RemoveProp(window,key);
+	}
+}
+
+static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
+{
+	if (!IsWin11() || !bar.taskBar || GetWindowThreadProcessId(bar.taskBar,NULL)!=GetCurrentThreadId())
+		return;
+	if (bar.tintWindow && (GetParent(bar.tintWindow)!=bar.taskBar ||
+		GetProp(bar.tintWindow,L"LegionShell.TintOwner")!=bar.taskBar))
+		bar.tintWindow=NULL;
+	HIGHCONTRAST contrast={sizeof(contrast)};
+	RECT rc={};
+	if (clear || g_TintClosing || !GetSettingBool(L"TaskbarTintEnabled") ||
+		!SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) ||
+		(contrast.dwFlags&HCF_HIGHCONTRASTON) || !GetClientRect(bar.taskBar,&rc))
+	{
+		ApplyTaskbarOpacity(bar,100);
+		RemoveTaskbarTint(bar);
+		return;
+	}
+	ApplyTaskbarOpacity(bar,GetSettingInt(L"TaskbarWindowOpacity"));
+	BYTE alpha=TaskbarTintAlpha(GetSettingInt(L"TaskbarTintStrength"));
+	if (!alpha || rc.right<=0 || rc.bottom<=0 || rc.right>32768 || rc.bottom>32768 ||
+		(ULONGLONG)rc.right*rc.bottom>8388608)
+	{
+		RemoveTaskbarTint(bar);
+		return;
+	}
+	HDC dc=CreateCompatibleDC(NULL);
+	BITMAPINFO bi={};
+	bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth=rc.right;
+	bi.bmiHeader.biHeight=-rc.bottom;
+	bi.bmiHeader.biPlanes=1;
+	bi.bmiHeader.biBitCount=32;
+	void *bits=NULL;
+	HBITMAP surface=dc?CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,NULL,0):NULL;
+	HGDIOBJ old=surface?SelectObject(dc,surface):NULL;
+	bool applied=false;
+	if (old && old!=HGDI_ERROR)
+	{
+		SetDCBrushColor(dc,GetSettingInt(L"TaskbarTintColor")&0xffffff);
+		FillRect(dc,&rc,(HBRUSH)GetStockObject(DC_BRUSH));
+		if (g_TintImage)
+		{
+			BITMAP bm={};
+			HDC src=CreateCompatibleDC(dc);
+			HGDIOBJ prev=src?SelectObject(src,g_TintImage):NULL;
+			if (prev && prev!=HGDI_ERROR)
+			{
+				if (GetObject(g_TintImage,sizeof(bm),&bm) && bm.bmWidth>0 && bm.bmHeight>0)
+					StretchBlt(dc,0,0,rc.right,rc.bottom,src,0,0,bm.bmWidth,bm.bmHeight,SRCCOPY);
+				SelectObject(src,prev);
+			}
+			if (src) DeleteDC(src);
+		}
+		if (!bar.tintWindow)
+		{
+			HWND child=CreateWindowEx(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_NOPARENTNOTIFY,
+				L"STATIC",NULL,WS_CHILD|WS_DISABLED,0,0,rc.right,rc.bottom,bar.taskBar,NULL,g_Instance,NULL);
+			if (child && SetProp(child,L"LegionShell.TintOwner",bar.taskBar))
+				bar.tintWindow=child;
+			else if (child) DestroyWindow(child);
+		}
+		if (bar.tintWindow)
+		{
+			POINT origin={};
+			SIZE size={rc.right,rc.bottom};
+			BLENDFUNCTION blend={AC_SRC_OVER,0,alpha,0};
+			applied=UpdateLayeredWindow(bar.tintWindow,NULL,NULL,&size,dc,&origin,0,&blend,ULW_ALPHA) &&
+				SetWindowPos(bar.tintWindow,HWND_TOP,0,0,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+		}
+		SelectObject(dc,old);
+	}
+	if (surface) DeleteObject(surface);
+	if (dc) DeleteDC(dc);
+	if (!applied)
+	{
+		RemoveTaskbarTint(bar);
+		LogToFile(STARTUP_LOG,L"LegionShell: taskbar tint unavailable");
+	}
+}
+
+static void RefreshTaskbarTint( bool clear )
+{
+	if (!IsWin11() || GetCurrentThreadId()!=g_TaskbarThreadId) return;
+	if (g_TintImage) DeleteObject(g_TintImage);
+	g_TintImage=NULL;
+	if (!clear && GetSettingBool(L"TaskbarTintEnabled"))
+	{
+		wchar_t path[MAX_PATH]={};
+		Strcpy(path,_countof(path),GetSettingString(L"TaskbarTintImage"));
+		DoEnvironmentSubst(path,_countof(path));
+		if (*path && !PathIsRelative(path) && !PathIsUNC(path))
+			g_TintImage=LoadImageResource(NULL,path,false,true);
+	}
+	for (auto &entry : g_TaskbarInfos)
+		UpdateTaskbarTint(entry.second,clear);
+}
+
 static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )
 {
 	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
@@ -1754,6 +1924,10 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 		}
 	}
 	TaskbarInfo *taskBar=GetTaskbarInfo((int)dwRefData);
+	if (taskBar && (uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE) &&
+		(taskBar->tintWindow || GetProp(hWnd,L"LegionShell.OwnsTaskbarAlpha") ||
+			(IsWin11() && GetSettingBool(L"TaskbarTintEnabled"))))
+		UpdateTaskbarTint(*taskBar,false);
 	if (taskBar && (uMsg==WM_NCMOUSEMOVE || uMsg==WM_MOUSEMOVE) && PointAroundStartButton((int)dwRefData))
 		TaskBarMouseMove(taskBar->taskbarId);
 	if (taskBar && uMsg==WM_POINTERACTIVATE && CMenuContainer::IsMenuOpened())
@@ -2240,6 +2414,8 @@ static BOOL CALLBACK HookAllTaskbarsEnum( HWND hwnd, LPARAM lParam )
 
 void UpdateTaskBars( TUpdateTaskbar update )
 {
+	if (update==TASKBAR_CLEAR || update==TASKBAR_UPDATE_TEXTURE)
+		RefreshTaskbarTint(update==TASKBAR_CLEAR);
 	if (update==TASKBAR_UPDATE_TEXTURE)
 	{
 		if (g_TaskbarTexture)
@@ -2953,6 +3129,7 @@ static void InitStartMenuDLL( void )
 	}
 
 	g_TaskbarThreadId=GetCurrentThreadId();
+	g_TintClosing=false;
 	InitManagers(false);
 	int level=GetSettingInt(L"CrashDump");
 	if (level>=1 && level<=3)
@@ -3235,6 +3412,7 @@ static void CleanStartMenuDLL( void )
 		g_pAppVisibility=NULL;
 	}
 	ResetHotCorners();
+	g_TintClosing=true;
 	UpdateTaskBars(TASKBAR_CLEAR);
 	g_WinStartButton=NULL;
 	for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)

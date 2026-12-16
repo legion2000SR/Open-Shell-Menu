@@ -1341,6 +1341,18 @@ END
 
 STRINGTABLE
 BEGIN
+    IDS_LS_TINT_0 "Windows 11 taskbar effects"
+    IDS_LS_TINT_1 "Apply a click-through tint and optional whole-bar opacity. Disable to restore. High contrast overrides effects."
+    IDS_LS_TINT_2 "Whole taskbar opacity (%)"
+    IDS_LS_TINT_3 "50 to 100. Also fades icons and text. Some Windows taskbar hosts do not support this effect."
+    IDS_LS_TINT_4 "Tint colour (RRGGBB)"
+    IDS_LS_TINT_5 "Colours the whole taskbar, including icons. A selected image replaces the tint colour."
+    IDS_LS_TINT_6 "Tint strength (%)"
+    IDS_LS_TINT_7 "0 to 40. Set to 0 to disable the colour or image layer."
+    IDS_LS_TINT_8 "Tint image (optional)"
+    IDS_LS_TINT_9 "Choose a local image to stretch across each taskbar. Clear the path to use the tint colour."
+    IDS_LS_TINT_10 "Classic taskbar customisation"
+    IDS_LS_TINT_11 "These legacy effects may have no visible effect on the native Windows 11 taskbar."
     IDS_MENU_OPACITY "Menu opacity (%)"
     IDS_MENU_OPACITY_TIP "Set whole-menu opacity (50 - translucent, 100 - original skin appearance). Text and icons are also affected. High contrast retains the original rendering."
     IDS_TEMP_MONITOR_SETTINGS "Temperature Monitor"
