@@ -63,26 +63,12 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 
 	DllLogToFile(STARTUP_LOG,L"StartMenu: hooking Explorer");
 	HWND progWin=NULL;
-	bool bFindAppManager=(mode==HOOK_STARTUP && GetWinVersion()>=WIN_VER_WIN8 && GetWinVersion()<=WIN_VER_WIN81);
-	// Windows 11 starts Explorer components asynchronously. Do not block the
-	// Start-menu message loop for a full minute when the shell is late; the
-	// recovery timer below will continue trying without holding up startup.
-	const int startupAttempts=IsWin11()?10:120;
-	for (int i=0;i<startupAttempts;i++) // 5s on Windows 11, legacy 60s otherwise
-	{
-		if (bFindAppManager)
-			bFindAppManager=!FindWindow(L"ApplicationManager_DesktopShellWindow",NULL);
-		if (!bFindAppManager)
-		{
-			progWin=FindWindowEx(NULL,NULL,L"Progman",NULL);
-			if (progWin) break;
-			if (mode!=HOOK_STARTUP && mode!=HOOK_STARTUP2) return true; // the Progman window may not be created yet (if Explorer is currently restarting)
-		}
-		DllLogToFile(STARTUP_LOG,L"StartMenu: can't find Progman, retrying");
-		Sleep(500);
-	}
+	// On supported Windows 10/11 versions Explorer may start asynchronously.
+	// Never sleep in the controller's message loop waiting for shell windows.
+	// TIMER_HOOK retries attachment after the loop is running.
+	progWin=FindWindowEx(NULL,NULL,L"Progman",NULL);
 	if (!progWin)
-		return true;
+		return false;
 	DWORD process=0;
 	DWORD thread=GetWindowThreadProcessId(progWin,&process);
 	// Query the executable path without requesting VM_READ access to Explorer.
@@ -109,12 +95,10 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 	if (!success)
 		return false;
 
-	for (int i=0;i<10;i++) // retry for 5 sec
+	if (!FindTaskBar(process))
 	{
-		if (FindTaskBar(process)) break;
-		if (mode!=HOOK_STARTUP && mode!=HOOK_STARTUP2) return false; // the taskbar may not be created yet (if Explorer is currently restarting)
-		DllLogToFile(STARTUP_LOG,L"StartMenu: can't find taskbar, retrying");
-		Sleep(500);
+		DllLogToFile(STARTUP_LOG,L"StartMenu: taskbar not ready; deferring attachment");
+		return false;
 	}
 
 	if (mode==HOOK_NONE)
@@ -124,12 +108,16 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 	}
 
 	// install hooks in the explorer process
-	thread=GetWindowThreadProcessId(g_TaskBar,NULL);
+	DWORD taskbarProcess=0;
+	thread=GetWindowThreadProcessId(g_TaskBar,&taskbarProcess);
+	// A zero thread ID would install a global hook, not an Explorer hook.
+	if (!thread || taskbarProcess!=process || !hHookModule) return false;
 	g_StartHook=SetWindowsHookEx(WH_GETMESSAGE,HookInject,hHookModule,thread);
 	if (!g_StartHook)
 	{
 		int err=GetLastError();
 		DllLogToFile(STARTUP_LOG,L"StartMenu: hook failed: 0x%08X",err);
+		return false;
 	}
 	PostMessage(g_TaskBar,WM_NULL,0,0); // make sure there is one message in the queue
 
@@ -898,7 +886,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 			window.MarkHookAttempt();
 		if (bHookExplorer && !g_StartHook)
 			window.SetTimer(TIMER_HOOK,1000);
-		if (bHookExplorer && IsWin11())
+		if (bHookExplorer)
 			window.SetTimer(TIMER_EXPLORER_WATCHDOG,3000);
 		if (bHookExplorer && open>=0)
 			window.PostMessage(WM_OPEN,open,MSG_OPEN);
