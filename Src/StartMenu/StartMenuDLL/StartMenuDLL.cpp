@@ -59,7 +59,7 @@ static DWORD g_StartButtonOldSizes[12];
 const int FIRST_BUTTON_BITMAP=6801;
 static DWORD g_AppManagerThread;
 static std::set<HWND> g_EdgeWindows;
-static bool g_bTrimHooks;
+
 static DWORD g_TaskbarThreadId;
 static HWND g_CurrentTaskList, g_CurrentTaskChevron, g_CurrentRebar, g_CurrentTaskbarPart, g_CurrentTaskbarButton, g_CurrentDesktopButton;
 static HBITMAP g_TaskbarTexture;
@@ -841,7 +841,7 @@ public:
 		if (IID_IUnknown==riid || __uuidof(IAppVisibilityEvents)==riid)
 		{
 			AddRef();
-			*ppvObject=(IDropTarget*)this;
+			*ppvObject=static_cast<IAppVisibilityEvents*>(this);
 			return S_OK;
 		}
 		return E_NOINTERFACE;
@@ -873,8 +873,16 @@ public:
 
 	virtual HRESULT STDMETHODCALLTYPE LauncherVisibilityChange( BOOL currentVisibleState )
 	{
+		// Native Start closing only requires releasing the previous button state.
+		if (!currentVisibleState)
+		{
+			if (g_CurrentWSMTaskbar!=-1 && g_CurrentWSMTaskbar!=g_CurrentCSMTaskbar)
+				PressStartButton(g_CurrentWSMTaskbar,false);
+			g_CurrentWSMTaskbar=-1;
+			return S_OK;
+		}
 		CComPtr<IUnknown> pImmersiveShell;
-		if (GetWinVersion()>=WIN_VER_WIN10 && CreateImmersiveShell(pImmersiveShell))
+		if (CreateImmersiveShell(pImmersiveShell))
 		{
 			int taskbarId=-1;
 			if (currentVisibleState)
@@ -1120,7 +1128,6 @@ static LRESULT CALLBACK HookNewWindow( int code, WPARAM wParam, LPARAM lParam )
 // Set the hotkeys and controls for the start menu
 void EnableHotkeys( THotkeys enable )
 {
-	if (g_bTrimHooks) return;
 	if (!g_TaskBar)
 		return;
 	if (GetWindowThreadProcessId(g_TaskBar,NULL)!=GetCurrentThreadId())
@@ -2388,8 +2395,6 @@ void UpdateTaskBars( TUpdateTaskbar update )
 		bCustomLook=GetSettingBool(L"CustomTaskbar");
 		bAll=GetSettingBool(L"AllTaskbars");
 	}
-	if (g_bTrimHooks)
-		bButton=false;
 	for (id_taskbar_map::iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 	{
 		TaskbarInfo &taskBar=it->second;
@@ -2948,7 +2953,6 @@ static void InitStartMenuDLL( void )
 	}
 
 	g_TaskbarThreadId=GetCurrentThreadId();
-	g_bTrimHooks=GetWinVersion()==WIN_VER_WIN7 && (GetSettingInt(L"CompatibilityFixes")&COMPATIBILITY_TRIM_HOOKS);
 	InitManagers(false);
 	int level=GetSettingInt(L"CrashDump");
 	if (level>=1 && level<=3)
@@ -3081,7 +3085,6 @@ static void InitStartMenuDLL( void )
 	}
 
 	HandleTaskbarParts(taskBar,true);
-if (!g_bTrimHooks)
 	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
 	// The taskbar temperature display is drawn by a separate process over the
 	// actual taskbar surface. Do not inject an obscured child into Explorer.
@@ -3249,7 +3252,6 @@ static void CleanStartMenuDLL( void )
 			if (it->second.pOriginalTarget)
 				RegisterDragDrop(it->second.oldButton,it->second.pOriginalTarget);
 		}
-if (!g_bTrimHooks)
 		RemoveWindowSubclass(it->second.taskBar,SubclassTaskBarProc,'CLSH');
 		for (std::vector<HWND>::const_iterator it2=it->second.trayButtons.begin();it2!=it->second.trayButtons.end();++it2)
 		{
@@ -3534,14 +3536,6 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 			msg->message=WM_NULL;
 			return 0;
 		}
-if (!g_bTrimHooks)
-{
-		if (((msg->message>=WM_MOUSEFIRST && msg->message<=WM_MOUSELAST) || msg->message==WM_MOUSEHOVER || msg->message==WM_MOUSELEAVE) && GetWinVersion()<=WIN_VER_WIN7 && CMenuContainer::ProcessMouseMessage(msg->hwnd,msg->message,msg->wParam,msg->lParam))
-		{
-			msg->message=WM_NULL;
-			return 0;
-		}
-}
 		if (msg->message==g_StartMenuMsg && msg->hwnd==g_TaskBar)
 		{
 			msg->message=WM_NULL;
@@ -3666,7 +3660,6 @@ if (!g_bTrimHooks)
 				bProcessing=false;
 			}
 		}
-if (!g_bTrimHooks)
 {
 		if (msg->message==WM_HOTKEY && msg->hwnd==g_TaskBar)
 		{
@@ -3702,9 +3695,12 @@ if (!g_bTrimHooks)
 				{
 					msg->message=WM_NULL;
 					const TaskbarInfo *taskBar=FindTaskBarInfoBar(g_TaskBar);
-					if (taskBar->startButton)
-						SetForegroundWindow(taskBar->startButton);
-					ToggleStartMenu(taskBar->taskbarId,true);
+					if (taskBar && IsWindow(taskBar->taskBar))
+					{
+						if (taskBar->startButton)
+							SetForegroundWindow(taskBar->startButton);
+						ToggleStartMenu(taskBar->taskbarId,true);
+					}
 				}
 			}
 		}
@@ -3803,7 +3799,6 @@ if (!g_bTrimHooks)
 			if (taskBar && taskBar->oldButton==msg->hwnd)
 				msg->message=WM_NULL;
 		}
-if (!g_bTrimHooks)
 {
 		if (msg->message==WM_TIMER && FindTaskBarInfoBar(msg->hwnd) && CMenuContainer::IgnoreTaskbarTimers())
 		{
