@@ -869,6 +869,8 @@
 #define IDS_TEMP_MONITOR_GPU_COLOR_TIP       7220
 #define IDS_TEMP_MONITOR_AUTOSTART           7221
 #define IDS_TEMP_MONITOR_AUTOSTART_TIP       7222
+#define IDS_MENU_OPACITY                     7223
+#define IDS_MENU_OPACITY_TIP                 7224
 
 // Next default values for new objects
 // 

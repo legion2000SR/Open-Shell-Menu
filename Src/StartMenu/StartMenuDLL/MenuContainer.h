@@ -187,11 +187,13 @@ public:
 
 #endif
 
+int GetMenuWindowAlpha( void );
+
 // CUserWindow - implementation for the user picture window
 class CUserWindow: public CWindowImpl<CUserWindow>
 {
 public:
-	CUserWindow( void ) { m_pOwner=NULL; m_Bits=NULL; m_bDefaultImage=true; m_Bitmap=m_UserBitmap=m_TimerBitmap=NULL; m_Timer=0; m_Size.cx=m_Size.cy=0; }
+	CUserWindow( void ) { m_pOwner=NULL; m_Bits=NULL; m_bDefaultImage=true; m_Bitmap=m_UserBitmap=m_TimerBitmap=NULL; m_Timer=0; m_MenuAlpha=255; m_Size.cx=m_Size.cy=0; }
 	DECLARE_WND_CLASS_EX(L"OpenShell.CUserWindow",0,COLOR_MENU)
 
 	// message handlers
@@ -230,6 +232,7 @@ private:
 	int m_Timer;
 	HBITMAP m_TimerBitmap;
 	bool m_bUserBitmapMask;
+	int m_MenuAlpha;
 
 	enum
 	{

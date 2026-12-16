@@ -91,8 +91,19 @@ static StdMenuOption g_StdOptions[]=
 
 ///////////////////////////////////////////////////////////////////////////////
 
+int GetMenuWindowAlpha( void )
+{
+	int opacity=GetSettingInt(L"MenuOpacity");
+	if (opacity>=100) return 255;
+	HIGHCONTRAST contrast={sizeof(contrast)};
+	if (!SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) || (contrast.dwFlags&HCF_HIGHCONTRASTON)) return 255;
+	if (opacity<50) opacity=50;
+	return (opacity*255+50)/100;
+}
+
 void CUserWindow::Init( CMenuContainer *pOwner )
 {
+	m_MenuAlpha=GetMenuWindowAlpha();
 	const MenuSkin &skin=CMenuContainer::s_Skin;
 	m_pOwner=pOwner;
 	m_Size=skin.User_bitmapSize;
@@ -186,7 +197,7 @@ void CUserWindow::SetImage( HBITMAP bmp, bool bAnimate )
 
 void CUserWindow::Update( int alpha )
 {
-	BLENDFUNCTION func={AC_SRC_OVER,0,(BYTE)alpha,AC_SRC_ALPHA};
+	BLENDFUNCTION func={AC_SRC_OVER,0,(BYTE)((alpha*m_MenuAlpha+127)/255),AC_SRC_ALPHA};
 
 	HDC hSrc=CreateCompatibleDC(NULL);
 	HGDIOBJ bmp0=SelectObject(hSrc,m_Bitmap);
@@ -198,7 +209,7 @@ void CUserWindow::Update( int alpha )
 
 void CUserWindow::UpdatePartial( POINT pos, const RECT *pClipRect )
 {
-	BLENDFUNCTION func={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+	BLENDFUNCTION func={AC_SRC_OVER,0,(BYTE)m_MenuAlpha,AC_SRC_ALPHA};
 
 	SIZE size=m_Size;
 	POINT srcPos={0,0};

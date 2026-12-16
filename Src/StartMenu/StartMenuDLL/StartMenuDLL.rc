@@ -1341,6 +1341,8 @@ END
 
 STRINGTABLE
 BEGIN
+    IDS_MENU_OPACITY "Menu opacity (%)"
+    IDS_MENU_OPACITY_TIP "Set whole-menu opacity (50 - translucent, 100 - original skin appearance). Text and icons are also affected. High contrast retains the original rendering."
     IDS_TEMP_MONITOR_SETTINGS "Temperature Monitor"
     IDS_TEMP_MONITOR_ENABLE "Show CPU and GPU temperatures by the system tray"
     IDS_TEMP_MONITOR_ENABLE_TIP "Enable the Open-Shell temperature readout on Windows 11. The bundled sensor host is started by Open-Shell."

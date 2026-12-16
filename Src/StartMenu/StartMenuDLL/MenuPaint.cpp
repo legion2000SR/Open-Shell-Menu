@@ -3023,6 +3023,16 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 
 	bool bUserPic=(!m_bSubMenu && s_bWin7Style && s_UserPicture.m_hWnd && s_UserPictureRect.top<s_UserPictureRect.bottom);
 	int frames=0;
+	int targetAlpha=GetMenuWindowAlpha();
+	if (targetAlpha<255)
+	{
+		SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)|WS_EX_LAYERED);
+		if (!SetLayeredWindowAttributes(m_hWnd,0,(BYTE)targetAlpha,LWA_ALPHA))
+		{
+			SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)&~WS_EX_LAYERED);
+			targetAlpha=255;
+		}
+	}
 
 	if ((flags&AW_BLEND) && speed>0)
 	{
@@ -3051,14 +3061,17 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 			if (dt>speed) break;
 			float f=dt/(float)speed;
 			int alpha=(int)(f*255);
-			SetLayeredWindowAttributes(m_hWnd,0,(BYTE)alpha,LWA_ALPHA);
+			SetLayeredWindowAttributes(m_hWnd,0,(BYTE)((alpha*targetAlpha+127)/255),LWA_ALPHA);
 			RedrawWindow();
 			if (bUserPic)
 				s_UserPicture.Update(alpha);
 			frames++;
 		}
 
-		SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)&~WS_EX_LAYERED);
+		if (targetAlpha==255)
+			SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)&~WS_EX_LAYERED);
+		else
+			SetLayeredWindowAttributes(m_hWnd,0,(BYTE)targetAlpha,LWA_ALPHA);
 		RedrawWindow();
 	}
 	else if ((flags&AW_SLIDE) && speed>0)
