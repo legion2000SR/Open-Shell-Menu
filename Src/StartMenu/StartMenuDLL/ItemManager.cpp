@@ -2543,6 +2543,8 @@ void CItemManager::LoadMetroIcon( IShellItem *pItem, int &refreshFlags, const Ic
 
 void CItemManager::FindInCache( unsigned int hash, int &refreshFlags, const IconInfo *&smallIcon, const IconInfo *&largeIcon, const IconInfo *&extraLargeIcon )
 {
+	// Avoid taking the cache lock when all requested icon sizes are resolved.
+	if (!(refreshFlags&INFO_ICON)) return;
 	// look in the cache
 	RWLock lock(this,false,RWLOCK_ICONS);
 	std::multimap<unsigned int,IconInfo>::iterator it=m_IconInfos.find(hash);
@@ -2563,6 +2565,7 @@ void CItemManager::FindInCache( unsigned int hash, int &refreshFlags, const Icon
 			extraLargeIcon=&it->second;
 			refreshFlags&=~INFO_EXTRA_LARGE_ICON;
 		}
+		if (!(refreshFlags&INFO_ICON)) break;
 	}
 }
 
@@ -2983,6 +2986,7 @@ void CItemManager::RefreshInfoThread( void )
 
 			ItemInfo *pItemInfo=NULL;
 			int refreshFlags=0;
+			bool refreshed=false;
 			{
 				Lock cleanupLock(this,LOCK_CLEANUP);
 				{
@@ -3005,6 +3009,7 @@ void CItemManager::RefreshInfoThread( void )
 				{
 					// temp items must be refreshed inside LOCK_CLEANUP because the cleanup process will delete all such items
 					RefreshItemInfo(pItemInfo,refreshFlags,NULL,false);
+					refreshed=true;
 					refreshFlags=0;
 				}
 			}
@@ -3012,8 +3017,12 @@ void CItemManager::RefreshInfoThread( void )
 			{
 				// non-temp items should be refreshed outside LOCK_CLEANUP
 				RefreshItemInfo(pItemInfo,refreshFlags,NULL,false);
+				refreshed=true;
 			}
 
+			// A queue entry may already have been refreshed synchronously.
+			// Do not trigger a menu repaint for a no-op entry.
+			if (!refreshed) continue;
 			bRefresh=true;
 			int t=GetTickCount();
 			if (t-t0>100)
