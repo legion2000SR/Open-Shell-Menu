@@ -144,11 +144,12 @@ LRESULT CStartButton::OnCreate( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 			START_ICON_SIZE=GetSystemMetrics(m_bSmallIcons?SM_CXSMICON:SM_CXICON);
 		if (START_ICON_SIZE<8) START_ICON_SIZE=8;
 		if (START_ICON_SIZE>64) START_ICON_SIZE=64;
-		m_Icon=LoadIcon(START_ICON_SIZE,iconPath,modules);
+		if (iconPath!=L",1")
+			m_Icon=LoadIcon(START_ICON_SIZE,iconPath,modules);
 		for (std::vector<HMODULE>::const_iterator it=modules.begin();it!=modules.end();++it)
 			FreeLibrary(*it);
 		if (!m_Icon)
-			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_APPICON),IMAGE_ICON,START_ICON_SIZE,START_ICON_SIZE,LR_DEFAULTCOLOR);
+			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_BTN_CLASSIC),IMAGE_ICON,START_ICON_SIZE,START_ICON_SIZE,LR_DEFAULTCOLOR);
 	}
 	int dpi=GetDpi(GetParent());
 	m_LastDpi=dpi;
