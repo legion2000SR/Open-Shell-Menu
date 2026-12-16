@@ -1422,12 +1422,16 @@ void CItemManager::UpdateNewPrograms( const POINT &balloonPos )
 				installTime=Int32x32To64(time,10000000)+116444736000000000;
 			}
 		}
-		FILETIME ft={(DWORD)installTime,(DWORD)(installTime>>32)};
-		SYSTEMTIME st;
-		GetSystemTime(&st);
-		LOG_MENU(LOG_NEW,L"Current time: %02d.%02d.%04d:%02d:%02d",st.wDay,st.wMonth,st.wYear,st.wHour,st.wMinute);
-		FileTimeToSystemTime(&ft,&st);
-		LOG_MENU(LOG_NEW,L"Install time: %02d.%02d.%04d:%02d:%02d",st.wDay,st.wMonth,st.wYear,st.wHour,st.wMinute);
+		// Calendar conversions are diagnostic-only; avoid them on normal opens.
+		if (g_LogCategories&LOG_NEW)
+		{
+			FILETIME ft={(DWORD)installTime,(DWORD)(installTime>>32)};
+			SYSTEMTIME st;
+			GetSystemTime(&st);
+			LOG_MENU(LOG_NEW,L"Current time: %02d.%02d.%04d:%02d:%02d",st.wDay,st.wMonth,st.wYear,st.wHour,st.wMinute);
+			FileTimeToSystemTime(&ft,&st);
+			LOG_MENU(LOG_NEW,L"Install time: %02d.%02d.%04d:%02d:%02d",st.wDay,st.wMonth,st.wYear,st.wHour,st.wMinute);
+		}
 	}
 
 	CRegKey regKeyExe;
@@ -2543,6 +2547,8 @@ void CItemManager::LoadMetroIcon( IShellItem *pItem, int &refreshFlags, const Ic
 
 void CItemManager::FindInCache( unsigned int hash, int &refreshFlags, const IconInfo *&smallIcon, const IconInfo *&largeIcon, const IconInfo *&extraLargeIcon )
 {
+	// Avoid taking the cache lock when all requested icon sizes are resolved.
+	if (!(refreshFlags&INFO_ICON)) return;
 	// look in the cache
 	RWLock lock(this,false,RWLOCK_ICONS);
 	std::multimap<unsigned int,IconInfo>::iterator it=m_IconInfos.find(hash);
@@ -2563,6 +2569,7 @@ void CItemManager::FindInCache( unsigned int hash, int &refreshFlags, const Icon
 			extraLargeIcon=&it->second;
 			refreshFlags&=~INFO_EXTRA_LARGE_ICON;
 		}
+		if (!(refreshFlags&INFO_ICON)) break;
 	}
 }
 
@@ -2983,6 +2990,7 @@ void CItemManager::RefreshInfoThread( void )
 
 			ItemInfo *pItemInfo=NULL;
 			int refreshFlags=0;
+			bool refreshed=false;
 			{
 				Lock cleanupLock(this,LOCK_CLEANUP);
 				{
@@ -3005,6 +3013,7 @@ void CItemManager::RefreshInfoThread( void )
 				{
 					// temp items must be refreshed inside LOCK_CLEANUP because the cleanup process will delete all such items
 					RefreshItemInfo(pItemInfo,refreshFlags,NULL,false);
+					refreshed=true;
 					refreshFlags=0;
 				}
 			}
@@ -3012,8 +3021,12 @@ void CItemManager::RefreshInfoThread( void )
 			{
 				// non-temp items should be refreshed outside LOCK_CLEANUP
 				RefreshItemInfo(pItemInfo,refreshFlags,NULL,false);
+				refreshed=true;
 			}
 
+			// A queue entry may already have been refreshed synchronously.
+			// Do not trigger a menu repaint for a no-op entry.
+			if (!refreshed) continue;
 			bRefresh=true;
 			int t=GetTickCount();
 			if (t-t0>100)
@@ -3436,8 +3449,8 @@ DWORD CALLBACK CItemManager::SaveCacheFileThread( void *param )
 			if (!it->second.bTemp && it->first!=0)
 				itemInfos.push_back(&*it);
 		}
-		for (std::set<unsigned int>::const_iterator it=pThis->m_BlackListInfos10.begin();it!=pThis->m_BlackListInfos10.end();++it)
-			blackList.push_back(*it);
+		// Copy the known-size blacklist in one allocation while holding the read lock.
+		blackList.assign(pThis->m_BlackListInfos10.begin(),pThis->m_BlackListInfos10.end());
 	}
 
 	HDC hdc=CreateCompatibleDC(NULL);
