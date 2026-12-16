@@ -2327,14 +2327,15 @@ void CMenuContainer::InitItems( void )
 		// with many recent files it takes a long time to go through the IShellFolder enumeration
 		// so use FindFirstFile directly
 		wchar_t recentPath[_MAX_PATH];
-		SHGetPathFromIDList(m_Path1[0],recentPath);
+		if (!SHGetPathFromIDList(m_Path1[0],recentPath))
+			recentPath[0]=0;
 		wchar_t find[_MAX_PATH];
 		Sprintf(find,_countof(find),L"%s\\*.lnk",recentPath);
 
 		std::vector<Document> docs;
 
 		WIN32_FIND_DATA data;
-		HANDLE h=FindFirstFile(find,&data);
+		HANDLE h=recentPath[0]?FindFirstFile(find,&data):INVALID_HANDLE_VALUE;
 		while (h!=INVALID_HANDLE_VALUE)
 		{
 			Document doc;
@@ -2396,6 +2397,8 @@ void CMenuContainer::InitItems( void )
 	{
 		std::vector<MetroLink> links;
 		GetMetroLinks(links,true);
+		// Reserve only a bounded initial allocation for this enumeration.
+		m_Items.reserve(m_Items.size()+(std::min)(links.size(),static_cast<size_t>(MAX_MENU_ITEMS)));
 
 		for (std::vector<MetroLink>::iterator it=links.begin();it!=links.end();++it)
 		{
@@ -2775,7 +2778,8 @@ bool CMenuContainer::InitSearchItems( void )
 	}
 	if (bAutoComlpete)
 	{
-		items.reserve(s_SearchResults.autocomplete.size());
+		// The following loop never emits more than MAX_MENU_ITEMS results.
+		items.reserve((std::min)(s_SearchResults.autocomplete.size(),static_cast<size_t>(MAX_MENU_ITEMS)));
 		for (std::vector<const CItemManager::ItemInfo*>::const_iterator it=s_SearchResults.autocomplete.begin();it!=s_SearchResults.autocomplete.end() && (int)items.size()<MAX_MENU_ITEMS;++it)
 			items.push_back(SearchItem(*it));
 		int count=AddSearchItems(items,L"",CSearchManager::CATEGORY_AUTOCOMPLETE,0);
