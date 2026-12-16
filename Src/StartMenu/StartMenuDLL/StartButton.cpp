@@ -422,9 +422,9 @@ LRESULT CStartButton::OnThemeChanged( UINT uMsg, WPARAM wParam, LPARAM lParam, B
 	if (m_Theme) CloseThemeData(m_Theme);
 	m_Theme=NULL;
 	HIGHCONTRAST contrast={sizeof(contrast)};
-	if (GetWinVersion()>=WIN_VER_WIN8 && SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON))
+	if (SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON))
 	{
-		// only use themes on Win8 with high contrast
+		// Only use the themed button in high-contrast mode.
 		m_Theme=OpenThemeData(m_hWnd,L"button");
 	}
 	// Repaint for both high-contrast and ordinary light/dark theme changes.
@@ -470,14 +470,8 @@ TStartButtonType GetStartButtonType( void )
 	TStartButtonType buttonType=(TStartButtonType)GetSettingInt(L"StartButtonType",bDef);
 	if (bDef)
 	{
-		bool bClassic;
-		if (GetWinVersion()<WIN_VER_WIN8)
-			bClassic=!IsAppThemed();
-		else
-		{
-			HIGHCONTRAST contrast={sizeof(contrast)};
-			bClassic=(SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON));
-		}
+		HIGHCONTRAST contrast={sizeof(contrast)};
+		bool bClassic=(SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON));
 		buttonType=bClassic?START_BUTTON_CLASSIC:START_BUTTON_AERO;
 	}
 	return buttonType;

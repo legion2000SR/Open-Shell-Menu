@@ -228,8 +228,6 @@ bool IsProtectedApp( const wchar_t *appid )
 // Returns true if uninstalling is allowed by the policy
 bool GetUninstallPolicy( void )
 {
-	if (GetWinVersion()<WIN_VER_WIN8)
-		return false;
 	CRegKey regKey;
 	if (regKey.Open(HKEY_CURRENT_USER,L"Software\\Policies\\Microsoft\\Windows\\Explorer",KEY_READ)==ERROR_SUCCESS)
 	{

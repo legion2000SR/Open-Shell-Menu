@@ -680,20 +680,15 @@ void CSearchManager::SearchThread( void )
 					continue;
 
 				// Metro links
-				if (GetWinVersion()>=WIN_VER_WIN8 && searchRequest.bSearchMetroApps)
+				if (searchRequest.bSearchMetroApps)
 				{
 					std::vector<MetroLink> links;
 					GetMetroLinks(links,true);
 					for (std::vector<MetroLink>::const_iterator it=links.begin();it!=links.end();++it)
 					{
-						if (GetWinVersion()<WIN_VER_WIN10)
-							AddSearchItem(it->pItem,L"",COLLECT_PROGRAMS|COLLECT_METRO|COLLECT_ONLY_METRO,CATEGORY_PROGRAM,searchRequest);
-						else
-						{
-							CComString pName;
-							if (SUCCEEDED(it->pItem->GetDisplayName(SIGDN_NORMALDISPLAY,&pName)))
+						CComString pName;
+						if (SUCCEEDED(it->pItem->GetDisplayName(SIGDN_NORMALDISPLAY,&pName)))
 							AddSearchItem(it->pItem,pName,COLLECT_PROGRAMS|COLLECT_METRO,CATEGORY_PROGRAM,searchRequest);
-						}
 						if (searchRequest.requestId<m_LastProgramsRequestId)
 							continue;
 					}
