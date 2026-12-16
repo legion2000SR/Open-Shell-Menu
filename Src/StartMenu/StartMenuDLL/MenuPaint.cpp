@@ -2516,7 +2516,7 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 	// handles both WM_PAINT and WM_PRINTCLIENT
 	MenuSkin::TOpacity opacity=(m_bSubMenu?s_Skin.Submenu_opacity:s_Skin.Main_opacity);
 	MenuSkin::TOpacity opacity2=s_MenuMode==MODE_JUMPLIST?s_Skin.Jumplist_opacity:s_Skin.Main2_opacity;
-	if ((!m_bSubMenu && m_Bitmap) || (m_bSubMenu && s_Skin.Submenu_bitmap.GetBitmap()))
+	if (m_WindowAlpha==255 && ((!m_bSubMenu && m_Bitmap) || (m_bSubMenu && s_Skin.Submenu_bitmap.GetBitmap())))
 	{
 		if (opacity==MenuSkin::OPACITY_GLASS || opacity==MenuSkin::OPACITY_FULLGLASS)
 		{
@@ -2671,6 +2671,10 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 				BufferedPaintSetAlpha(hBufferedPaint,&rc,255);
 			}
 		}
+		// The layered window supplies the final constant alpha. Do not also
+		// hand a per-pixel transparency mask to the DWM paint path.
+		if (m_WindowAlpha<255 && uMsg==WM_PAINT)
+			BufferedPaintSetAlpha(hBufferedPaint,&ps.rcPaint,255);
 		EndBufferedPaint(hBufferedPaint,TRUE);
 	}
 
@@ -3023,16 +3027,7 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 
 	bool bUserPic=(!m_bSubMenu && s_bWin7Style && s_UserPicture.m_hWnd && s_UserPictureRect.top<s_UserPictureRect.bottom);
 	int frames=0;
-	int targetAlpha=GetMenuWindowAlpha();
-	if (targetAlpha<255)
-	{
-		SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)|WS_EX_LAYERED);
-		if (!SetLayeredWindowAttributes(m_hWnd,0,(BYTE)targetAlpha,LWA_ALPHA))
-		{
-			SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)&~WS_EX_LAYERED);
-			targetAlpha=255;
-		}
-	}
+	const int targetAlpha=m_WindowAlpha;
 
 	if ((flags&AW_BLEND) && speed>0)
 	{

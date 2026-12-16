@@ -662,6 +662,7 @@ private:
 	int m_BitmapOffset; // the horizontal offset of the main menu background from the window
 	HRGN m_Region; // the outline region
 	POINT m_PaintOffset;
+	int m_WindowAlpha=255;
 	int m_MaxWidth;
 	bool m_bTwoColumns;
 	RECT m_rMenu;
