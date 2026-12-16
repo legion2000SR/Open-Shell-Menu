@@ -91,8 +91,19 @@ static StdMenuOption g_StdOptions[]=
 
 ///////////////////////////////////////////////////////////////////////////////
 
+int GetMenuWindowAlpha( void )
+{
+	int opacity=GetSettingInt(L"MenuOpacity");
+	if (opacity>=100) return 255;
+	HIGHCONTRAST contrast={sizeof(contrast)};
+	if (!SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) || (contrast.dwFlags&HCF_HIGHCONTRASTON)) return 255;
+	if (opacity<50) opacity=50;
+	return (opacity*255+50)/100;
+}
+
 void CUserWindow::Init( CMenuContainer *pOwner )
 {
+	m_MenuAlpha=GetMenuWindowAlpha();
 	const MenuSkin &skin=CMenuContainer::s_Skin;
 	m_pOwner=pOwner;
 	m_Size=skin.User_bitmapSize;
@@ -186,7 +197,7 @@ void CUserWindow::SetImage( HBITMAP bmp, bool bAnimate )
 
 void CUserWindow::Update( int alpha )
 {
-	BLENDFUNCTION func={AC_SRC_OVER,0,(BYTE)alpha,AC_SRC_ALPHA};
+	BLENDFUNCTION func={AC_SRC_OVER,0,(BYTE)((alpha*m_MenuAlpha+127)/255),AC_SRC_ALPHA};
 
 	HDC hSrc=CreateCompatibleDC(NULL);
 	HGDIOBJ bmp0=SelectObject(hSrc,m_Bitmap);
@@ -198,7 +209,7 @@ void CUserWindow::Update( int alpha )
 
 void CUserWindow::UpdatePartial( POINT pos, const RECT *pClipRect )
 {
-	BLENDFUNCTION func={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+	BLENDFUNCTION func={AC_SRC_OVER,0,(BYTE)m_MenuAlpha,AC_SRC_ALPHA};
 
 	SIZE size=m_Size;
 	POINT srcPos={0,0};
@@ -4427,13 +4438,25 @@ void CMenuContainer::UpdateScroll( const POINT *pt, bool bTouch )
 
 LRESULT CMenuContainer::OnCreate( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	m_WindowAlpha=GetMenuWindowAlpha();
 	MenuSkin::TOpacity opacity=(m_bSubMenu?s_Skin.Submenu_opacity:s_Skin.Main_opacity);
-	if (opacity==MenuSkin::OPACITY_ALPHA || opacity==MenuSkin::OPACITY_FULLALPHA)
+	// Whole-window opacity uses layered-window composition, not DWM glass.
+	if (m_WindowAlpha<255)
+	{
+		SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)|WS_EX_LAYERED);
+		if (!SetLayeredWindowAttributes(m_hWnd,0,(BYTE)m_WindowAlpha,LWA_ALPHA))
+		{
+			LOG_MENU(LOG_OPEN,L"Menu opacity setup failed: %u",GetLastError());
+			SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)&~WS_EX_LAYERED);
+			m_WindowAlpha=255;
+		}
+	}
+	if (m_WindowAlpha==255 && (opacity==MenuSkin::OPACITY_ALPHA || opacity==MenuSkin::OPACITY_FULLALPHA))
 	{
 		MARGINS margins={-1};
 		DwmExtendFrameIntoClientArea(m_hWnd,&margins);
 	}
-	else if ((opacity==MenuSkin::OPACITY_GLASS || opacity==MenuSkin::OPACITY_FULLGLASS) && GetWinVersion()>=WIN_VER_WIN10)
+	else if (m_WindowAlpha==255 && (opacity==MenuSkin::OPACITY_GLASS || opacity==MenuSkin::OPACITY_FULLGLASS) && GetWinVersion()>=WIN_VER_WIN10)
 	{
 		tSetWindowCompositionAttribute SetWindowCompositionAttribute=(tSetWindowCompositionAttribute)GetProcAddress(GetModuleHandle(L"user32.dll"),"SetWindowCompositionAttribute");
 		if (SetWindowCompositionAttribute)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Start menu transparency (16 December 2026)
+
+- Add configurable whole-window opacity (50–100%, default 100%) under Menu Look for the Start menu and submenus, including the separate user picture.
+- Preserve the selected opacity through menu animations and use the original rendering path in high-contrast mode or when accessibility detection fails.
+- PR #53: build #391 passed Windows CI; the maintainer reported that transparency worked excellently on their Windows 11 desktop. Other menu styles, skins and accessibility combinations have not been independently verified.
+
 ## v0.0.11 beta hotfix — prepared 15 December 2026
 
 - Recognise branded LegionShell release installers in the update checker, including opted-in prereleases.
