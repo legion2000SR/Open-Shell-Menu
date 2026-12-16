@@ -24,8 +24,6 @@
 #include <Security.h>
 
 const int DEFAULT_GLASS_OPACITY=50; // 50%
-const int DEFAULT_TASK_OPACITY7=25; // 25%
-const int DEFAULT_TASK_OPACITY8=55; // 55%
 const int DEFAULT_TASK_OPACITY10=85; // 85%
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2644,7 +2642,7 @@ HICON CCustomMenuDlg7::CItemList::LoadIcon( const MenuItem &item, bool bSmall ) 
 			TNetworkType networkType;
 			MenuParseDisplayName(buf,&pidl,NULL,&networkType);
 			// disable for now, to match the tree item icon loading
-			if (pidl && GetWinVersion()>=WIN_VER_WIN8 && _wcsicmp(PathFindExtension(buf),L".lnk")==0)
+			if (pidl && _wcsicmp(PathFindExtension(buf),L".lnk")==0)
 			{
 				CComPtr<IShellItem> pItem;
 				if (SUCCEEDED(SHCreateItemFromIDList(pidl,IID_IShellItem,(void**)&pItem)))
@@ -3800,7 +3798,7 @@ LRESULT CMenuStyleDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 
 	m_hIcon=NULL;
 	m_IconPath="?";
-	SetDlgItemText(IDC_CHECKENABLED,LoadStringEx(GetWinVersion()==WIN_VER_WIN8?IDS_ENABLE_BUTTON:IDS_ENABLE_BUTTON2));
+	SetDlgItemText(IDC_CHECKENABLED,LoadStringEx(IDS_ENABLE_BUTTON2));
 	m_ButtonAero=GetDlgItem(IDC_STATICAERO);
 	m_ButtonClassic=GetDlgItem(IDC_STATICCLASSIC);
 	m_ButtonCustom=GetDlgItem(IDC_STATICCUSTOM);
@@ -4873,7 +4871,6 @@ void UpdateSettings( void )
 	}
 	UpdateSetting(L"MenuUsername",CComVariant(title),false);
 
-	if (GetWinVersion()>=WIN_VER_WIN8)
 	{
 		HideSettingGroup(L"WindowsMenu",true);
 		HideSettingGroup(L"AllProgramsSkin",true);
@@ -4886,135 +4883,41 @@ void UpdateSettings( void )
 
 		HideSetting(L"EnableTouch",!(GetSystemMetrics(SM_DIGITIZER)&NID_INTEGRATED_TOUCH));
 
-		bool bStartScreen=GetWinVersion()<WIN_VER_WIN10;
+		// Windows 10/11 native Start menu, independent of the selected LegionShell layout.
 		CSetting *pSetting=FindSetting(L"MouseClick")+3;
-		pSetting->nameID=bStartScreen?IDS_OPEN_WSS:IDS_OPEN_WSM;
-		pSetting->tipID=bStartScreen?IDS_OPEN_WSS_TIP:IDS_OPEN_WSM_TIP;
+		pSetting->nameID=IDS_OPEN_WSM;
+		pSetting->tipID=IDS_OPEN_WSM_TIP;
 
 		pSetting=FindSetting(L"ShiftClick")+3;
-		pSetting->nameID=bStartScreen?IDS_OPEN_WSS:IDS_OPEN_WSM;
-		pSetting->tipID=bStartScreen?IDS_OPEN_WSS_TIP:IDS_OPEN_WSM_TIP;
+		pSetting->nameID=IDS_OPEN_WSM;
+		pSetting->tipID=IDS_OPEN_WSM_TIP;
 
 		pSetting=FindSetting(L"WinKey")+3;
-		pSetting->nameID=bStartScreen?IDS_OPEN_WSS:IDS_OPEN_WSM;
-		pSetting->tipID=bStartScreen?IDS_OPEN_WSS_TIP:IDS_OPEN_WSM_TIP;
+		pSetting->nameID=IDS_OPEN_WSM;
+		pSetting->tipID=IDS_OPEN_WSM_TIP;
 
 		pSetting=FindSetting(L"ShiftWin")+3;
-		pSetting->nameID=bStartScreen?IDS_OPEN_WSS:IDS_OPEN_WSM;
-		pSetting->tipID=bStartScreen?IDS_OPEN_WSS_TIP:IDS_OPEN_WSM_TIP;
+		pSetting->nameID=IDS_OPEN_WSM;
+		pSetting->tipID=IDS_OPEN_WSM_TIP;
 
 		pSetting=FindSetting(L"MiddleClick")+3;
-		pSetting->nameID=bStartScreen?IDS_OPEN_WSS:IDS_OPEN_WSM;
-		pSetting->tipID=bStartScreen?IDS_OPEN_WSS_TIP:IDS_OPEN_WSM_TIP;
+		pSetting->nameID=IDS_OPEN_WSM;
+		pSetting->tipID=IDS_OPEN_WSM_TIP;
 
 		pSetting=FindSetting(L"Hover")+3;
-		pSetting->nameID=bStartScreen?IDS_OPEN_WSS:IDS_OPEN_WSM;
-		pSetting->tipID=bStartScreen?IDS_OPEN_WSS_TIP:IDS_OPEN_WSM_TIP;
+		pSetting->nameID=IDS_OPEN_WSM;
+		pSetting->tipID=IDS_OPEN_WSM_TIP;
 
-		if (bStartScreen)
-			UpdateSettingText(L"WSMHotkey",IDS_WSS_HOTKEY,IDS_WSS_HOTKEY_TIP,false);
-		else
-			UpdateSettingText(L"OpenMouseMonitor",IDS_MOUSE_MONITOR2,IDS_MOUSE_MONITOR_TIP2,false);
+		UpdateSettingText(L"OpenMouseMonitor",IDS_MOUSE_MONITOR2,IDS_MOUSE_MONITOR_TIP2,false);
 		UpdateSettingText(L"ShiftRight",IDS_RIGHT_SHIFTX,IDS_RIGHT_SHIFTX_TIP,false);
-
-		if (GetWinVersion()>=WIN_VER_WIN81)
-		{
-			if (GetWinVersion()>=WIN_VER_WIN10)
-			{
-				UpdateGroupText(L"Metro",IDS_METRO_SETTINGS10);
-				UpdateSetting(L"SkipMetro",CComVariant(0),false); HideSetting(L"SkipMetro",true);
-				UpdateSetting(L"DisableHotCorner",CComVariant(0),false); HideSetting(L"DisableHotCorner",true);
-			}
-			else
-			{
-				UpdateGroupText(L"Metro",IDS_METRO_SETTINGS81);
-			}
-			UpdateSettingText(L"EnableStartButton",IDS_ENABLE_BUTTON2,IDS_ENABLE_BUTTON_TIP2,false);
-			UpdateSetting(L"EnableStartButton",CComVariant(0),false);
-			pSetting=FindSetting(L"SkipMetro");
-			CRegKey regSkip;
-			DWORD skip=0;
-			if (regSkip.Open(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartPage",KEY_READ)==ERROR_SUCCESS)
-				if (regSkip.QueryDWORDValue(L"OpenAtLogon",skip)!=ERROR_SUCCESS)
-					skip=0;
-			pSetting->value=CComVariant(skip==0?1:0);
-		}
-		else
-		{
-			UpdateSetting(L"SearchMetroSettings",CComVariant(0),false); HideSetting(L"SearchMetroSettings",true);
-		}
-	}
-	else
-	{
-		// Windows 7
-		HideSettingGroup(L"Metro",true);
+		UpdateGroupText(L"Metro",IDS_METRO_SETTINGS10);
 		UpdateSetting(L"SkipMetro",CComVariant(0),false); HideSetting(L"SkipMetro",true);
-		UpdateSetting(L"EnableStartButton",CComVariant(0),false);
-		UpdateSetting(L"AllTaskbars",CComVariant(0),false); HideSetting(L"AllTaskbars",true);
-		UpdateSetting(L"AllProgramsMetro",CComVariant(0),false); HideSetting(L"AllProgramsMetro",true);
-		UpdateSetting(L"HideProgramsMetro",CComVariant(0),false); HideSetting(L"HideProgramsMetro",true);
-		UpdateSetting(L"ShowAppsMenu",CComVariant(0),false); HideSetting(L"ShowAppsMenu",true);
-		UpdateSetting(L"InvertMetroIcons",CComVariant(0),false); HideSetting(L"InvertMetroIcons",true);
-		UpdateSetting(L"AeroGlass",CComVariant(0),false); HideSetting(L"AeroGlass",true);
+		UpdateSetting(L"DisableHotCorner",CComVariant(0),false); HideSetting(L"DisableHotCorner",true);
 		UpdateSettingText(L"EnableStartButton",IDS_ENABLE_BUTTON2,IDS_ENABLE_BUTTON_TIP2,false);
-		UpdateSetting(L"StartButtonType",CComVariant(IsAppThemed()?START_BUTTON_AERO:START_BUTTON_CLASSIC),false);
-
-		FindSetting(L"WinKey")[4].flags|=CSetting::FLAG_HIDDEN;
-		FindSetting(L"WinKey")[5].flags|=CSetting::FLAG_HIDDEN;
-		FindSetting(L"ShiftWin")[4].flags|=CSetting::FLAG_HIDDEN;
-		UpdateSetting(L"RecentMetroApps",CComVariant(0),false); HideSetting(L"RecentMetroApps",true);
-		UpdateSetting(L"SearchMetroApps",CComVariant(0),false); HideSetting(L"SearchMetroApps",true);
-		UpdateSetting(L"SearchMetroSettings",CComVariant(0),false); HideSetting(L"SearchMetroSettings",true);
-		UpdateSetting(L"HybridShutdown",CComVariant(0),false); HideSetting(L"HybridShutdown",true);
-		UpdateSetting(L"EnableTouch",CComVariant(0),false); HideSetting(L"EnableTouch",true);
-#ifndef STARTSCREEN_WIN7
-		UpdateSetting(L"StartScreenShortcut",CComVariant(0),false); HideSetting(L"StartScreenShortcut",true);
-#endif
-		UpdateSetting(L"HighlightNewApps",CComVariant(0),false); HideSetting(L"HighlightNewApps",true);
+		UpdateSetting(L"EnableStartButton",CComVariant(0),false);
 	}
-	if (GetWinVersion()<WIN_VER_WIN10)
-	{
-		int dr, dg, db, da, dc;
-		GetSystemGlassColor(dr,dg,db,da,dc);
-		if (dc>0)
-		{
-			dr/=dc;
-			dg/=dc;
-			db/=dc;
-		}
-		if (dr<0) dr=0; if (dr>255) dr=255;
-		if (dg<0) dg=0; if (dg>255) dg=255;
-		if (db<0) db=0; if (db>255) db=255;
-		if (da<0) da=0; if (da>255) da=255;
-		UpdateSetting(L"GlassColor",CComVariant(dr|(dg<<8)|(db<<16)),false);
-		UpdateSetting(L"GlassIntensity",CComVariant(dc*100/255),false);
-		UpdateSetting(L"GlassBlending",CComVariant(100-da*100/255),false);
-		HideSetting(L"GlassOpacity",true);
-		UpdateSetting(L"EnableGlass",CComVariant(1),false); HideSetting(L"EnableGlass",true);
-		UpdateSetting(L"TaskbarOpacity",CComVariant(GetWinVersion()<=WIN_VER_WIN7?DEFAULT_TASK_OPACITY7:DEFAULT_TASK_OPACITY8),false);
-		if (GetWinVersion()>WIN_VER_WIN7)
-		{
-			int color=GetSystemGlassColor8();
-			UpdateSetting(L"TaskbarColor",CComVariant(RgbToBgr(color)),false);
-		}
 
-		if (GetWinVersion()<=WIN_VER_WIN7)
-		{
-			UpdateSetting(L"TaskbarLook",CComVariant(TASKBAR_GLASS),false);
-		}
-		else
-		{
-			FindSetting(L"TaskbarLook")[3].flags|=CSetting::FLAG_HIDDEN;
-			UpdateSetting(L"TaskbarLook",CComVariant(TASKBAR_TRANSPARENT),false);
-		}
-/*
-		FindSetting(L"ShiftClick")[6].flags|=CSetting::FLAG_HIDDEN;
-		FindSetting(L"ShiftWin")[6].flags|=CSetting::FLAG_HIDDEN;
-		FindSetting(L"MiddleClick")[6].flags|=CSetting::FLAG_HIDDEN;*/
-	}
-	else
 	{
-		// Windows 10
 		int dr, dg, db;
 		GetMetroGlassColor(dr,dg,db);
 		if (dr<0) dr=0; if (dr>255) dr=255;
@@ -5044,20 +4947,10 @@ void UpdateSettings( void )
 		// make games disabled by default if the folder doesn't exist (like on a server)
 		
 		const wchar_t *defaultMenu, *gameSettings0, *gameSettings1, *gameSettings2;
-		if (GetWinVersion()<WIN_VER_WIN81)
-		{
-			defaultMenu=g_DefaultStartMenu7;
-			gameSettings0=L"Item10.Command=games\n";
-			gameSettings1=L"Item10.Settings=TRACK_RECENT|NOEXPAND|ITEM_DISABLED\n";
-			gameSettings2=L"Item10.Settings=TRACK_RECENT|NOEXPAND              \n";
-		}
-		else
-		{
-			defaultMenu=g_DefaultStartMenu781;
-			gameSettings0=L"Item9.Command=games\n";
-			gameSettings1=L"Item9.Settings=TRACK_RECENT|NOEXPAND|ITEM_DISABLED\n";
-			gameSettings2=L"Item9.Settings=TRACK_RECENT|NOEXPAND              \n";
-		}
+		defaultMenu=g_DefaultStartMenu781;
+		gameSettings0=L"Item9.Command=games\n";
+		gameSettings1=L"Item9.Settings=TRACK_RECENT|NOEXPAND|ITEM_DISABLED\n";
+		gameSettings2=L"Item9.Settings=TRACK_RECENT|NOEXPAND              \n";
 		Assert(wcswcs(defaultMenu,gameSettings0));
 		Assert(wcswcs(defaultMenu,gameSettings1));
 		CAbsolutePidl pidl;
@@ -5220,12 +5113,6 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 	{
 		if (flags&CSetting::FLAG_COLD)
 			MessageBox(hWnd,LoadStringEx(IDS_NEW_SETTINGS),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONWARNING);
-		if (GetWinVersion()>WIN_VER_WIN8)
-		{
-			CRegKey regSkip;
-			if (regSkip.Open(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartPage",KEY_WRITE)==ERROR_SUCCESS)
-				regSkip.SetDWORDValue(L"OpenAtLogon",GetSettingBool(L"SkipMetro")?0:1);
-		}
 	}
 	else if (command==IDCANCEL && g_bTaskbarsChanged)
 	{
