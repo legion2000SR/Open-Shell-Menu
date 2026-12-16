@@ -5,6 +5,7 @@
 // MenuContainer.cpp - contains the main logic of CMenuContainer
 
 #include "stdafx.h"
+#include "MenuScratch.h"
 #include "MenuContainer.h"
 #include "Accessibility.h"
 #include "StartMenuDLL.h"
@@ -6279,6 +6280,14 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 		if (s_XMouse)
 			SystemParametersInfo(SPI_SETACTIVEWINDOWTRACKING,NULL,(PVOID)TRUE,SPIF_SENDCHANGE);
 		g_SearchManager.CloseMenu();
+		// Only discard transient display buffers. Category commands can still
+		// use the indexed search roots as the menu closes.
+		MenuScratch::ClearForIdle(s_SearchResults.programs);
+		MenuScratch::ClearForIdle(s_SearchResults.settings);
+		MenuScratch::ClearForIdle(s_SearchResults.metrosettings);
+		MenuScratch::ClearForIdle(s_SearchResults.autocomplete);
+		if (s_OldMenuState.items.empty())
+			MenuScratch::ClearForIdle(s_OldMenuState.items);
 		if (m_pProgramsTree && m_pProgramsTree->m_hWnd && s_MenuMode==MODE_PROGRAMS)
 			s_ProgramsScrollPos=m_pProgramsTree->GetScrollPos(SB_VERT);
 		s_bAllPrograms=false;
