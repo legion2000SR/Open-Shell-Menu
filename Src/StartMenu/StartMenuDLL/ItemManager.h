@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ComHelper.h"
+#include <atomic>
 #include <map>
 #include <set>
 #include <list>
@@ -334,6 +335,8 @@ private:
 	std::vector<std::pair<int,int>> m_ListSizes;
 
 	// the key is a hash of the path or the pidl
+	// Writers publish under RWLOCK_ITEMS. Only the menu thread drains changes.
+	std::atomic<bool> m_PendingPidlChanges{false};
 	std::multimap<unsigned int,ItemInfo> m_ItemInfos;
 
 	// the key is a hash of the uppercase appid (win10 only)

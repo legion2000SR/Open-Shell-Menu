@@ -51,7 +51,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private EventWaitHandle? elevationHandoff;
     private readonly Thread sensorThread;
     private SensorSnapshot latest = SensorSnapshot.Unavailable;
-    private MonitorOptions settings = MonitorOptions.Load();
+    private volatile MonitorOptions settings = MonitorOptions.Load();
     private Icon? ownedCpuIcon, ownedGpuIcon;
     private string cpuState = "", gpuState = "";
     private bool exiting;
@@ -664,7 +664,6 @@ internal sealed class TemperatureTray : ApplicationContext
     private void SaveSetting(string name, bool value)
     {
         MonitorOptions.Save(name, value ? 1 : 0);
-        settingsChanged.Set();
         UpdateDisplay();
     }
 
@@ -950,7 +949,7 @@ internal sealed class TemperatureTray : ApplicationContext
         {
             while (!stop.IsCancellationRequested)
             {
-                var options = MonitorOptions.Load();
+                var options = settings;
                 if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
                 {
                     if (computer != null)
@@ -1041,7 +1040,8 @@ internal sealed class TemperatureTray : ApplicationContext
                 }
 
                 Volatile.Write(ref latest, next);
-                int delay = Math.Clamp(options.RefreshSeconds, 1, 30) * 1000;
+                int delay = requestedMask == 0 ? Timeout.Infinite
+                    : Math.Clamp(options.RefreshSeconds, 1, 30) * 1000;
                 if (WaitHandle.WaitAny(waits, delay) == 0)
                     break;
             }
@@ -1066,7 +1066,6 @@ internal sealed class TemperatureTray : ApplicationContext
         if (exiting) return;
         if (!verifyIconsOnly)
             MonitorOptions.Save("TempShowCpu", 1);
-        settingsChanged.Set();
         RefreshTrayIcons();
         TemperatureDiagnostics.Log(
             "Restore CPU icon requested. Actual Windows taskbar placement remains user-controlled.");
@@ -1122,7 +1121,13 @@ internal sealed class TemperatureTray : ApplicationContext
     private void UpdateDisplay()
     {
         if (exiting) return;
+        // Publish a complete snapshot before waking the worker, including
+        // changes made outside this process while both sensors are disabled.
+        var previous = settings;
         settings = verifyIconsOnly ? new MonitorOptions() : MonitorOptions.Load();
+        if (previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
+            previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds)
+            settingsChanged.Set();
         enabledItem.Checked = settings.Enabled;
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
