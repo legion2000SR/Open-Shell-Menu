@@ -1,0 +1,32 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html lang="en"><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<title>Temperatures and System Information - LegionShell Help</title>
+<link rel="stylesheet" type="text/css" href="LegionShell.css">
+</head><body>
+<div class="brand">LegionShell &nbsp; / &nbsp; Help</div>
+<p class="nav"><a href="Main.html">Home</a> &nbsp; <a href="StartMenu.html">Start menu</a> &nbsp; <a href="Taskbar.html">Taskbar</a> &nbsp; <a href="Monitor.html">Temperatures</a> &nbsp; <a href="Support.html">Troubleshooting</a></p>
+<h1>Temperatures and System Information</h1>
+<p>The optional Windows 11 x64 monitor uses two notification-area icons. The bundled helper reads supported sensors separately from Explorer. Available readings depend on your hardware, drivers and permissions.</p>
+<h2><a name="setup"></a>Set up the readings</h2>
+<ol><li>Right-click Start and choose <b>Show CPU/GPU temperatures</b>, or open <b>Settings &gt; Temperature Monitor</b> and enable the monitor.</li>
+<li>Choose <b>Show CPU temperature</b>, <b>Show GPU temperature</b> or both. Click OK. Check the hidden icons arrow if the numbers are missing. Windows lists them as <b>CPU Temp</b> and <b>GPU Temp</b>.</li>
+<li>Set the update interval from 1 to 30 seconds. The default is 2 seconds. Enable sensor details in the tooltip to identify the source.</li>
+<li>Set normal CPU and GPU colours independently. The defaults are blue <code>3B82F6</code> and green <code>39FF14</code>. Set the warning threshold in degrees Celsius and choose the warning text colour. The warning changes the display only. It does not control fans or shut down the PC.</li></ol>
+<h2><a name="tray"></a>Right-click either reading</h2>
+<p>Both icons open the same menu. It follows Windows light or dark mode and uses the accent from <b>Menu Look</b>. The accent does not replace the temperature colours.</p>
+<ul><li>Use the checked entries to change which readings appear. Turning the monitor off removes its icons. To turn it back on, use the Start button or Settings.</li>
+<li>Use <b>Restore missing CPU icon</b> or <b>Refresh temperature tray icons</b> after a display or Explorer change.</li>
+<li><b>Open LegionShell Settings</b> opens the main settings window. <b>Show Window</b> and <b>System Information</b> open the hardware viewer.</li></ul>
+<h2><a name="access"></a>CPU reads as unavailable</h2>
+<p>If the GPU works but the CPU reads <code>--</code> or N/A, check <code>%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log</code>. A missing reading does not mean zero degrees.</p>
+<ol><li>If offered, <b>Set up CPU sensor access (PawnIO)</b> starts the bundled driver installer after consent. Review the Windows elevation prompt. The driver is optional and is not installed automatically.</li>
+<li>If the sensor needs higher permissions, choose <b>Run temperature monitor as administrator</b> to elevate the helper for this session. Explorer and the Start menu remain at their normal privileges.</li>
+<li>For future sign-ins, enable <b>Run temperature monitor as administrator at sign-in</b> in Temperature Monitor. This requires an administrator account, a protected installation under Program Files and initial UAC approval. It creates a per-user scheduled task without storing a password. Clear the option to remove the task before uninstalling.</li></ol>
+<p>Some CPUs and GPUs do not expose compatible readings. Do not disable Windows security features to obtain a sensor value. Removing LegionShell does not remove a shared PawnIO driver.</p>
+<h2><a name="info"></a>Inspect hardware</h2>
+<p>Choose <b>System Information</b> from the Start button menu, or double-click a reading. The Start button entry works with monitoring off if the helper is installed.</p>
+<p>Use <b>Overview</b> for a summary. <b>Processor</b>, <b>Graphics</b>, <b>Memory</b> and <b>Motherboard</b> show component details. <b>Storage</b> covers drives and volumes. <b>Windows</b> and <b>Network</b> show system and adapter information.</p>
+<p>Use <b>Refresh</b> to try the inventory again if a section is incomplete. Review copied details for machine names, serial numbers and network addresses before sharing them.</p>
+<p class="nav"><a href="Main.html">Help home</a> &nbsp; <a href="Links.html">Project and support</a> &nbsp; <a href="License.html">Credits and licence</a></p>
+</body></html>

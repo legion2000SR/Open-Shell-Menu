@@ -1,0 +1,44 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html lang="en"><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<title>Maintenance and troubleshooting - LegionShell Help</title>
+<link rel="stylesheet" type="text/css" href="LegionShell.css">
+</head><body>
+<div class="brand">LegionShell &nbsp; / &nbsp; Help</div>
+<p class="nav"><a href="Main.html">Home</a> &nbsp; <a href="StartMenu.html">Start menu</a> &nbsp; <a href="Taskbar.html">Taskbar</a> &nbsp; <a href="Monitor.html">Temperatures</a> &nbsp; <a href="Support.html">Troubleshooting</a></p>
+<h1>Maintenance and troubleshooting</h1>
+<h2><a name="updates"></a>Install or update</h2>
+<p>Use the installer from <a href="Links.html">LegionShell Releases</a>. The Start menu is the core component. Classic Explorer and the update checker are optional. New installations normally use <code>C:\Program Files\LegionShell</code>. An upgrade can move the old default installation while preserving a custom path. Use the actual installation folder in shortcuts.</p>
+<p>Right-click Start and select <b>Check for LegionShell updates</b>. The checker looks for published releases of this fork. Enable <b>Include pre-release versions</b> for eligible preview builds. Review the release and installer before running it. Development builds from GitHub Actions have separate build numbers and are not offered as releases. Extract the downloaded ZIP before running a development installer.</p>
+<h2><a name="restore"></a>Back up, restore or reset</h2>
+<ol><li>Open Settings, choose <b>Backup</b> and save your settings to XML. Keep a separate copy of any custom button images, skins, sounds and shortcuts.</li>
+<li>To restore, use <b>Backup</b> to load a trusted XML file for the same component. Check custom paths before clicking OK. Classic Explorer uses its own settings file.</li>
+<li>To undo a single change, right-click the option and restore its default. Use the full reset command only if you intend to replace all preferences for that component.</li></ol>
+<h2><a name="problems"></a>Common problems</h2>
+<table><tr><th>Symptom</th><th>What to check</th></tr>
+<tr><td>Windows opens its own Start menu</td><td>Check the mouse and Windows key assignments in Controls. If LegionShell has exited, start <code>StartMenu.exe</code> from the installation folder.</td></tr>
+<tr><td>Start disappeared after Explorer restarted</td><td>Allow a few seconds for automatic reconnection. Run <code>StartMenu.exe -reload</code> if the issue persists. Check that Windows is running Explorer as the desktop shell.</td></tr>
+<tr><td>A setting has disappeared</td><td>Clear Search Settings, turn on Show all settings and check the selected style. Some pages appear only in a particular layout.</td></tr>
+<tr><td>Colours did not change</td><td>Click OK and reopen the affected window. The two right-click menus follow Windows mode. The skin, taskbar tint, temperature readings and accent have separate settings. High contrast can override effects.</td></tr>
+<tr><td>Temperature icons went missing</td><td>Check the hidden icons area and Temperature Monitor. If Windows shows an old .rbf entry after an upgrade, use the active CPU Temp and GPU Temp entries. See <a href="Monitor.html#tray">tray recovery</a>.</td></tr>
+<tr><td>No update is offered</td><td>Check the installed updater, the pre-release option and the published release list. An older updater may need a manual upgrade.</td></tr></table>
+<h2><a name="commands"></a>Command line</h2>
+<p>Run these commands from the installation folder or use the full path to the executable. In PowerShell, prefix a local executable with <code>.\</code>.</p>
+<table><tr><th>Command</th><th>Result</th></tr>
+<tr><td><code>StartMenu.exe -open</code></td><td>Open LegionShell Start.</td></tr>
+<tr><td><code>StartMenu.exe -toggle</code></td><td>Open or close LegionShell Start.</td></tr>
+<tr><td><code>StartMenu.exe -togglenew</code></td><td>Toggle Windows Start.</td></tr>
+<tr><td><code>StartMenu.exe -settings</code></td><td>Open Settings even if the Start button menu is unavailable.</td></tr>
+<tr><td><code>StartMenu.exe -reloadsettings</code></td><td>Read settings again.</td></tr>
+<tr><td><code>StartMenu.exe -reload</code></td><td>Restart the menu process when it is free.</td></tr>
+<tr><td><code>StartMenu.exe -exit</code></td><td>Stop the menu for this session when it is free.</td></tr>
+<tr><td><code>StartMenu.exe -backup C:\Backups\Menu.xml</code></td><td>Export settings. Create the destination folder first.</td></tr>
+<tr><td><code>StartMenu.exe -xml C:\Backups\Menu.xml</code></td><td>Import the specified file and reload settings. Back up current settings first.</td></tr></table>
+<h2><a name="admin"></a>Administrator settings and policy</h2>
+<p>Per-user menu settings are stored under <code>HKEY_CURRENT_USER\Software\OpenShell\StartMenu\Settings</code>. The original key names remain in use for upgrade compatibility. Prefer the Settings window and XML backup for everyday changes.</p>
+<p>For managed deployments, extract <code>PolicyDefinitions.zip</code> from the installation folder and read the included policy documentation. Test policies on a separate account before rolling them out. Windows Start Menu and Taskbar policies can also restrict commands.</p>
+<p>Machine settings under <code>HKEY_LOCAL_MACHINE\SOFTWARE\OpenShell\StartMenu</code> can lock preferences. For example, a DWORD named <code>EnableContextMenu</code> set to 0 disables the context menu. Use <code>EnableContextMenu_Default</code> to supply an editable default instead. A DWORD value of <code>0xDEFA</code> locks a supported setting to its default. Disabling <code>EnableSettings</code> blocks access to Settings.</p>
+<h2><a name="remove"></a>Remove LegionShell</h2>
+<p>Save a backup and turn off elevated temperature monitoring at sign-in first. Remove LegionShell through Windows Settings &gt; Apps &gt; Installed apps. Follow any restart prompt. If you installed PawnIO, check whether another application uses it before removing that driver separately.</p>
+<p class="nav"><a href="Main.html">Help home</a> &nbsp; <a href="Links.html">Project and support</a> &nbsp; <a href="License.html">Credits and licence</a></p>
+</body></html>
