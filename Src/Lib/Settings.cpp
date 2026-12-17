@@ -1451,7 +1451,7 @@ HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 			RECT rcCheck={checkOffset,checkOffset,checkOffset+checkSize,checkOffset+checkSize};
 			if (!SettingsHighContrast())
 			{
-				PaintChoice(hdc,checkOffset,checkOffset,checkSize,i>=8,((i-4)&2)!=0,
+				SettingsPalette::PaintChoice(hdc,checkOffset,checkOffset,checkSize,i>=8,((i-4)&2)!=0,
 					((i-4)&1)!=0,false,IsMenuSettings());
 			}
 			else if (theme)
