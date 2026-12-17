@@ -82,7 +82,6 @@ static HBITMAP LoadAeroStrip( int side )
 	return scaled;
 }
 
-static int START_ICON_SIZE=0;
 const int START_BUTTON_PADDING=3;
 const int START_BUTTON_OFFSET=2;
 const int START_TEXT_PADDING=2;
@@ -117,12 +116,10 @@ public:
 
 	void SetPressed( bool bPressed );
 	void UpdateButton( void );
-	void FitAero( int thickness )
+	void FitBuiltin( int thickness )
 	{
-		if (thickness<12 || m_bClassic || !m_hWnd) return;
-		int side=AeroSide(thickness,m_LastDpi);
-		if (side==m_Size.cx && side==m_Size.cy) return;
-		LoadBitmap(side);
+		if (thickness<12 || !m_hWnd || thickness==m_FitThickness) return;
+		LoadBitmap(thickness);
 		if (m_Size.cx>0 && m_Size.cy>0)
 			ResizeClient(m_Size.cx,m_Size.cy);
 	}
@@ -153,6 +150,9 @@ private:
 	HBITMAP m_Bitmap, m_Blendmap;
 	unsigned int *m_Bits, *m_BlendBits;
 	HICON m_Icon;
+	int m_IconSize=0;
+	int m_RequestedIconSize=0;
+	int m_FitThickness=0;
 	HFONT m_Font;
 	bool m_bHot, m_bPressed;
 	bool m_bTrackMouse;
@@ -177,7 +177,7 @@ private:
 	Animation m_Animations[2];
 
 	void ParseAnimation( Animation &animation, const std::vector<unsigned int> &pixels, int &index, int totalFrames );
-	void LoadBitmap( int aeroSide=0 );
+	void LoadBitmap( int thickness=0 );
 	void RefreshDpi( int dpi );
 	void SetHot( bool bHot );
 };
@@ -207,21 +207,22 @@ LRESULT CStartButton::OnCreate( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 	m_bSmallIcons=IsTaskbarSmallIcons();
 	std::vector<HMODULE> modules;
 	m_Icon=NULL;
-	START_ICON_SIZE=0;
+	m_IconSize=0;
 	CString iconPath=GetSettingString(L"StartButtonIcon");
 	if (_wcsicmp(iconPath,L"none")!=0)
 	{
-		START_ICON_SIZE=GetSettingInt(L"StartButtonIconSize");
-		if (START_ICON_SIZE==0)
-			START_ICON_SIZE=GetSystemMetrics(m_bSmallIcons?SM_CXSMICON:SM_CXICON);
-		if (START_ICON_SIZE<8) START_ICON_SIZE=8;
-		if (START_ICON_SIZE>64) START_ICON_SIZE=64;
+		m_RequestedIconSize=GetSettingInt(L"StartButtonIconSize");
+		m_IconSize=m_RequestedIconSize;
+		if (m_IconSize==0)
+			m_IconSize=64; // keep a high-resolution source for per-monitor drawing
+		if (m_IconSize<8) m_IconSize=8;
+		if (m_IconSize>64) m_IconSize=64;
 		if (iconPath!=L",1")
-			m_Icon=LoadIcon(START_ICON_SIZE,iconPath,modules);
+			m_Icon=LoadIcon(m_IconSize,iconPath,modules);
 		for (std::vector<HMODULE>::const_iterator it=modules.begin();it!=modules.end();++it)
 			FreeLibrary(*it);
 		if (!m_Icon)
-			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_BTN_CLASSIC),IMAGE_ICON,START_ICON_SIZE,START_ICON_SIZE,LR_DEFAULTCOLOR);
+			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_BTN_CLASSIC),IMAGE_ICON,m_IconSize,m_IconSize,LR_DEFAULTCOLOR);
 	}
 	int dpi=GetDpi(GetParent());
 	m_LastDpi=dpi;
@@ -281,8 +282,8 @@ void CStartButton::UpdateButton( void )
 			offset=m_bPressed?1:0;
 		}
 		if (m_Icon)
-			DrawIconEx(hSrc,START_BUTTON_PADDING+START_BUTTON_OFFSET+offset,(m_Size.cy-START_ICON_SIZE)/2+offset,m_Icon,0,0,0,NULL,DI_NORMAL|DI_NOMIRROR);
-		rc.left+=START_BUTTON_PADDING+START_ICON_SIZE+START_TEXT_PADDING+offset;
+			DrawIconEx(hSrc,START_BUTTON_PADDING+START_BUTTON_OFFSET+offset,(m_Size.cy-m_IconSize)/2+offset,m_Icon,m_IconSize,m_IconSize,0,NULL,DI_NORMAL|DI_NOMIRROR);
+		rc.left+=START_BUTTON_PADDING+m_IconSize+START_TEXT_PADDING+offset;
 		rc.top+=START_BUTTON_PADDING+offset;
 		rc.right-=START_BUTTON_PADDING+START_TEXT_PADDING-offset;
 		rc.bottom-=START_BUTTON_PADDING-offset;
@@ -591,7 +592,7 @@ void CStartButton::ParseAnimation( Animation &animation, const std::vector<unsig
 	index+=ranges+1;
 }
 
-void CStartButton::LoadBitmap( int aeroSide )
+void CStartButton::LoadBitmap( int thickness )
 {
 	m_Size.cx=m_Size.cy=0;
 	if (m_Bitmap) DeleteObject(m_Bitmap);
@@ -600,6 +601,14 @@ void CStartButton::LoadBitmap( int aeroSide )
 	m_Bits=m_BlendBits=NULL;
 	TStartButtonType buttonType=GetStartButtonType();
 	m_bClassic=(buttonType==START_BUTTON_CLASSIC);
+	if (!thickness)
+	{
+		RECT bar={};
+		::GetWindowRect(GetParent(),&bar);
+		thickness=(std::min)(bar.right-bar.left,bar.bottom-bar.top);
+	}
+	m_FitThickness=thickness;
+	if (thickness<12) thickness=MulDiv(48,m_LastDpi,96);
 	wchar_t path[_MAX_PATH]={0};
 	SIZE size={0,0};
 	if (buttonType==START_BUTTON_CUSTOM)
@@ -627,10 +636,15 @@ void CStartButton::LoadBitmap( int aeroSide )
 		if (startText[0]=='$')
 			startText=FindTranslation(startText+1,L"Start");
 		DrawText(hdc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_CALCRECT);
-		m_Size.cx=rc.right+START_ICON_SIZE+2*START_TEXT_PADDING+2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
+		// Leave two pixels outside the bevel and three inside it on each side.
+		int maxIcon=thickness-2*(START_BUTTON_PADDING+START_BUTTON_OFFSET)-2;
+		int preferred=m_RequestedIconSize>0?m_RequestedIconSize:MulDiv(32,m_LastDpi,96);
+		m_IconSize=m_Icon?(std::max)(1,(std::min)(maxIcon,(std::min)(64,preferred))):0;
+		m_Size.cx=rc.right+m_IconSize+2*START_TEXT_PADDING+2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
 		m_Size.cy=rc.bottom;
-		if (m_Size.cy<START_ICON_SIZE) m_Size.cy=START_ICON_SIZE;
+		if (m_Size.cy<m_IconSize) m_Size.cy=m_IconSize;
 		m_Size.cy+=2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
+		if (m_Size.cy>thickness) m_Size.cy=thickness;
 		DeleteDC(hdc);
 	}
 	else
@@ -644,14 +658,8 @@ void CStartButton::LoadBitmap( int aeroSide )
 		}
 		if (!m_Bitmap)
 		{
-			if (buttonType==START_BUTTON_AERO && !aeroSide)
-			{
-				RECT bar={};
-				::GetWindowRect(GetParent(),&bar);
-				aeroSide=AeroSide((std::min)(bar.right-bar.left,bar.bottom-bar.top),dpi);
-			}
 			if (buttonType==START_BUTTON_AERO)
-				m_Bitmap=LoadAeroStrip(aeroSide);
+				m_Bitmap=LoadAeroStrip(AeroSide(thickness,dpi));
 			else
 			{
 				int id=dpi<120?IDB_BUTTON96:dpi<144?IDB_BUTTON120:dpi<168?IDB_BUTTON144:IDB_BUTTON180;
@@ -746,10 +754,10 @@ void DestroyStartButton( int taskbarId )
 	}
 }
 
-void FitAeroStartButton( int taskbarId, int thickness )
+void FitBuiltinStartButton( int taskbarId, int thickness )
 {
 	auto it=g_StartButtons.find(taskbarId);
-	if (it!=g_StartButtons.end()) it->second.FitAero(thickness);
+	if (it!=g_StartButtons.end()) it->second.FitBuiltin(thickness);
 }
 
 void UpdateStartButton( int taskbarId )

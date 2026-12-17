@@ -1267,14 +1267,14 @@ static void UpdateStartButtonPosition(TaskbarInfo* taskBar, const WINDOWPOS* pPo
 			buttonFlags |= SWP_NOZORDER;
 	}
 
-	const bool aero=GetStartButtonType()==START_BUTTON_AERO;
-	if (aero)
+	const bool builtin=GetStartButtonType()!=START_BUTTON_CUSTOM;
+	if (builtin)
 	{
 		int thickness=(uEdge==ABE_LEFT || uEdge==ABE_RIGHT)?rcTask.right-rcTask.left:rcTask.bottom-rcTask.top;
-		FitAeroStartButton(taskBar->taskbarId,thickness);
+		FitBuiltinStartButton(taskBar->taskbarId,thickness);
 		taskBar->startButtonSize=GetStartButtonSize(taskBar->taskbarId);
 	}
-	if (!aero && !IsStartButtonSmallIcons(taskBar->taskbarId))
+	if (!builtin && !IsStartButtonSmallIcons(taskBar->taskbarId))
 	{
 		bool bClassic;
 		if (GetWinVersion() < WIN_VER_WIN8)
@@ -2016,7 +2016,7 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 	}
 	if (taskBar && taskBar->bReplaceButton && !taskBar->bRecreatingButton &&
 		(uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE) &&
-		GetStartButtonType()==START_BUTTON_AERO)
+		GetStartButtonType()!=START_BUTTON_CUSTOM)
 	{
 		WINDOWPOS pos={};
 		pos.flags=SWP_NOZORDER|SWP_NOACTIVATE;
