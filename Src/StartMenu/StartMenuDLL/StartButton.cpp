@@ -156,6 +156,8 @@ private:
 	int m_FitThickness=0;
 	int m_SlotWidth=0;
 	bool m_Compact=false;
+	HFONT m_LabelFont=NULL;
+	int m_LabelGap=0;
 	HFONT m_Font;
 	bool m_bHot, m_bPressed;
 	bool m_bTrackMouse;
@@ -250,6 +252,8 @@ LRESULT CStartButton::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 	if (m_Blendmap) DeleteObject(m_Blendmap);
 	if (m_Icon) DestroyIcon(m_Icon);
 	if (m_Font) DeleteObject(m_Font);
+	if (m_LabelFont) DeleteObject(m_LabelFont);
+	m_LabelFont=NULL;
 	if (m_Theme) CloseThemeData(m_Theme);
 	m_Tooltip.DestroyWindow();
 	KillTimer(TIMER_BLEND);
@@ -284,13 +288,15 @@ void CStartButton::UpdateButton( void )
 			DrawFrameControl(hSrc,&rc,DFC_BUTTON,DFCS_BUTTONPUSH|(m_bPressed?DFCS_PUSHED:0));
 			offset=m_bPressed?1:0;
 		}
-		if (m_Icon)
-			DrawIconEx(hSrc,(m_Compact?(m_Size.cx-m_IconSize)/2:START_BUTTON_PADDING+START_BUTTON_OFFSET)+offset,(m_Size.cy-m_IconSize)/2+offset,m_Icon,m_IconSize,m_IconSize,0,NULL,DI_NORMAL|DI_NOMIRROR);
-		rc.left+=START_BUTTON_PADDING+m_IconSize+START_TEXT_PADDING+offset;
-		rc.top+=START_BUTTON_PADDING+offset;
-		rc.right-=START_BUTTON_PADDING+START_TEXT_PADDING-offset;
-		rc.bottom-=START_BUTTON_PADDING-offset;
-		HFONT font0=(HFONT)SelectObject(hSrc,m_Font);
+		const int padding=m_Compact?1:START_BUTTON_PADDING;
+		const int iconX=m_Compact && !m_LabelGap?(m_Size.cx-m_IconSize)/2:rc.left+padding;
+		if (m_Icon && m_IconSize>0)
+			DrawIconEx(hSrc,iconX+offset,(m_Size.cy-m_IconSize)/2+offset,m_Icon,m_IconSize,m_IconSize,0,NULL,DI_NORMAL|DI_NOMIRROR);
+		rc.left+=padding+m_IconSize+(m_Compact?m_LabelGap:START_TEXT_PADDING)+offset;
+		rc.top+=padding+offset;
+		rc.right-=padding+(m_Compact?0:START_TEXT_PADDING)-offset;
+		rc.bottom-=padding-offset;
+		HFONT font0=(HFONT)SelectObject(hSrc,m_LabelFont?m_LabelFont:m_Font);
 		COLORREF color=GetSysColor(COLOR_BTNTEXT);
 		if (m_Theme)
 		{
@@ -304,8 +310,7 @@ void CStartButton::UpdateButton( void )
 		const wchar_t *startText=startStr;
 		if (startText[0]=='$')
 			startText=FindTranslation(startText+1,L"Start");
-		if (!m_Compact)
-			DrawText(hSrc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+		DrawText(hSrc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|(m_Compact?DT_CENTER:0));
 		SelectObject(hSrc,bmp0);
 		// mark the button pixels as opaque
 		for (int y=START_BUTTON_OFFSET;y<m_Size.cy-START_BUTTON_OFFSET;y++)
@@ -645,17 +650,43 @@ void CStartButton::LoadBitmap( int thickness )
 		int preferred=m_RequestedIconSize>0?m_RequestedIconSize:MulDiv(32,m_LastDpi,96);
 		m_IconSize=m_Icon?(std::max)(1,(std::min)(maxIcon,(std::min)(64,preferred))):0;
 		m_Size.cx=rc.right+m_IconSize+2*START_TEXT_PADDING+2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
-		m_Compact=m_SlotWidth>0 && m_Size.cx>m_SlotWidth && m_Icon;
-		if (m_SlotWidth>0 && m_Size.cx>m_SlotWidth)
-		{
-			m_Size.cx=m_SlotWidth;
-			if (m_Compact)
-				m_IconSize=(std::min)(m_IconSize,(std::max)(1,m_SlotWidth-2*(START_BUTTON_PADDING+START_BUTTON_OFFSET)));
-		}
 		m_Size.cy=rc.bottom;
 		if (m_Size.cy<m_IconSize) m_Size.cy=m_IconSize;
 		m_Size.cy+=2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
 		if (m_Size.cy>thickness) m_Size.cy=thickness;
+		if (m_LabelFont) DeleteObject(m_LabelFont);
+		m_LabelFont=NULL;
+		m_Compact=m_SlotWidth>0 && m_Size.cx>m_SlotWidth;
+		if (m_Compact)
+		{
+			m_Size.cx=m_SlotWidth;
+			const int available=m_SlotWidth-2*(START_BUTTON_OFFSET+1);
+			const int gap=MulDiv(1,m_LastDpi,96);
+			const int minIcon=m_Icon?(std::min)(m_IconSize,MulDiv(10,m_LastDpi,96)):0;
+			const int budget=available-(minIcon?minIcon+gap:0);
+			// Measure the translated label once at layout time, using the same font as paint.
+			const int minHeight=MulDiv(11,m_LastDpi,96);
+			for (int height=MulDiv(13,m_LastDpi,96);rc.right>budget && height>=minHeight;--height)
+			{
+				HFONT candidate=CreateFont(height,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Tahoma");
+				if (!candidate) break;
+				SelectObject(hdc,candidate);
+				if (m_LabelFont) DeleteObject(m_LabelFont);
+				m_LabelFont=candidate;
+				rc=RECT{};
+				DrawText(hdc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_CALCRECT);
+			}
+			m_LabelGap=rc.right>0 && m_Icon?gap:0;
+			int room=available-int(rc.right)-m_LabelGap;
+			if (room<MulDiv(8,m_LastDpi,96))
+			{
+				m_IconSize=0;
+				m_LabelGap=0;
+			}
+			else
+				m_IconSize=(std::min)(m_IconSize,room);
+		}
+		SelectObject(hdc,font0);
 		DeleteDC(hdc);
 	}
 	else

@@ -1287,6 +1287,17 @@ static void UpdateStartButtonPosition(TaskbarInfo* taskBar, const WINDOWPOS* pPo
 			if (rtl?rcOldButton.right!=rcTask.right:rcOldButton.left!=rcTask.left)
 				slotCenter=rcOldButton.left+width/2;
 		}
+		// Use the spare margin towards the screen edge for the Classic label.
+		// Keep the boundary next to the first pinned app fixed.
+		if (GetStartButtonType()==START_BUTTON_CLASSIC)
+		{
+			const int margin=rtl?rcTask.right-slotCenter:slotCenter-rcTask.left;
+			if (margin==inset && slotWidth<2*inset)
+			{
+				slotWidth=inset+slotWidth/2;
+				slotCenter=rtl?rcTask.right-slotWidth+slotWidth/2:rcTask.left+slotWidth/2;
+			}
+		}
 	}
 	if (builtin)
 	{
