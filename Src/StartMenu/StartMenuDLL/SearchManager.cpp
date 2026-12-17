@@ -3,6 +3,7 @@
 // Confidential information of Ivo Beltchev. Not for disclosure or distribution without prior written consent from the author
 
 #include "stdafx.h"
+#include "MenuScratch.h"
 #include "SearchManager.h"
 #include "MenuContainer.h"
 #include "MetroLinkManager.h"
@@ -165,7 +166,7 @@ void CSearchManager::CloseMenu( void )
 		m_ProgramItemsOld.swap(m_ProgramItems);
 		m_ProgramsHashOld=m_ProgramsHash;
 	}
-	m_ProgramItems.clear();
+	MenuScratch::ClearForIdle(m_ProgramItems);
 	m_ProgramsHash=FNV_HASH0;
 	m_bProgramsFound=false;
 
@@ -174,13 +175,13 @@ void CSearchManager::CloseMenu( void )
 		m_SettingsItemsOld.swap(m_SettingsItems);
 		m_SettingsHashOld=m_SettingsHash;
 	}
-	m_SettingsItems.clear();
+	MenuScratch::ClearForIdle(m_SettingsItems);
 	m_SettingsHash=FNV_HASH0;
 	m_bSettingsFound=false;
 	m_bMetroSettingsFound = false;
 
 	m_IndexedItems.clear();
-	m_AutoCompleteItems.clear();
+	MenuScratch::ClearForIdle(m_AutoCompleteItems);
 	m_AutoCompletePath.Empty();
 	m_LastAutoCompletePath.Empty();
 }

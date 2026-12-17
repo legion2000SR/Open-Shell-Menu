@@ -3028,6 +3028,7 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 	bool bUserPic=(!m_bSubMenu && s_bWin7Style && s_UserPicture.m_hWnd && s_UserPictureRect.top<s_UserPictureRect.bottom);
 	int frames=0;
 	const int targetAlpha=m_WindowAlpha;
+	const int parentAlpha=(m_bSubMenu && m_pParent)?m_pParent->m_WindowAlpha:255;
 
 	if ((flags&AW_BLEND) && speed>0)
 	{
@@ -3182,6 +3183,33 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 		{
 			s_UserPicture.Update(255);
 			s_UserPicture.SetWindowPos(NULL,&s_UserPictureRect,SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+		}
+	}
+
+	if (parentAlpha<255 && GetMenuWindowAlpha()<255)
+	{
+		// Recheck after positioning, animation and skin initialisation. Retry
+		// here even when Windows rejected the initial request during WM_CREATE.
+		const BYTE expected=(BYTE)parentAlpha;
+		BYTE actual=255;
+		DWORD attributes=0;
+		if (!GetLayeredWindowAttributes(m_hWnd,NULL,&actual,&attributes) ||
+			!(attributes&LWA_ALPHA) || actual!=expected || m_WindowAlpha!=expected)
+		{
+			LONG style=GetWindowLong(GWL_EXSTYLE);
+			if (!(style&WS_EX_LAYERED)) SetWindowLong(GWL_EXSTYLE,style|WS_EX_LAYERED);
+			if (SetLayeredWindowAttributes(m_hWnd,0,expected,LWA_ALPHA))
+			{
+				m_WindowAlpha=expected;
+				RedrawWindow(NULL,NULL,RDW_INVALIDATE|RDW_FRAME|RDW_UPDATENOW);
+			}
+			else
+			{
+				LOG_MENU(LOG_OPEN,L"Fly-out opacity failed: %u",GetLastError());
+				SetWindowLong(GWL_EXSTYLE,style&~WS_EX_LAYERED);
+				m_WindowAlpha=255;
+				RedrawWindow();
+			}
 		}
 	}
 

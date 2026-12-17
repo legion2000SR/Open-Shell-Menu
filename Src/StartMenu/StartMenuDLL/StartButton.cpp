@@ -19,7 +19,69 @@
 #include <vssym32.h>
 #include <dwmapi.h>
 
-static int START_ICON_SIZE=0;
+// Windows can change taskbar thickness without changing monitor DPI.
+static int AeroSide( int thickness, int dpi )
+{
+	if (dpi<=0) dpi=96;
+	if (thickness<12) thickness=MulDiv(48,dpi,96);
+	int padding=thickness<MulDiv(40,dpi,96)?(thickness+8)/16:(thickness+6)/12;
+	int side=thickness-2*padding;
+	int limit=MulDiv(64,dpi,96);
+	return side<limit?side:limit;
+}
+
+// Interpolate premultiplied BGRA, isolating the normal, hot and pressed frames.
+static void ScaleAeroPixels( const unsigned int *src, int n, unsigned int *dst, int side )
+{
+	for (int frame=0;frame<3;frame++)
+		for (int y=0;y<side;y++)
+		{
+			int v=((2*y+1)*n*128)/side-128;
+			if (v<0) v=0;
+			int top=v>>8, bottom=top+1<n?top+1:top;
+			int fy=v&255;
+			const unsigned int *a=src+(frame*n+top)*n;
+			const unsigned int *b=src+(frame*n+bottom)*n;
+			for (int x=0;x<side;x++)
+			{
+				int u=((2*x+1)*n*128)/side-128;
+				if (u<0) u=0;
+				int left=u>>8, right=left+1<n?left+1:left;
+				int fx=u&255;
+				unsigned int pixel=0;
+				for (int shift=0;shift<32;shift+=8)
+				{
+					unsigned int c0=((a[left]>>shift)&255)*(256-fx)+((a[right]>>shift)&255)*fx;
+					unsigned int c1=((b[left]>>shift)&255)*(256-fx)+((b[right]>>shift)&255)*fx;
+					pixel|=((c0*(256-fy)+c1*fy+32768)>>16)<<shift;
+				}
+				*dst++=pixel;
+			}
+		}
+}
+
+static HBITMAP LoadAeroStrip( int side )
+{
+	int id=side<=40?IDB_BUTTON96:side<=50?IDB_BUTTON120:side<=60?IDB_BUTTON144:IDB_BUTTON180;
+	HBITMAP src=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
+	BITMAP bm={};
+	if (!src || !GetObject(src,sizeof(bm),&bm) || bm.bmWidth==side ||
+		bm.bmWidth<=0 || bm.bmWidth>512 || bm.bmHeight!=3*bm.bmWidth ||
+		bm.bmBitsPixel!=32 || !bm.bmBits || side<1 || side>512) return src;
+	BITMAPINFO bi={};
+	bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth=side;
+	bi.bmiHeader.biHeight=-3*side;
+	bi.bmiHeader.biPlanes=1;
+	bi.bmiHeader.biBitCount=32;
+	void *pixels=NULL;
+	HBITMAP scaled=CreateDIBSection(NULL,&bi,DIB_RGB_COLORS,&pixels,NULL,0);
+	if (!scaled) return src;
+	ScaleAeroPixels((const unsigned int*)bm.bmBits,bm.bmWidth,(unsigned int*)pixels,side);
+	DeleteObject(src);
+	return scaled;
+}
+
 const int START_BUTTON_PADDING=3;
 const int START_BUTTON_OFFSET=2;
 const int START_TEXT_PADDING=2;
@@ -54,6 +116,14 @@ public:
 
 	void SetPressed( bool bPressed );
 	void UpdateButton( void );
+	void FitBuiltin( int thickness, int slotWidth )
+	{
+		if (thickness<12 || !m_hWnd || (thickness==m_FitThickness && slotWidth==m_SlotWidth)) return;
+		m_SlotWidth=slotWidth;
+		LoadBitmap(thickness);
+		if (m_Size.cx>0 && m_Size.cy>0)
+			ResizeClient(m_Size.cx,m_Size.cy);
+	}
 	void TaskBarMouseMove( void );
 
 	SIZE GetSize( void ) const { return m_Size; }
@@ -81,6 +151,13 @@ private:
 	HBITMAP m_Bitmap, m_Blendmap;
 	unsigned int *m_Bits, *m_BlendBits;
 	HICON m_Icon;
+	int m_IconSize=0;
+	int m_RequestedIconSize=0;
+	int m_FitThickness=0;
+	int m_SlotWidth=0;
+	bool m_Compact=false;
+	HFONT m_LabelFont=NULL;
+	int m_LabelGap=0;
 	HFONT m_Font;
 	bool m_bHot, m_bPressed;
 	bool m_bTrackMouse;
@@ -105,7 +182,7 @@ private:
 	Animation m_Animations[2];
 
 	void ParseAnimation( Animation &animation, const std::vector<unsigned int> &pixels, int &index, int totalFrames );
-	void LoadBitmap( void );
+	void LoadBitmap( int thickness=0 );
 	void RefreshDpi( int dpi );
 	void SetHot( bool bHot );
 };
@@ -135,20 +212,22 @@ LRESULT CStartButton::OnCreate( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 	m_bSmallIcons=IsTaskbarSmallIcons();
 	std::vector<HMODULE> modules;
 	m_Icon=NULL;
-	START_ICON_SIZE=0;
+	m_IconSize=0;
 	CString iconPath=GetSettingString(L"StartButtonIcon");
 	if (_wcsicmp(iconPath,L"none")!=0)
 	{
-		START_ICON_SIZE=GetSettingInt(L"StartButtonIconSize");
-		if (START_ICON_SIZE==0)
-			START_ICON_SIZE=GetSystemMetrics(m_bSmallIcons?SM_CXSMICON:SM_CXICON);
-		if (START_ICON_SIZE<8) START_ICON_SIZE=8;
-		if (START_ICON_SIZE>64) START_ICON_SIZE=64;
-		m_Icon=LoadIcon(START_ICON_SIZE,iconPath,modules);
+		m_RequestedIconSize=GetSettingInt(L"StartButtonIconSize");
+		m_IconSize=m_RequestedIconSize;
+		if (m_IconSize==0)
+			m_IconSize=64; // keep a high-resolution source for per-monitor drawing
+		if (m_IconSize<8) m_IconSize=8;
+		if (m_IconSize>64) m_IconSize=64;
+		if (iconPath!=L",1")
+			m_Icon=LoadIcon(m_IconSize,iconPath,modules);
 		for (std::vector<HMODULE>::const_iterator it=modules.begin();it!=modules.end();++it)
 			FreeLibrary(*it);
 		if (!m_Icon)
-			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_APPICON),IMAGE_ICON,START_ICON_SIZE,START_ICON_SIZE,LR_DEFAULTCOLOR);
+			m_Icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_BTN_CLASSIC),IMAGE_ICON,m_IconSize,m_IconSize,LR_DEFAULTCOLOR);
 	}
 	int dpi=GetDpi(GetParent());
 	m_LastDpi=dpi;
@@ -173,6 +252,8 @@ LRESULT CStartButton::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 	if (m_Blendmap) DeleteObject(m_Blendmap);
 	if (m_Icon) DestroyIcon(m_Icon);
 	if (m_Font) DeleteObject(m_Font);
+	if (m_LabelFont) DeleteObject(m_LabelFont);
+	m_LabelFont=NULL;
 	if (m_Theme) CloseThemeData(m_Theme);
 	m_Tooltip.DestroyWindow();
 	KillTimer(TIMER_BLEND);
@@ -207,13 +288,15 @@ void CStartButton::UpdateButton( void )
 			DrawFrameControl(hSrc,&rc,DFC_BUTTON,DFCS_BUTTONPUSH|(m_bPressed?DFCS_PUSHED:0));
 			offset=m_bPressed?1:0;
 		}
-		if (m_Icon)
-			DrawIconEx(hSrc,START_BUTTON_PADDING+START_BUTTON_OFFSET+offset,(m_Size.cy-START_ICON_SIZE)/2+offset,m_Icon,0,0,0,NULL,DI_NORMAL|DI_NOMIRROR);
-		rc.left+=START_BUTTON_PADDING+START_ICON_SIZE+START_TEXT_PADDING+offset;
-		rc.top+=START_BUTTON_PADDING+offset;
-		rc.right-=START_BUTTON_PADDING+START_TEXT_PADDING-offset;
-		rc.bottom-=START_BUTTON_PADDING-offset;
-		HFONT font0=(HFONT)SelectObject(hSrc,m_Font);
+		const int padding=m_Compact?1:START_BUTTON_PADDING;
+		const int iconX=m_Compact && !m_LabelGap?(m_Size.cx-m_IconSize)/2:rc.left+padding;
+		if (m_Icon && m_IconSize>0)
+			DrawIconEx(hSrc,iconX+offset,(m_Size.cy-m_IconSize)/2+offset,m_Icon,m_IconSize,m_IconSize,0,NULL,DI_NORMAL|DI_NOMIRROR);
+		rc.left+=padding+m_IconSize+(m_Compact?m_LabelGap:START_TEXT_PADDING)+offset;
+		rc.top+=padding+offset;
+		rc.right-=padding+(m_Compact?0:START_TEXT_PADDING)-offset;
+		rc.bottom-=padding-offset;
+		HFONT font0=(HFONT)SelectObject(hSrc,m_LabelFont?m_LabelFont:m_Font);
 		COLORREF color=GetSysColor(COLOR_BTNTEXT);
 		if (m_Theme)
 		{
@@ -227,7 +310,7 @@ void CStartButton::UpdateButton( void )
 		const wchar_t *startText=startStr;
 		if (startText[0]=='$')
 			startText=FindTranslation(startText+1,L"Start");
-		DrawText(hSrc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER);
+		DrawText(hSrc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|(m_Compact?DT_CENTER:0));
 		SelectObject(hSrc,bmp0);
 		// mark the button pixels as opaque
 		for (int y=START_BUTTON_OFFSET;y<m_Size.cy-START_BUTTON_OFFSET;y++)
@@ -518,7 +601,7 @@ void CStartButton::ParseAnimation( Animation &animation, const std::vector<unsig
 	index+=ranges+1;
 }
 
-void CStartButton::LoadBitmap( void )
+void CStartButton::LoadBitmap( int thickness )
 {
 	m_Size.cx=m_Size.cy=0;
 	if (m_Bitmap) DeleteObject(m_Bitmap);
@@ -527,6 +610,14 @@ void CStartButton::LoadBitmap( void )
 	m_Bits=m_BlendBits=NULL;
 	TStartButtonType buttonType=GetStartButtonType();
 	m_bClassic=(buttonType==START_BUTTON_CLASSIC);
+	if (!thickness)
+	{
+		RECT bar={};
+		::GetWindowRect(GetParent(),&bar);
+		thickness=(std::min)(bar.right-bar.left,bar.bottom-bar.top);
+	}
+	m_FitThickness=thickness;
+	if (thickness<12) thickness=MulDiv(48,m_LastDpi,96);
 	wchar_t path[_MAX_PATH]={0};
 	SIZE size={0,0};
 	if (buttonType==START_BUTTON_CUSTOM)
@@ -554,10 +645,48 @@ void CStartButton::LoadBitmap( void )
 		if (startText[0]=='$')
 			startText=FindTranslation(startText+1,L"Start");
 		DrawText(hdc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_CALCRECT);
-		m_Size.cx=rc.right+START_ICON_SIZE+2*START_TEXT_PADDING+2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
+		// Leave two pixels outside the bevel and three inside it on each side.
+		int maxIcon=thickness-2*(START_BUTTON_PADDING+START_BUTTON_OFFSET)-2;
+		int preferred=m_RequestedIconSize>0?m_RequestedIconSize:MulDiv(32,m_LastDpi,96);
+		m_IconSize=m_Icon?(std::max)(1,(std::min)(maxIcon,(std::min)(64,preferred))):0;
+		m_Size.cx=rc.right+m_IconSize+2*START_TEXT_PADDING+2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
 		m_Size.cy=rc.bottom;
-		if (m_Size.cy<START_ICON_SIZE) m_Size.cy=START_ICON_SIZE;
+		if (m_Size.cy<m_IconSize) m_Size.cy=m_IconSize;
 		m_Size.cy+=2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
+		if (m_Size.cy>thickness) m_Size.cy=thickness;
+		if (m_LabelFont) DeleteObject(m_LabelFont);
+		m_LabelFont=NULL;
+		m_Compact=m_SlotWidth>0 && m_Size.cx>m_SlotWidth;
+		if (m_Compact)
+		{
+			m_Size.cx=m_SlotWidth;
+			const int available=m_SlotWidth-2*(START_BUTTON_OFFSET+1);
+			const int gap=MulDiv(1,m_LastDpi,96);
+			const int minIcon=m_Icon?(std::min)(m_IconSize,MulDiv(10,m_LastDpi,96)):0;
+			const int budget=available-(minIcon?minIcon+gap:0);
+			// Measure the translated label once at layout time, using the same font as paint.
+			const int minHeight=MulDiv(11,m_LastDpi,96);
+			for (int height=MulDiv(13,m_LastDpi,96);rc.right>budget && height>=minHeight;--height)
+			{
+				HFONT candidate=CreateFont(height,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Tahoma");
+				if (!candidate) break;
+				SelectObject(hdc,candidate);
+				if (m_LabelFont) DeleteObject(m_LabelFont);
+				m_LabelFont=candidate;
+				rc=RECT{};
+				DrawText(hdc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_CALCRECT);
+			}
+			m_LabelGap=rc.right>0 && m_Icon?gap:0;
+			int room=available-int(rc.right)-m_LabelGap;
+			if (room<MulDiv(8,m_LastDpi,96))
+			{
+				m_IconSize=0;
+				m_LabelGap=0;
+			}
+			else
+				m_IconSize=(std::min)(m_IconSize,room);
+		}
+		SelectObject(hdc,font0);
 		DeleteDC(hdc);
 	}
 	else
@@ -571,16 +700,17 @@ void CStartButton::LoadBitmap( void )
 		}
 		if (!m_Bitmap)
 		{
-			int id;
-			if (dpi<120)
-				id=IDB_BUTTON96;
-			else if (dpi<144)
-				id=IDB_BUTTON120;
-			else if (dpi<168)
-				id=IDB_BUTTON144;
+			if (buttonType==START_BUTTON_AERO)
+			{
+				int side=AeroSide(thickness,dpi);
+				if (m_SlotWidth>0 && side>m_SlotWidth) side=m_SlotWidth;
+				m_Bitmap=LoadAeroStrip(side);
+			}
 			else
-				id=IDB_BUTTON180;
-			m_Bitmap=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
+			{
+				int id=dpi<120?IDB_BUTTON96:dpi<144?IDB_BUTTON120:dpi<168?IDB_BUTTON144:IDB_BUTTON180;
+				m_Bitmap=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
+			}
 			bResource=true;
 		}
 		// Custom assets may be missing or invalid. Do not dereference a failed load.
@@ -668,6 +798,12 @@ void DestroyStartButton( int taskbarId )
 			it->second.DestroyWindow();
 		g_StartButtons.erase(it);
 	}
+}
+
+void FitBuiltinStartButton( int taskbarId, int thickness, int slotWidth )
+{
+	auto it=g_StartButtons.find(taskbarId);
+	if (it!=g_StartButtons.end()) it->second.FitBuiltin(thickness,slotWidth);
 }
 
 void UpdateStartButton( int taskbarId )

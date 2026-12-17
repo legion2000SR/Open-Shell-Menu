@@ -521,7 +521,12 @@ void CMenuContainer::OpenSubMenu( int index, TActivateType type, bool bShift )
 
 	// open submenu
 	HWND parent=GetParent();
-	pMenu->Create(parent,NULL,s_SubmenuStyle,WS_EX_TOOLWINDOW|WS_EX_TOPMOST|(s_bRTL?WS_EX_LAYOUTRTL:0));
+	// Fly-outs are separate top-level windows. Request composition before
+	// their first paint, including when no opening animation runs.
+	DWORD flyoutStyle=WS_EX_TOOLWINDOW|WS_EX_TOPMOST|(s_bRTL?WS_EX_LAYOUTRTL:0);
+	if (m_WindowAlpha<255 && GetMenuWindowAlpha()<255)
+		flyoutStyle|=WS_EX_LAYERED;
+	pMenu->Create(parent,NULL,s_SubmenuStyle,flyoutStyle);
 
 	if (GetSettingBool(L"MenuShadow") && s_Skin.Submenu_shadow==MenuSkin::SHADOW_ON)
 		SetClassLongPtr(pMenu->m_hWnd,GCL_STYLE,GetClassLongPtr(pMenu->m_hWnd,GCL_STYLE)|CS_DROPSHADOW);
