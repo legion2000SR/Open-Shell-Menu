@@ -982,6 +982,7 @@ static bool SettingsHighContrast( void );
 // to the settings HWNDs, since the DLL can also be hosted by Explorer.
 namespace SettingsPalette
 {
+	const int SidebarId=4101;
 	const COLORREF Canvas=RGB(18,18,20), Surface=RGB(29,29,32);
 	const COLORREF Ink=RGB(235,235,239), Muted=RGB(170,170,178);
 	const COLORREF Accent=RGB(224,63,72), Selected=RGB(60,30,35);
@@ -1051,7 +1052,7 @@ namespace SettingsPalette
 		else
 		{
 			SelectObject(dc,GetStockObject(DC_PEN));
-			SetDCPenColor(dc,hot || type==BS_DEFPUSHBUTTON?Accent:RGB(72,72,78));
+			SetDCPenColor(dc,disabled?Muted:Accent);
 			SelectObject(dc,Brush(dc,hot?Selected:Surface));
 			RoundRect(dc,rc.left,rc.top,rc.right,rc.bottom,8,8);
 			if (split)
@@ -1099,7 +1100,7 @@ namespace SettingsPalette
 			case WM_CTLCOLORLISTBOX:
 			{
 				COLORREF fill=(msg==WM_CTLCOLOREDIT || msg==WM_CTLCOLORLISTBOX)?Surface:(COLORREF)bg;
-				if (GetDlgCtrlID((HWND)lp)==4101) fill=Canvas;
+				if (GetDlgCtrlID((HWND)lp)==SidebarId) fill=Canvas;
 				SetTextColor(dc,IsWindowEnabled((HWND)lp)?Ink:Muted);
 				SetBkColor(dc,fill);
 				return (LRESULT)Brush(dc,fill);
@@ -1170,6 +1171,59 @@ namespace SettingsPalette
 		return 0;
 	}
 
+	// Let Windows lay out and handle the controls, then tint the existing
+	// non-client edges. The sidebar's vertical line is its scroll thumb.
+	static LRESULT CALLBACK AccentEdges( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR sidebar )
+	{
+		if (msg==WM_NCDESTROY) RemoveWindowSubclass(hwnd,AccentEdges,id);
+		LRESULT result=DefSubclassProc(hwnd,msg,wp,lp);
+		bool repaint=msg==WM_NCPAINT || msg==WM_PAINT || msg==WM_SETFOCUS || msg==WM_KILLFOCUS;
+		if (sidebar)
+			repaint=repaint || msg==WM_VSCROLL || msg==WM_MOUSEWHEEL || msg==WM_NCMOUSEMOVE ||
+				msg==WM_NCMOUSELEAVE || msg==WM_NCLBUTTONDOWN || msg==LB_SETTOPINDEX || msg==LB_SETCURSEL;
+		else
+			repaint=repaint || msg==WM_MOUSELEAVE || msg==WM_MOUSEHOVER;
+		if (!repaint || !IsWindowVisible(hwnd)) return result;
+
+		RECT bounds;
+		if (!GetWindowRect(hwnd,&bounds)) return result;
+		HDC dc=GetWindowDC(hwnd);
+		if (!dc) return result;
+		int saved=SaveDC(dc);
+		if (sidebar)
+		{
+			SCROLLBARINFO bar={sizeof(bar)};
+			if ((GetWindowLong(hwnd,GWL_STYLE)&WS_VSCROLL) && GetScrollBarInfo(hwnd,OBJID_VSCROLL,&bar) &&
+				!(bar.rgstate[0]&STATE_SYSTEM_INVISIBLE) && bar.xyThumbBottom>bar.xyThumbTop)
+			{
+				RECT track=bar.rcScrollBar;
+				OffsetRect(&track,-bounds.left,-bounds.top);
+				if (GetLayout(dc)&LAYOUT_RTL) SetLayout(dc,0);
+				int middle=(track.left+track.right)/2;
+				int half=(std::max)(1,int(track.right-track.left)/12);
+				RECT thumb={middle-half,track.top+bar.xyThumbTop,middle+half,track.top+bar.xyThumbBottom};
+				RECT rail={track.left,track.top+bar.dxyLineButton,track.right,track.bottom-bar.dxyLineButton};
+				FillRect(dc,&rail,Brush(dc,Canvas));
+				FillRect(dc,&thumb,Brush(dc,Accent));
+			}
+		}
+		else
+		{
+			POINT origin={};
+			ClientToScreen(hwnd,&origin);
+			int depth=origin.y-bounds.top;
+			OffsetRect(&bounds,-bounds.left,-bounds.top);
+			for (int i=0;i<depth;i++)
+			{
+				FrameRect(dc,&bounds,Brush(dc,Accent));
+				InflateRect(&bounds,-1,-1);
+			}
+		}
+		if (saved) RestoreDC(dc,saved);
+		ReleaseDC(hwnd,dc);
+		return result;
+	}
+
 	static BOOL CALLBACK StyleChild( HWND hwnd, LPARAM dark )
 	{
 		wchar_t name[64]={};
@@ -1184,6 +1238,12 @@ namespace SettingsPalette
 		bool tree=!_wcsicmp(name,WC_TREEVIEW);
 		bool list=!_wcsicmp(name,WC_LISTVIEW);
 		bool combo=!_wcsicmp(name,L"ComboBox");
+		bool sidebar=GetDlgCtrlID(hwnd)==SidebarId && !_wcsicmp(name,L"ListBox");
+		if (sidebar || tree || list || (GetDlgCtrlID(hwnd)==IDC_EDITSEARCH && !_wcsicmp(name,L"Edit")))
+		{
+			if (dark) SetWindowSubclass(hwnd,AccentEdges,1,sidebar);
+			else RemoveWindowSubclass(hwnd,AccentEdges,1);
+		}
 		if (dialog || tree || combo || list)
 		{
 			if (dialog) EnableThemeDialogTexture(hwnd,dark?ETDT_DISABLE:ETDT_ENABLETAB);
@@ -1441,7 +1501,7 @@ private:
 	CSetting *m_pSettings;
 	ICustomSettings *m_pCustom;
 	CWindow m_Tabs;
-	enum { NAV_ID=4101 };
+	enum { NAV_ID=SettingsPalette::SidebarId };
 	CWindow m_Nav, m_Heading;
 	bool m_Dark=false;
 	LRESULT OnPaletteChange( UINT, WPARAM, LPARAM, BOOL &handled );
@@ -1655,7 +1715,11 @@ LRESULT CSettingsDlg::OnDrawNav( UINT, WPARAM, LPARAM lParam, BOOL &handled )
 			::DrawText(dc,label,-1,&row,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
 		}
 	}
-	if (item.itemState&ODS_FOCUS) ::DrawFocusRect(dc,&item.rcItem);
+	if (item.itemState&ODS_FOCUS)
+	{
+		if (contrast) ::DrawFocusRect(dc,&item.rcItem);
+		else ::FrameRect(dc,&item.rcItem,SettingsPalette::Brush(dc,SettingsPalette::Accent));
+	}
 	::RestoreDC(dc,saved);
 	return TRUE;
 }
