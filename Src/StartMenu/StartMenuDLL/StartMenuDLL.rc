@@ -1341,6 +1341,16 @@ END
 
 STRINGTABLE
 BEGIN
+    IDS_LS_DYN_TIP "Choose opacity and tint per state on each monitor. Start menu takes priority over hover, then maximised windows, then desktop."
+    IDS_LS_DYN_DYNAMIC "Dynamic taskbar transparency"
+    IDS_LS_DYN_DESKTOPOPACITY "Desktop opacity (%)"
+    IDS_LS_DYN_DESKTOPCOLOR "Desktop tint (RRGGBB)"
+    IDS_LS_DYN_MAXOPACITY "Maximised window opacity (%)"
+    IDS_LS_DYN_MAXCOLOR "Maximised window tint (RRGGBB)"
+    IDS_LS_DYN_HOVEROPACITY "Mouse hover opacity (%)"
+    IDS_LS_DYN_HOVERCOLOR "Mouse hover tint (RRGGBB)"
+    IDS_LS_DYN_MENUOPACITY "Start menu open opacity (%)"
+    IDS_LS_DYN_MENUCOLOR "Start menu open tint (RRGGBB)"
     IDS_LS_EVERYTHING "Prefer Everything for file and folder names"
     IDS_LS_EVERYTHING_TIP "Send Start menu searches to the local Everything app. Windows Search handles content and categories when Everything is unavailable or has no usable matches."
     IDS_LS_ACCENT "Accent colour (RRGGBB)"

@@ -4489,6 +4489,15 @@ CSetting g_Settings[]={
 	{L"TaskbarTintColor",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
 	{L"TaskbarTintStrength",CSetting::TYPE_INT,IDS_LS_TINT_6,IDS_LS_TINT_7,20,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
 	{L"TaskbarTintImage",CSetting::TYPE_BITMAP_JPG,IDS_LS_TINT_8,IDS_LS_TINT_9,L"",CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDynamic",CSetting::TYPE_BOOL,IDS_LS_DYN_DYNAMIC,IDS_LS_DYN_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDesktopOpacity",CSetting::TYPE_INT,IDS_LS_DYN_DESKTOPOPACITY,IDS_LS_TINT_3,75,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintDesktopColor",CSetting::TYPE_COLOR,IDS_LS_DYN_DESKTOPCOLOR,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintMaxOpacity",CSetting::TYPE_INT,IDS_LS_DYN_MAXOPACITY,IDS_LS_TINT_3,95,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintMaxColor",CSetting::TYPE_COLOR,IDS_LS_DYN_MAXCOLOR,IDS_LS_TINT_5,0x181818,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintHoverOpacity",CSetting::TYPE_INT,IDS_LS_DYN_HOVEROPACITY,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintHoverColor",CSetting::TYPE_COLOR,IDS_LS_DYN_HOVERCOLOR,IDS_LS_TINT_5,0x242424,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintMenuOpacity",CSetting::TYPE_INT,IDS_LS_DYN_MENUOPACITY,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+		{L"TaskbarTintMenuColor",CSetting::TYPE_COLOR,IDS_LS_DYN_MENUCOLOR,IDS_LS_TINT_5,0x181818,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
 	{L"CustomTaskbar",CSetting::TYPE_BOOL,IDS_TASK_CUSTOM,IDS_TASK_CUSTOM_TIP,0,CSetting::FLAG_CALLBACK},
 	{L"TaskbarLook",CSetting::TYPE_INT,IDS_TASK_LOOK,IDS_TASK_LOOK_TIP,1,CSetting::FLAG_CALLBACK,L"CustomTaskbar",L"CustomTaskbar"},
 		{L"Opaque",CSetting::TYPE_RADIO,IDS_TASK_OPAQUE,IDS_TASK_OPAQUE_TIP},
@@ -4898,6 +4907,15 @@ void UpdateSettings( void )
 			HideSetting(L"TaskbarTintColor",true);
 			HideSetting(L"TaskbarTintStrength",true);
 			HideSetting(L"TaskbarTintImage",true);
+		HideSetting(L"TaskbarTintDynamic",true);
+		HideSetting(L"TaskbarTintDesktopOpacity",true);
+		HideSetting(L"TaskbarTintDesktopColor",true);
+		HideSetting(L"TaskbarTintMaxOpacity",true);
+		HideSetting(L"TaskbarTintMaxColor",true);
+		HideSetting(L"TaskbarTintHoverOpacity",true);
+		HideSetting(L"TaskbarTintHoverColor",true);
+		HideSetting(L"TaskbarTintMenuOpacity",true);
+		HideSetting(L"TaskbarTintMenuColor",true);
 		}
 		HideSettingGroup(L"WindowsMenu",true);
 		HideSettingGroup(L"AllProgramsSkin",true);

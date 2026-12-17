@@ -96,6 +96,12 @@ Open **System Information...** from the Start-button right-click menu, either te
 
 Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Temperature Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
 
+## Dynamic taskbar transparency
+
+On Windows 11, enable **Settings → Taskbar → Windows 11 taskbar effects → Dynamic taskbar transparency**. Each monitor selects its own state using the same four profiles. The open LegionShell menu takes priority over pointer hover, then a visible maximised window, then the desktop.
+
+Each profile has its own opacity (50–100%) and tint colour. Opacity affects the entire bar, including icons. Tint strength is shared, and a tint image takes precedence over colours. Windows may prevent opacity changes on some taskbar hosts. High contrast overrides effects. Disable dynamic mode to return to your original static settings.
+
 ## Optional Everything search
 
 Install and run [Everything by voidtools](https://www.voidtools.com/) in your Windows session. The indexing service alone is insufficient. In LegionShell Settings, enable **Show all settings → Search Box → Search files → Prefer Everything for file and folder names**. This option is off by default.

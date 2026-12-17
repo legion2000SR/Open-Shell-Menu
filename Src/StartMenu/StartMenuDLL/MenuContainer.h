@@ -330,6 +330,7 @@ public:
 
 	static bool CloseStartMenu( void );
 	static bool IsMenuOpened( void ) { return !s_Menus.empty(); }
+	static HWND GetOpenMenuWindow( void ) { return s_Menus.empty()?NULL:s_Menus.front()->m_hWnd; }
 	static bool HasInputHandler( void ) { return s_pFrameworkInputPane!=NULL; }
 	static bool CanShowMenu( void ) { return s_Menus.empty() || !s_bPreventClosing; }
 	static bool IsMenuWindow( HWND hWnd );
