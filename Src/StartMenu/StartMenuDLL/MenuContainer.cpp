@@ -4440,6 +4440,12 @@ void CMenuContainer::UpdateScroll( const POINT *pt, bool bTouch )
 LRESULT CMenuContainer::OnCreate( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	m_WindowAlpha=GetMenuWindowAlpha();
+	// Keep the whole cascade at the actual parent opacity. An opaque result
+	// from the accessibility check must always take precedence.
+	if (m_bSubMenu && m_pParent && m_WindowAlpha<255)
+		m_WindowAlpha=m_pParent->m_WindowAlpha;
+	if (m_bSubMenu && m_WindowAlpha==255 && (GetWindowLong(GWL_EXSTYLE)&WS_EX_LAYERED))
+		SetWindowLong(GWL_EXSTYLE,GetWindowLong(GWL_EXSTYLE)&~WS_EX_LAYERED);
 	MenuSkin::TOpacity opacity=(m_bSubMenu?s_Skin.Submenu_opacity:s_Skin.Main_opacity);
 	// Whole-window opacity uses layered-window composition, not DWM glass.
 	if (m_WindowAlpha<255)
