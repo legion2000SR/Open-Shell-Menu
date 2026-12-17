@@ -24,6 +24,7 @@
 #include <set>
 #include <Thumbcache.h>
 #include <tlhelp32.h>
+#include "StartContextMenu.h"
 
 #define HOOK_DROPTARGET // define this to replace the IDropTarget of the start button
 #define START_TOUCH // touch support for the start button
@@ -4202,29 +4203,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 				}
 				if (bShowCSMenu)
 				{
-					// additional commands for the context menu
-					enum
-					{
-						CMD_SETTINGS=1,
-						CMD_HELP,
-						CMD_EXIT,
-						CMD_OPEN,
-						CMD_OPEN_ALL,
-						CMD_EXPLORER,
-						CMD_OPEN_PINNED,
-						CMD_RELOAD,
-						CMD_WINX,
-						CMD_TOGGLE_TEMPERATURE,
-						CMD_SYSTEM_INFORMATION,
-						CMD_CHECK_L2K_UPDATES,
-						CMD_RUN_DIALOG,
-						CMD_TASK_MANAGER,
-						CMD_COMMAND_PROMPT,
-						CMD_COMMAND_PROMPT_ADMIN,
-						CMD_POWERSHELL,
-						CMD_POWERSHELL_ADMIN,
-					};
-
+					using namespace StartContext;
 					// right-click on the start button - open the context menu (Settings, Help, Exit)
 					HMENU menu=CreatePopupMenu();
 					CString titleFmt=LoadStringEx(IDS_MENU_TITLE);
@@ -4326,7 +4305,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 						SetMenuInfo(menu,&info);
 						g_bInMenu=true;
 						SetForegroundWindow(msg->hwnd);
-						int res=TrackPopupMenu(menu,TPM_RIGHTBUTTON|TPM_RETURNCMD|(IsLanguageRTL()?TPM_LAYOUTRTL:0),pt0.x,pt0.y,0,msg->hwnd,NULL);
+						int res=StartContext::Show(menu,msg->hwnd,pt0,IsLanguageRTL());
 						DestroyMenu(menu);
 						g_bInMenu=false;
 						if (res==CMD_WINX)

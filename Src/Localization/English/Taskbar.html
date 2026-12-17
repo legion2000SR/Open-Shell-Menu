@@ -1,0 +1,34 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html lang="en"><head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<title>Start button and taskbar - LegionShell Help</title>
+<link rel="stylesheet" type="text/css" href="LegionShell.css">
+</head><body>
+<div class="brand">LegionShell &nbsp; / &nbsp; Help</div>
+<p class="nav"><a href="Main.html">Home</a> &nbsp; <a href="StartMenu.html">Start menu</a> &nbsp; <a href="Taskbar.html">Taskbar</a> &nbsp; <a href="Monitor.html">Temperatures</a> &nbsp; <a href="Support.html">Troubleshooting</a></p>
+<h1>Start button and taskbar</h1>
+<h2><a name="button"></a>Replace the Windows Start button</h2>
+<p>Open <b>Settings &gt; Start Menu Style</b> and tick <b>Replace Start button</b>. This changes the button on the taskbar. The layout of the menu that opens is a separate choice.</p>
+<ul><li><b>Aero</b> displays the LegionShell emblem.</li><li><b>Classic</b> displays a framed button. Use <b>Advanced button options</b> to change its label or icon. When space is tight the label takes priority and the icon may shrink or disappear.</li><li><b>Custom</b> lets you pick an image. A basic button uses three equally sized frames stacked vertically for normal, hover and pressed states. See <a href="ButtonTutorial.html">Create a custom button</a>.</li></ul>
+<p>On Windows 11 the built-in buttons adapt to taskbar height and monitor scaling. After changing the Windows small or default taskbar setting, check that the Windows logo is covered and that you can click the first pinned app. For custom artwork check the size and offset under <b>Start Button</b>. Clear <b>Replace Start button</b> to restore the Windows graphic.</p>
+<h2><a name="context"></a>Right-click Start</h2>
+<p>LegionShell uses a compact menu with command icons. It checks the Windows colour mode when opened. In Windows Custom mode it follows the taskbar setting. High contrast or limited screen space can bring back the standard Windows menu layout. To change the selection colour, use <b>Menu Look &gt; Accent colour</b>.</p>
+<table><tr><th>Command</th><th>Use it to</th></tr>
+<tr><td>Windows Explorer, Open, Open All Users, Open Pinned</td><td>Browse the configured location, your shortcuts, common shortcuts or the pinned folder. The choices depend on configuration and access rights.</td></tr>
+<tr><td>Win+X Menu</td><td>Open the Windows tools menu. Shift + right-click normally opens it directly. Check <b>Controls</b> if these actions are reversed.</td></tr>
+<tr><td>Run, Task Manager</td><td>Start a program by name or inspect running processes.</td></tr>
+<tr><td>Command Prompt, Windows PowerShell</td><td>Open a console. The Administrator entries request Windows elevation. Use the ordinary entry for everyday tasks.</td></tr>
+<tr><td>Settings, Help, Check for LegionShell updates</td><td>Edit preferences, read this guide or open the <a href="Support.html#updates">update checker</a> when installed.</td></tr>
+<tr><td>Show CPU/GPU temperatures, System Information</td><td>Toggle the <a href="Monitor.html">tray monitor</a> or inspect hardware without keeping the readings visible.</td></tr>
+<tr><td>Reload, Exit</td><td>Restart LegionShell or stop it for this session. These commands may be unavailable while the menu is busy.</td></tr></table>
+<p>If an entry is absent, check <b>Context Menu</b>, administrator policy and installed components.</p>
+<h2><a name="effects"></a>Windows 11 taskbar effects</h2>
+<ol><li>Open <b>Settings &gt; Show all settings &gt; Taskbar</b>. Enable <b>Windows 11 taskbar effects</b>.</li>
+<li>Set <b>Whole taskbar opacity</b> between 50 and 100. This also affects icons. For crisp icons, start at 100.</li>
+<li>Choose a <b>Tint colour</b> and set <b>Tint strength</b> from 0 to 40. Try 10 first. A strength of zero turns off the tint layer.</li>
+<li>Optionally choose a local <b>Tint image</b>. It stretches over each taskbar and replaces the solid colour. Clear the image path to use the colour again.</li></ol>
+<p>The overlay allows clicks through to the taskbar. Disable the effects to restore Windows rendering. High contrast overrides them. Some versions of the Windows taskbar ignore classic taskbar customisation. For the Start menu itself, use <a href="StartMenu.html#settings">Menu opacity</a>.</p>
+<h2><a name="displays"></a>Multiple displays and Explorer restarts</h2>
+<p>LegionShell checks taskbars again after monitor, scale and Explorer changes. If a button remains misplaced, wait a few seconds, then choose <b>Reload</b>. For persistent issues, record the monitor scaling, alignment, taskbar size and auto-hide state on each display. See <a href="Support.html">troubleshooting</a>.</p>
+<p class="nav"><a href="Main.html">Help home</a> &nbsp; <a href="Links.html">Project and support</a> &nbsp; <a href="License.html">Credits and licence</a></p>
+</body></html>

@@ -985,12 +985,119 @@ namespace SettingsPalette
 	const int SidebarId=4101;
 	const COLORREF Canvas=RGB(18,18,20), Surface=RGB(29,29,32);
 	const COLORREF Ink=RGB(235,235,239), Muted=RGB(170,170,178);
-	const COLORREF Accent=RGB(224,63,72), Selected=RGB(60,30,35);
+	// Snapshot once per dialog after loading settings. Paint handlers must not
+	// take the settings lock while a colour is being edited.
+	static COLORREF Accent=RGB(224,63,72), Selected=RGB(60,30,35), CheckInk=Ink;
+	static void LoadAccent()
+	{
+		DWORD value=RGB(224,63,72);
+		if (g_SettingsManager.IsMenuSettings())
+			value=GetSettingInt(L"LegionAccentColor")&0xFFFFFF;
+		else
+		{
+			// Explorer and Update have independent settings tables.
+			CRegKey key;
+			DWORD saved;
+			if (key.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\StartMenu\\Settings",KEY_QUERY_VALUE)==ERROR_SUCCESS &&
+				key.QueryDWORDValue(L"LegionAccentColor",saved)==ERROR_SUCCESS)
+				value=saved;
+		}
+		int r=GetRValue(value), g=GetGValue(value), b=GetBValue(value);
+		int brightness=(299*r+587*g+114*b)/1000;
+		if (brightness<95)
+		{
+			int weight=15500/(255-brightness);
+			r=255-(255-r)*weight/100;
+			g=255-(255-g)*weight/100;
+			b=255-(255-b)*weight/100;
+		}
+		Accent=RGB(r,g,b);
+		CheckInk=brightness>145?Canvas:RGB(255,255,255);
+		Selected=RGB((18*4+r)/5,(18*4+g)/5,(20*4+b)/5);
+	}
 
 	static HBRUSH Brush( HDC dc, COLORREF color )
 	{
 		SetDCBrushColor(dc,color);
 		return (HBRUSH)GetStockObject(DC_BRUSH);
+	}
+
+	static void PaintChoice( HDC dc, int x, int y, int n, bool radio, bool checked, bool disabled, bool hot, bool dark )
+	{
+		if (n<4) return;
+		int saved=SaveDC(dc);
+		if (!saved) return;
+		COLORREF normal=dark?Muted:GetSysColor(COLOR_GRAYTEXT);
+		COLORREF border=disabled?(dark?RGB(100,100,105):normal):(checked||hot?Accent:normal);
+		COLORREF empty=dark?Surface:GetSysColor(COLOR_WINDOW);
+		SelectObject(dc,GetStockObject(DC_PEN));
+		SetDCPenColor(dc,border);
+		SelectObject(dc,Brush(dc,checked?border:empty));
+		if (radio) Ellipse(dc,x,y,x+n,y+n);
+		else RoundRect(dc,x,y,x+n,y+n,4,4);
+		if (checked)
+		{
+			COLORREF mark=disabled?(dark?Muted:empty):CheckInk;
+			SetDCPenColor(dc,mark);
+			if (radio)
+			{
+				SelectObject(dc,Brush(dc,mark));
+				Ellipse(dc,x+n/3,y+n/3,x+n-n/3,y+n-n/3);
+			}
+			else
+			{
+				for (int i=0;i<(std::max)(1,n/9);i++)
+				{
+					MoveToEx(dc,x+n/5,y+n/2+i,NULL);
+					LineTo(dc,x+2*n/5,y+3*n/4+i);
+					LineTo(dc,x+4*n/5,y+n/4+i);
+				}
+			}
+		}
+		RestoreDC(dc,saved);
+	}
+
+	// Secondary dialogs retain their native text, focus cues and layout.
+	// Replace just the checked glyph after Windows paints the button.
+	static LRESULT CALLBACK Choices( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR )
+	{
+		if (msg==WM_NCDESTROY) RemoveWindowSubclass(hwnd,Choices,id);
+		if (msg==WM_NOTIFY && lp && ((NMHDR*)lp)->code==NM_CUSTOMDRAW)
+		{
+			auto draw=(NMCUSTOMDRAW*)lp;
+			HWND button=draw->hdr.hwndFrom;
+			wchar_t name[32]={};
+			GetClassName(button,name,_countof(name));
+			if (!_wcsicmp(name,L"Button") && IsWindowEnabled(button) && !SettingsHighContrast())
+			{
+				LONG style=GetWindowLong(button,GWL_STYLE);
+				int type=style&BS_TYPEMASK;
+				bool radio=type==BS_RADIOBUTTON || type==BS_AUTORADIOBUTTON;
+				if ((radio || type==BS_CHECKBOX || type==BS_AUTOCHECKBOX) &&
+					SendMessage(button,BM_GETCHECK,0,0)==BST_CHECKED)
+				{
+					if (draw->dwDrawStage==CDDS_PREPAINT) return CDRF_NOTIFYPOSTPAINT;
+					if (draw->dwDrawStage==CDDS_POSTPAINT)
+					{
+						SIZE size={};
+						HTHEME theme=GetWindowTheme(button);
+						if (theme && SUCCEEDED(GetThemePartSize(theme,draw->hdc,radio?BP_RADIOBUTTON:BP_CHECKBOX,
+							radio?RBS_CHECKEDNORMAL:CBS_CHECKEDNORMAL,NULL,TS_DRAW,&size)))
+						{
+							RECT rc=draw->rc;
+							int n=(int)(std::min)(size.cx,rc.bottom-rc.top);
+							int x=(style&BS_LEFTTEXT)?rc.right-n:rc.left;
+							int y=(rc.top+rc.bottom-n)/2;
+							RECT glyph={x,y,x+n,y+n};
+							FillRect(draw->hdc,&glyph,GetSysColorBrush(COLOR_BTNFACE));
+							PaintChoice(draw->hdc,x,y,n,radio,true,false,false,false);
+						}
+						return CDRF_DODEFAULT;
+					}
+				}
+			}
+		}
+		return DefSubclassProc(hwnd,msg,wp,lp);
 	}
 
 	static bool PaintButton( NMCUSTOMDRAW *draw, COLORREF background )
@@ -1023,30 +1130,8 @@ namespace SettingsPalette
 		if (check)
 		{
 			int size=(std::min)(unit-2,int(rc.bottom-rc.top));
-			int top=(rc.top+rc.bottom-size)/2;
-			RECT glyph={rc.left,top,rc.left+size,top+size};
 			bool checked=SendMessage(button,BM_GETCHECK,0,0)==BST_CHECKED;
-			SelectObject(dc,GetStockObject(DC_PEN));
-			SetDCPenColor(dc,disabled?Muted:(checked||hot?Accent:Muted));
-			SelectObject(dc,Brush(dc,checked&&!disabled?Accent:Surface));
-			if (radio) Ellipse(dc,glyph.left,glyph.top,glyph.right,glyph.bottom);
-			else RoundRect(dc,glyph.left,glyph.top,glyph.right,glyph.bottom,4,4);
-			if (checked)
-			{
-				SetDCPenColor(dc,disabled?Muted:Ink);
-				if (radio)
-				{
-					InflateRect(&glyph,-size/3,-size/3);
-					SelectObject(dc,Brush(dc,disabled?Muted:Ink));
-					Ellipse(dc,glyph.left,glyph.top,glyph.right,glyph.bottom);
-				}
-				else
-				{
-					MoveToEx(dc,glyph.left+size/5,top+size/2,NULL);
-					LineTo(dc,glyph.left+size*2/5,top+size*3/4);
-					LineTo(dc,glyph.left+size*4/5,top+size/4);
-				}
-			}
+			PaintChoice(dc,rc.left,(rc.top+rc.bottom-size)/2,size,radio,checked,disabled,hot,true);
 			rc.left+=size+unit/4;
 		}
 		else
@@ -1297,6 +1382,12 @@ namespace SettingsPalette
 	}
 }
 
+void ApplySettingsChoiceAccent( HWND dialog )
+{
+	if (!g_SettingsManager.IsMenuSettings()) SettingsPalette::LoadAccent();
+	SetWindowSubclass(dialog,SettingsPalette::Choices,1,0);
+}
+
 HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 {
 	if (m_ImageList) return m_ImageList;
@@ -1358,7 +1449,12 @@ HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 		else if (i>3)
 		{
 			RECT rcCheck={checkOffset,checkOffset,checkOffset+checkSize,checkOffset+checkSize};
-			if (theme)
+			if (!SettingsHighContrast())
+			{
+				SettingsPalette::PaintChoice(hdc,checkOffset,checkOffset,checkSize,i>=8,((i-4)&2)!=0,
+					((i-4)&1)!=0,false,IsMenuSettings());
+			}
+			else if (theme)
 			{
 				if ((i-4)&4)
 				{
@@ -1906,6 +2002,7 @@ LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOO
 
 	m_Dark=g_SettingsManager.IsMenuSettings() && !SettingsHighContrast();
 	if (m_Dark) SettingsPalette::Apply(m_hWnd,TRUE);
+	else if (!g_SettingsManager.IsMenuSettings()) ApplySettingsChoiceAccent(m_hWnd);
 	if (m_InitialTab)
 		pos.tab=m_InitialTab;
 	AddTabs(pos.tab);
@@ -2465,6 +2562,7 @@ void EditSettings( const wchar_t *title, bool bModal, int tab, const wchar_t* ap
 			g_SettingsManager.LoadSettings(true);
 			UpdateSettings();
 		}
+		SettingsPalette::LoadAccent();
 		DLGTEMPLATE *pTemplate=LoadDialogEx(IDD_SETTINGS);
 		g_SettingsManager.ResetImageList();
 		g_SettingsDlg.Init(g_SettingsManager.GetSettings(),g_SettingsManager.GetCustom(),tab,appId);

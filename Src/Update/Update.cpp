@@ -132,6 +132,7 @@ static CUpdateDlg g_UpdateDlg;
 
 LRESULT CUpdateDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	ApplySettingsChoiceAccent(m_hWnd);
 	InitResize(MOVE_MODAL);
 
 	HICON icon=(HICON)LoadImage(g_Instance,MAKEINTRESOURCE(IDI_APPICON),IMAGE_ICON,GetSystemMetrics(SM_CXICON),GetSystemMetrics(SM_CYICON),LR_DEFAULTCOLOR);

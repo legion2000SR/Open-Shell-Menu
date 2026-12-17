@@ -8,145 +8,237 @@
 	<param name="ImageType" value="Folder">
 </OBJECT>
 <UL>
-	<LI> <OBJECT type="text/sitemap">
-		<param name="Name" value="Open-Shell">
-		<param name="Local" value="Main.html">
-		<param name="ImageNumber" value="11">
-		</OBJECT>
-	<LI> <OBJECT type="text/sitemap">
-		<param name="Name" value="Open-Shell Menu">
-		<param name="Local" value="StartMenu.html">
-		<param name="ImageNumber" value="1">
-		</OBJECT>
-	<UL>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Styles">
-			<param name="Local" value="StartMenu.html#styles">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Operation">
-			<param name="Local" value="StartMenu.html#operation">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Settings">
-			<param name="Local" value="StartMenu.html#settings">
-			<param name="URL" value="StartMenu.html#settings">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Administrative Settings">
-			<param name="Local" value="StartMenu.html#admin">
-			<param name="URL" value="StartMenu.html#admin">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="More About Skins">
-			<param name="Local" value="StartMenu.html#skins">
-			<param name="ImageNumber" value="1">
-			</OBJECT>
-			<UL>
-				<LI> <OBJECT type="text/sitemap">
-				<param name="Name" value="Start Menu Skinning Tutorial">
-				<param name="Local" value="SkinTutorial.html#skin_tutorial">
-				</OBJECT>
-			</UL>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Search">
-			<param name="Local" value="StartMenu.html#search">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Custom Start Button">
-			<param name="Local" value="StartMenu.html#button">
-			<param name="ImageNumber" value="1">
-			</OBJECT>
-			<UL>
-				<LI> <OBJECT type="text/sitemap">
-				<param name="Name" value="Custom Start Buttons Tutorial">
-				<param name="Local" value="ButtonTutorial.html#button_tutorial">
-				</OBJECT>
-			</UL>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Localization">
-			<param name="Local" value="StartMenu.html#localization">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Command Line">
-			<param name="Local" value="StartMenu.html#command_line">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Accessibility">
-			<param name="Local" value="StartMenu.html#accessibility">
-			</OBJECT>
-	</UL>
-	<LI> <OBJECT type="text/sitemap">
-		<param name="Name" value="Classic Explorer">
-		<param name="Local" value="ClassicExplorer.html">
-		<param name="ImageNumber" value="1">
-		</OBJECT>
-	<UL>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="New Copy UI">
-			<param name="Local" value="ClassicExplorer.html#copy">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Alt+Enter in the folder panel">
-			<param name="Local" value="ClassicExplorer.html#alt_enter">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Toolbar for Windows Explorer">
-			<param name="Local" value="ClassicExplorer.html#toolbar">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Status bar">
-			<param name="Local" value="ClassicExplorer.html#statusbar">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Settings">
-			<param name="Local" value="ClassicExplorer.html#settings">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Examples for Custom Commands">
-			<param name="Local" value="ClassicExplorer.html#examples">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Administrative Settings">
-			<param name="Local" value="ClassicExplorer.html#admin">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Dependencies on Windows settings">
-			<param name="Local" value="ClassicExplorer.html#dependencies">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Localization">
-			<param name="Local" value="ClassicExplorer.html#localization">
-			</OBJECT>
-	</UL>
-	<LI> <OBJECT type="text/sitemap">
-		<param name="Name" value="Classic IE">
-		<param name="Local" value="ClassicIE.html">
-		<param name="ImageNumber" value="1">
-		</OBJECT>
-	<UL>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Installation">
-			<param name="Local" value="ClassicIE.html#install">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Settings">
-			<param name="Local" value="ClassicIE.html#settings">
-			</OBJECT>
-		<LI> <OBJECT type="text/sitemap">
-			<param name="Name" value="Administrative Settings">
-			<param name="Local" value="ClassicIE.html#admin">
-			</OBJECT>
-	</UL>
-	<LI> <OBJECT type="text/sitemap">
-		<param name="Name" value="License Agreement">
-		<param name="Local" value="License.html">
-		<param name="ImageNumber" value="11">
-		</OBJECT>
-	<LI> <OBJECT type="text/sitemap">
-		<param name="Name" value="Useful Links">
-		<param name="Local" value="Links.html">
-		<param name="ImageNumber" value="13">
-		</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="LegionShell Help">
+<param name="Local" value="Main.html">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Start menu and Settings">
+<param name="Local" value="StartMenu.html">
+</OBJECT>
+<UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Choose a layout">
+<param name="Local" value="StartMenu.html#styles">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Controls and shortcuts">
+<param name="Local" value="StartMenu.html#operation">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Settings, accents and opacity">
+<param name="Local" value="StartMenu.html#settings">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Search and providers">
+<param name="Local" value="StartMenu.html#search">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Skins and sounds">
+<param name="Local" value="StartMenu.html#skins">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Customise menu items">
+<param name="Local" value="StartMenu.html#customize">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Language">
+<param name="Local" value="StartMenu.html#localization">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Accessibility">
+<param name="Local" value="StartMenu.html#accessibility">
+</OBJECT>
+</UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Start button and taskbar">
+<param name="Local" value="Taskbar.html">
+</OBJECT>
+<UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Button styles and sizing">
+<param name="Local" value="Taskbar.html#button">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Right-click commands">
+<param name="Local" value="Taskbar.html#context">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Taskbar tint and opacity">
+<param name="Local" value="Taskbar.html#effects">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Displays and Explorer recovery">
+<param name="Local" value="Taskbar.html#displays">
+</OBJECT>
+</UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Temperature Monitor">
+<param name="Local" value="Monitor.html">
+</OBJECT>
+<UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="CPU and GPU readings">
+<param name="Local" value="Monitor.html#setup">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Tray menu and icon recovery">
+<param name="Local" value="Monitor.html#tray">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Sensor access and sign-in">
+<param name="Local" value="Monitor.html#access">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="System Information">
+<param name="Local" value="Monitor.html#info">
+</OBJECT>
+</UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Classic Explorer">
+<param name="Local" value="ClassicExplorer.html">
+</OBJECT>
+<UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Toolbar">
+<param name="Local" value="ClassicExplorer.html#toolbar">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Folder properties">
+<param name="Local" value="ClassicExplorer.html#alt_enter">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Status bar">
+<param name="Local" value="ClassicExplorer.html#statusbar">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Toolbar configuration">
+<param name="Local" value="ClassicExplorer.html#settings">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Custom command examples">
+<param name="Local" value="ClassicExplorer.html#examples">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Administration">
+<param name="Local" value="ClassicExplorer.html#admin">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Compatibility">
+<param name="Local" value="ClassicExplorer.html#dependencies">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Language">
+<param name="Local" value="ClassicExplorer.html#localization">
+</OBJECT>
+</UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Maintenance and troubleshooting">
+<param name="Local" value="Support.html">
+</OBJECT>
+<UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Install and update">
+<param name="Local" value="Support.html#updates">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Backup and restore">
+<param name="Local" value="Support.html#restore">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Common problems">
+<param name="Local" value="Support.html#problems">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Command line">
+<param name="Local" value="Support.html#commands">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Policy and registry">
+<param name="Local" value="Support.html#admin">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Uninstall">
+<param name="Local" value="Support.html#remove">
+</OBJECT>
+</UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Custom button tutorial">
+<param name="Local" value="ButtonTutorial.html">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Skin authoring reference">
+<param name="Local" value="SkinTutorial.html">
+</OBJECT>
+<UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Skin files">
+<param name="Local" value="SkinTutorial.html#skin_file">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Bitmaps">
+<param name="Local" value="SkinTutorial.html#bitmaps">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Slices">
+<param name="Local" value="SkinTutorial.html#slices">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Backgrounds">
+<param name="Local" value="SkinTutorial.html#backgrounds">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Menu items">
+<param name="Local" value="SkinTutorial.html#items">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Main menu">
+<param name="Local" value="SkinTutorial.html#main_menu">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Windows 7 style">
+<param name="Local" value="SkinTutorial.html#win7">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Submenus">
+<param name="Local" value="SkinTutorial.html#submenu">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Variations">
+<param name="Local" value="SkinTutorial.html#variations">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Options">
+<param name="Local" value="SkinTutorial.html#options">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Scaling">
+<param name="Local" value="SkinTutorial.html#scaling">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Localisation">
+<param name="Local" value="SkinTutorial.html#localization">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Custom skins">
+<param name="Local" value="SkinTutorial.html#custom">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Troubleshooting skins">
+<param name="Local" value="SkinTutorial.html#errors">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Reference">
+<param name="Local" value="SkinTutorial.html#reference">
+</OBJECT>
+</UL>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Project and support">
+<param name="Local" value="Links.html">
+</OBJECT>
+<LI> <OBJECT type="text/sitemap">
+<param name="Name" value="Credits and licence">
+<param name="Local" value="License.html">
+</OBJECT>
 </UL>
 </BODY></HTML>

@@ -1341,6 +1341,8 @@ END
 
 STRINGTABLE
 BEGIN
+    IDS_LS_ACCENT "Accent colour (RRGGBB)"
+    IDS_LS_ACCENT_TIP "Choose the accent for Settings, the Start button and temperature tray menus, and System Information. Click OK and reopen the window to apply."
     IDS_LS_TINT_0 "Windows 11 taskbar effects"
     IDS_LS_TINT_1 "Apply a click-through tint and optional whole-bar opacity. Disable to restore. High contrast overrides effects."
     IDS_LS_TINT_2 "Whole taskbar opacity (%)"

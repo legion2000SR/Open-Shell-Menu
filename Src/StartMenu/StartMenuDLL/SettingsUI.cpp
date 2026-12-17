@@ -1508,6 +1508,7 @@ private:
 
 LRESULT CEditMenuDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	ApplySettingsChoiceAccent(m_hWnd);
 	CWindow commands=GetDlgItem(IDC_COMBOCOMMAND);
 	CWindow links=GetDlgItem(IDC_COMBOLINK);
 	InitDialog(commands,g_StdCommands,m_Style,m_StyleMask,links,g_CommonLinks);
@@ -2228,6 +2229,7 @@ void CEditMenuDlg7::UpdateControls( void )
 
 LRESULT CEditMenuDlg7::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	ApplySettingsChoiceAccent(m_hWnd);
 	m_hIcon=NULL;
 	m_IconKey=0;
 	m_StoredItem=*m_pItem;
@@ -4404,6 +4406,7 @@ CSetting g_Settings[]={
 	{L"MoreResults",CSetting::TYPE_BOOL,IDS_MORE_RESULTS,IDS_MORE_RESULTS_TIP,1,0,L"SearchBox"},
 
 {L"Look",CSetting::TYPE_GROUP,IDS_LOOK_SETTINGS},
+	{L"LegionAccentColor",CSetting::TYPE_COLOR,IDS_LS_ACCENT,IDS_LS_ACCENT_TIP,(int)RGB(224,63,72),(5<<24)},
 	{L"SmallIconSize",CSetting::TYPE_INT,IDS_SMALL_SIZE_SM,IDS_SMALL_SIZE_SM_TIP,-1,CSetting::FLAG_COLD}, // 16 for DPI<=96, 20 for DPI<=120, 24 otherwise
 	{L"LargeIconSize",CSetting::TYPE_INT,IDS_LARGE_SIZE_SM,IDS_LARGE_SIZE_SM_TIP,-1,CSetting::FLAG_COLD}, // 32 for DPI<=96, 40 for DPI<=120, 48 otherwise
 	{L"InvertMetroIcons",CSetting::TYPE_BOOL,IDS_INVERT_ICONS,IDS_INVERT_ICONS_TIP,0},

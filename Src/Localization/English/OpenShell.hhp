@@ -5,11 +5,38 @@ Contents file=OpenShellTOC.hhc
 Default topic=Main.html
 Display compile progress=Yes
 Language=0x409 English (United States)
-Title=Open-Shell Help
+Title=LegionShell Help
+Full-text search=Yes
 
 [FILES]
-ClassicExplorer.html
+Main.html
 StartMenu.html
-ClassicIE.html
+Taskbar.html
+Monitor.html
+ClassicExplorer.html
+Support.html
+ButtonTutorial.html
+SkinTutorial.html
+Links.html
+License.html
+LegionShell.css
+images\reshacker.png
+images\color_mask.png
+images\slices.png
+images\resize.png
+images\photoshop.png
+images\main_slices.png
+images\separator.png
+images\pattern_mask.png
+images\menu_arrows.png
+images\pager_buttons.png
+images\pager_arrows.png
+images\padding.png
+images\search_icons.png
+images\error_balloon.png
+images\button0.png
+images\button1.png
+images\button2.png
+images\button3.png
 
 [INFOTYPES]
