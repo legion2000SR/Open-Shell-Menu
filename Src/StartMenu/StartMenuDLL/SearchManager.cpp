@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "MenuScratch.h"
 #include "SearchManager.h"
+#include "EverythingSearch.h"
 #include "MenuContainer.h"
 #include "MetroLinkManager.h"
 #include "Settings.h"
@@ -123,6 +124,7 @@ void CSearchManager::BeginSearch( const CString &searchText )
 		m_SearchRequest.bSearchSettings=m_SearchRequest.bSearchPrograms; //GetSettingBool(L"SearchSettings");
 		m_SearchRequest.bSearchKeywords=GetSettingBool(L"SearchKeywords");
 		m_SearchRequest.bSearchFiles=GetSettingBool(L"SearchFiles");
+		m_SearchRequest.bEverything=GetSettingBool(L"SearchEverything");
 		m_SearchRequest.bSearchMetadata=GetSettingBool(L"SearchContents");
 		m_SearchRequest.bSearchTypes=GetSettingBool(L"SearchCategories");
 		m_SearchRequest.bSearchSubWord=GetSettingBool(L"SearchSubWord");
@@ -790,6 +792,41 @@ void CSearchManager::SearchThread( void )
 			continue;
 		CMenuContainer::RefreshSearch();
 		searchRequest.searchTime=GetTickCount();
+
+		if (searchRequest.bSearchFiles && searchRequest.bEverything)
+		{
+			EverythingSearch::Reply reply;
+			std::vector<CString> paths;
+			if (EverythingSearch::Request(searchRequest.searchText,searchRequest.requestId,m_LastRequestId,m_ExitEvent,reply) &&
+				EverythingSearch::Decode(reply.bytes,paths))
+			{
+				SearchCategory category;
+				category.name=L"Everything";
+				category.categoryHash=CATEGORY_FILE;
+				for (const CString &path: paths)
+				{
+					if (searchRequest.requestId!=m_LastRequestId || WaitForSingleObject(m_ExitEvent,0)==WAIT_OBJECT_0) break;
+					wchar_t root[]={path[0],L':',L'\\',0};
+					if (GetDriveTypeW(root)!=DRIVE_FIXED) continue;
+					SearchCategory::Item item;
+					if (SUCCEEDED(SHParseDisplayName(path,NULL,&item.pidl,0,NULL)) && item.pidl)
+						category.items.push_back(item);
+				}
+				if (!category.items.empty())
+				{
+					Lock lock(this,LOCK_DATA);
+					if (searchRequest.requestId!=m_LastRequestId) continue;
+					m_IndexedItems.push_back(category);
+					searchRequest.bSearchFiles=false; // Keep Windows settings, avoid duplicate file results.
+				}
+			}
+			if (searchRequest.requestId!=m_LastRequestId) continue;
+			if (!searchRequest.bSearchFiles)
+			{
+				CMenuContainer::RefreshSearch();
+				if (!searchRequest.bSearchMetroSettings || m_bMetroSettingsFound) continue;
+			}
+		}
 
 		CDataSource dataSource;
 		CSession session;

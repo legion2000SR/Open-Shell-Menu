@@ -886,6 +886,8 @@
 #define IDS_LS_TINT_11 7236
 #define IDS_LS_ACCENT 7237
 #define IDS_LS_ACCENT_TIP 7238
+#define IDS_LS_EVERYTHING 7239
+#define IDS_LS_EVERYTHING_TIP 7240
 
 // Next default values for new objects
 // 

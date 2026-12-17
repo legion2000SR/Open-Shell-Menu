@@ -96,6 +96,14 @@ Open **System Information...** from the Start-button right-click menu, either te
 
 Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Temperature Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
 
+## Optional Everything search
+
+Install and run [Everything by voidtools](https://www.voidtools.com/) in your Windows session. The indexing service alone is insufficient. In LegionShell Settings, enable **Show all settings → Search Box → Search files → Prefer Everything for file and folder names**. This option is off by default.
+
+When enabled, LegionShell sends Start menu search text to the running local Everything app using Windows IPC. It requests up to 32 matches and shows accessible files and folders on fixed local drives under **Everything**. The normal menu result limits still apply. UNC paths and paths of 260 or more characters are skipped. Program search, settings and path completion remain separate.
+
+If Everything is closed, unresponsive or has no usable matches, LegionShell uses its usual Windows Search file results. Content search and category grouping apply to that fallback. **See more results** still uses Windows Search. Turning the option off restores the usual search immediately after applying settings.
+
 ## Install and download
 
 New installations default to `C:\Program Files\LegionShell`. Upgrades from the standard `C:\Program Files\Open-Shell` path migrate automatically, retaining settings and existing eligible elevated sensor logon tasks. Custom installation paths are preserved. MSI removes its managed old files; the x64 migration helper removes empty legacy directories or renames unexpected remnants to a separate `LegionShell-legacy-backup-<id>` directory to avoid deleting personal files. Custom skins in that backup may need manual restoration. Locked files or migration failures may require a reboot or manual recovery. Do not delete the old folder before upgrading. The internal OpenShell registry names remain intentionally unchanged.
