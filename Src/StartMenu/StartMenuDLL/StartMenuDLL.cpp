@@ -1268,10 +1268,30 @@ static void UpdateStartButtonPosition(TaskbarInfo* taskBar, const WINDOWPOS* pPo
 	}
 
 	const bool builtin=GetStartButtonType()!=START_BUTTON_CUSTOM;
+	RECT rcOldButton={0};
+	bool hasOldButton=taskBar->oldButton && IsWindow(taskBar->oldButton) && GetWindowRect(taskBar->oldButton,&rcOldButton);
+	const bool nativeSlot=builtin && IsWin11() && !g_epTaskbar && (uEdge==ABE_TOP || uEdge==ABE_BOTTOM);
+	int slotCenter=0, slotWidth=0;
+	if (nativeSlot)
+	{
+		// Explorer reserves the same Start position when the icon size changes.
+		const bool rtl=(GetWindowLongPtr(taskBar->taskBar,GWL_EXSTYLE)&WS_EX_LAYOUTRTL)!=0;
+		const int inset=ScaleForDpi(taskBar->taskBar,24);
+		slotCenter=rtl?rcTask.right-inset:rcTask.left+inset;
+		slotWidth=(std::min)(2*inset,int(rcTask.bottom-rcTask.top));
+		const int width=rcOldButton.right-rcOldButton.left;
+		if (hasOldButton && width>=ScaleForDpi(taskBar->taskBar,24) && width<=2*inset &&
+			rcOldButton.left>=rcTask.left && rcOldButton.right<=rcTask.right)
+		{
+			slotWidth=(std::min)(slotWidth,width);
+			if (rtl?rcOldButton.right!=rcTask.right:rcOldButton.left!=rcTask.left)
+				slotCenter=rcOldButton.left+width/2;
+		}
+	}
 	if (builtin)
 	{
 		int thickness=(uEdge==ABE_LEFT || uEdge==ABE_RIGHT)?rcTask.right-rcTask.left:rcTask.bottom-rcTask.top;
-		FitBuiltinStartButton(taskBar->taskbarId,thickness);
+		FitBuiltinStartButton(taskBar->taskbarId,thickness,slotWidth);
 		taskBar->startButtonSize=GetStartButtonSize(taskBar->taskbarId);
 	}
 	if (!builtin && !IsStartButtonSmallIcons(taskBar->taskbarId))
@@ -1293,8 +1313,6 @@ static void UpdateStartButtonPosition(TaskbarInfo* taskBar, const WINDOWPOS* pPo
 		}
 	}
 
-	RECT rcOldButton={0};
-	bool hasOldButton=taskBar->oldButton && IsWindow(taskBar->oldButton) && GetWindowRect(taskBar->oldButton,&rcOldButton);
 	SIZE buttonSize=GetStartButtonSize(taskBar->taskbarId);
 	if (buttonSize.cx<=0 || buttonSize.cy<=0)
 		return;
@@ -1323,10 +1341,8 @@ static void UpdateStartButtonPosition(TaskbarInfo* taskBar, const WINDOWPOS* pPo
 		else
 			y = rcTask.bottom - buttonSize.cy;
 
-		// Start button on Win11 is a bit shifted to the right
-		// We will shift our Aero button to cover original button
-		if (IsWin11() && (x == info.rcMonitor.left) && (GetStartButtonType() == START_BUTTON_AERO) && !g_epTaskbar)
-			x += ScaleForDpi(taskBar->taskBar, 6);
+		if (nativeSlot)
+			x=slotCenter-buttonSize.cx/2;
 
 		if (GetStartButtonType() == START_BUTTON_CUSTOM)
 			x += ScaleForDpi(taskBar->taskBar, GetSettingInt(L"StartButtonOffset"));

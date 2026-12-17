@@ -3750,6 +3750,7 @@ protected:
 	CWindow m_ImageClassic1, m_ImageClassic2, m_ImageWin7;
 	CWindow m_Tooltip;
 	CWindow m_ButtonAero, m_ButtonClassic, m_ButtonCustom;
+	HICON m_hAeroPreview=NULL;
 	HICON m_hIcon;
 	CString m_IconPath;
 
@@ -3800,6 +3801,10 @@ LRESULT CMenuStyleDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 	m_IconPath="?";
 	SetDlgItemText(IDC_CHECKENABLED,LoadStringEx(IDS_ENABLE_BUTTON2));
 	m_ButtonAero=GetDlgItem(IDC_STATICAERO);
+	// Centre a small preview in the same 40px area used by Custom.
+	m_ButtonAero.SetWindowPos(NULL,0,0,40,40,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+	m_hAeroPreview=(HICON)::LoadImage(g_Instance,MAKEINTRESOURCE(IDI_BTN_CLASSIC),IMAGE_ICON,32,32,LR_DEFAULTCOLOR);
+	m_ButtonAero.SendMessage(STM_SETICON,(WPARAM)m_hAeroPreview,0);
 	m_ButtonClassic=GetDlgItem(IDC_STATICCLASSIC);
 	m_ButtonCustom=GetDlgItem(IDC_STATICCUSTOM);
 	return TRUE;
@@ -3807,6 +3812,9 @@ LRESULT CMenuStyleDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 
 LRESULT CMenuStyleDlg::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	m_ButtonAero.SendMessage(STM_SETICON,0,0);
+	if (m_hAeroPreview) DestroyIcon(m_hAeroPreview);
+	m_hAeroPreview=NULL;
 	if (m_hIcon) DestroyIcon(m_hIcon);
 	m_hIcon=NULL;
 	{

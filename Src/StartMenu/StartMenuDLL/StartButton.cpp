@@ -24,7 +24,7 @@ static int AeroSide( int thickness, int dpi )
 {
 	if (dpi<=0) dpi=96;
 	if (thickness<12) thickness=MulDiv(48,dpi,96);
-	int padding=(thickness+6)/12;
+	int padding=thickness<MulDiv(40,dpi,96)?(thickness+8)/16:(thickness+6)/12;
 	int side=thickness-2*padding;
 	int limit=MulDiv(64,dpi,96);
 	return side<limit?side:limit;
@@ -116,9 +116,10 @@ public:
 
 	void SetPressed( bool bPressed );
 	void UpdateButton( void );
-	void FitBuiltin( int thickness )
+	void FitBuiltin( int thickness, int slotWidth )
 	{
-		if (thickness<12 || !m_hWnd || thickness==m_FitThickness) return;
+		if (thickness<12 || !m_hWnd || (thickness==m_FitThickness && slotWidth==m_SlotWidth)) return;
+		m_SlotWidth=slotWidth;
 		LoadBitmap(thickness);
 		if (m_Size.cx>0 && m_Size.cy>0)
 			ResizeClient(m_Size.cx,m_Size.cy);
@@ -153,6 +154,8 @@ private:
 	int m_IconSize=0;
 	int m_RequestedIconSize=0;
 	int m_FitThickness=0;
+	int m_SlotWidth=0;
+	bool m_Compact=false;
 	HFONT m_Font;
 	bool m_bHot, m_bPressed;
 	bool m_bTrackMouse;
@@ -282,7 +285,7 @@ void CStartButton::UpdateButton( void )
 			offset=m_bPressed?1:0;
 		}
 		if (m_Icon)
-			DrawIconEx(hSrc,START_BUTTON_PADDING+START_BUTTON_OFFSET+offset,(m_Size.cy-m_IconSize)/2+offset,m_Icon,m_IconSize,m_IconSize,0,NULL,DI_NORMAL|DI_NOMIRROR);
+			DrawIconEx(hSrc,(m_Compact?(m_Size.cx-m_IconSize)/2:START_BUTTON_PADDING+START_BUTTON_OFFSET)+offset,(m_Size.cy-m_IconSize)/2+offset,m_Icon,m_IconSize,m_IconSize,0,NULL,DI_NORMAL|DI_NOMIRROR);
 		rc.left+=START_BUTTON_PADDING+m_IconSize+START_TEXT_PADDING+offset;
 		rc.top+=START_BUTTON_PADDING+offset;
 		rc.right-=START_BUTTON_PADDING+START_TEXT_PADDING-offset;
@@ -301,7 +304,8 @@ void CStartButton::UpdateButton( void )
 		const wchar_t *startText=startStr;
 		if (startText[0]=='$')
 			startText=FindTranslation(startText+1,L"Start");
-		DrawText(hSrc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER);
+		if (!m_Compact)
+			DrawText(hSrc,startText,-1,&rc,DT_NOPREFIX|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
 		SelectObject(hSrc,bmp0);
 		// mark the button pixels as opaque
 		for (int y=START_BUTTON_OFFSET;y<m_Size.cy-START_BUTTON_OFFSET;y++)
@@ -641,6 +645,13 @@ void CStartButton::LoadBitmap( int thickness )
 		int preferred=m_RequestedIconSize>0?m_RequestedIconSize:MulDiv(32,m_LastDpi,96);
 		m_IconSize=m_Icon?(std::max)(1,(std::min)(maxIcon,(std::min)(64,preferred))):0;
 		m_Size.cx=rc.right+m_IconSize+2*START_TEXT_PADDING+2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
+		m_Compact=m_SlotWidth>0 && m_Size.cx>m_SlotWidth && m_Icon;
+		if (m_SlotWidth>0 && m_Size.cx>m_SlotWidth)
+		{
+			m_Size.cx=m_SlotWidth;
+			if (m_Compact)
+				m_IconSize=(std::min)(m_IconSize,(std::max)(1,m_SlotWidth-2*(START_BUTTON_PADDING+START_BUTTON_OFFSET)));
+		}
 		m_Size.cy=rc.bottom;
 		if (m_Size.cy<m_IconSize) m_Size.cy=m_IconSize;
 		m_Size.cy+=2*START_BUTTON_PADDING+2*START_BUTTON_OFFSET;
@@ -659,7 +670,11 @@ void CStartButton::LoadBitmap( int thickness )
 		if (!m_Bitmap)
 		{
 			if (buttonType==START_BUTTON_AERO)
-				m_Bitmap=LoadAeroStrip(AeroSide(thickness,dpi));
+			{
+				int side=AeroSide(thickness,dpi);
+				if (m_SlotWidth>0 && side>m_SlotWidth) side=m_SlotWidth;
+				m_Bitmap=LoadAeroStrip(side);
+			}
 			else
 			{
 				int id=dpi<120?IDB_BUTTON96:dpi<144?IDB_BUTTON120:dpi<168?IDB_BUTTON144:IDB_BUTTON180;
@@ -754,10 +769,10 @@ void DestroyStartButton( int taskbarId )
 	}
 }
 
-void FitBuiltinStartButton( int taskbarId, int thickness )
+void FitBuiltinStartButton( int taskbarId, int thickness, int slotWidth )
 {
 	auto it=g_StartButtons.find(taskbarId);
-	if (it!=g_StartButtons.end()) it->second.FitBuiltin(thickness);
+	if (it!=g_StartButtons.end()) it->second.FitBuiltin(thickness,slotWidth);
 }
 
 void UpdateStartButton( int taskbarId )

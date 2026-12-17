@@ -14,7 +14,7 @@ enum TStartButtonType
 
 HWND CreateStartButton( int taskbarId, HWND taskBar, HWND rebar );
 void DestroyStartButton( int taskbarId );
-void FitBuiltinStartButton( int taskbarId, int thickness );
+void FitBuiltinStartButton( int taskbarId, int thickness, int slotWidth );
 void UpdateStartButton( int taskbarId );
 void PressStartButton( int taskbarId, bool bPressed );
 TStartButtonType GetStartButtonType( void );
