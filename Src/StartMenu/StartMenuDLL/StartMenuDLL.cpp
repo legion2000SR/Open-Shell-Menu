@@ -1196,7 +1196,7 @@ bool IsTouchTaskbar(void)
 	return regKey.QueryDWORDValue(L"TabletPostureTaskbar", val) == ERROR_SUCCESS && val;
 }
 
-static void UpdateStartButtonPosition(const TaskbarInfo* taskBar, const WINDOWPOS* pPos)
+static void UpdateStartButtonPosition(TaskbarInfo* taskBar, const WINDOWPOS* pPos)
 {
 	if (!taskBar || !IsWindow(taskBar->taskBar) || !IsWindow(taskBar->startButton))
 		return;
@@ -1267,7 +1267,14 @@ static void UpdateStartButtonPosition(const TaskbarInfo* taskBar, const WINDOWPO
 			buttonFlags |= SWP_NOZORDER;
 	}
 
-	if (!IsStartButtonSmallIcons(taskBar->taskbarId))
+	const bool aero=GetStartButtonType()==START_BUTTON_AERO;
+	if (aero)
+	{
+		int thickness=(uEdge==ABE_LEFT || uEdge==ABE_RIGHT)?rcTask.right-rcTask.left:rcTask.bottom-rcTask.top;
+		FitAeroStartButton(taskBar->taskbarId,thickness);
+		taskBar->startButtonSize=GetStartButtonSize(taskBar->taskbarId);
+	}
+	if (!aero && !IsStartButtonSmallIcons(taskBar->taskbarId))
 	{
 		bool bClassic;
 		if (GetWinVersion() < WIN_VER_WIN8)
@@ -2006,6 +2013,14 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 			SetWindowPos(taskBar->startButton,HWND_BOTTOM,0,0,0,0,SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_NOSIZE|SWP_NOMOVE);
 			pPos->hwndInsertAfter=taskBar->startButton;
 		}
+	}
+	if (taskBar && taskBar->bReplaceButton && !taskBar->bRecreatingButton &&
+		(uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE) &&
+		GetStartButtonType()==START_BUTTON_AERO)
+	{
+		WINDOWPOS pos={};
+		pos.flags=SWP_NOZORDER|SWP_NOACTIVATE;
+		UpdateStartButtonPosition(taskBar,&pos);
 	}
 	if (uMsg==WM_WINDOWPOSCHANGED && taskBar)
 	{

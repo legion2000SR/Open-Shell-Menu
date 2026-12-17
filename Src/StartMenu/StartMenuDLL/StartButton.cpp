@@ -19,6 +19,69 @@
 #include <vssym32.h>
 #include <dwmapi.h>
 
+// Windows can change taskbar thickness without changing monitor DPI.
+static int AeroSide( int thickness, int dpi )
+{
+	if (dpi<=0) dpi=96;
+	if (thickness<12) thickness=MulDiv(48,dpi,96);
+	int padding=(thickness+6)/12;
+	int side=thickness-2*padding;
+	int limit=MulDiv(64,dpi,96);
+	return side<limit?side:limit;
+}
+
+// Interpolate premultiplied BGRA, isolating the normal, hot and pressed frames.
+static void ScaleAeroPixels( const unsigned int *src, int n, unsigned int *dst, int side )
+{
+	for (int frame=0;frame<3;frame++)
+		for (int y=0;y<side;y++)
+		{
+			int v=((2*y+1)*n*128)/side-128;
+			if (v<0) v=0;
+			int top=v>>8, bottom=top+1<n?top+1:top;
+			int fy=v&255;
+			const unsigned int *a=src+(frame*n+top)*n;
+			const unsigned int *b=src+(frame*n+bottom)*n;
+			for (int x=0;x<side;x++)
+			{
+				int u=((2*x+1)*n*128)/side-128;
+				if (u<0) u=0;
+				int left=u>>8, right=left+1<n?left+1:left;
+				int fx=u&255;
+				unsigned int pixel=0;
+				for (int shift=0;shift<32;shift+=8)
+				{
+					unsigned int c0=((a[left]>>shift)&255)*(256-fx)+((a[right]>>shift)&255)*fx;
+					unsigned int c1=((b[left]>>shift)&255)*(256-fx)+((b[right]>>shift)&255)*fx;
+					pixel|=((c0*(256-fy)+c1*fy+32768)>>16)<<shift;
+				}
+				*dst++=pixel;
+			}
+		}
+}
+
+static HBITMAP LoadAeroStrip( int side )
+{
+	int id=side<=40?IDB_BUTTON96:side<=50?IDB_BUTTON120:side<=60?IDB_BUTTON144:IDB_BUTTON180;
+	HBITMAP src=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
+	BITMAP bm={};
+	if (!src || !GetObject(src,sizeof(bm),&bm) || bm.bmWidth==side ||
+		bm.bmWidth<=0 || bm.bmWidth>512 || bm.bmHeight!=3*bm.bmWidth ||
+		bm.bmBitsPixel!=32 || !bm.bmBits || side<1 || side>512) return src;
+	BITMAPINFO bi={};
+	bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth=side;
+	bi.bmiHeader.biHeight=-3*side;
+	bi.bmiHeader.biPlanes=1;
+	bi.bmiHeader.biBitCount=32;
+	void *pixels=NULL;
+	HBITMAP scaled=CreateDIBSection(NULL,&bi,DIB_RGB_COLORS,&pixels,NULL,0);
+	if (!scaled) return src;
+	ScaleAeroPixels((const unsigned int*)bm.bmBits,bm.bmWidth,(unsigned int*)pixels,side);
+	DeleteObject(src);
+	return scaled;
+}
+
 static int START_ICON_SIZE=0;
 const int START_BUTTON_PADDING=3;
 const int START_BUTTON_OFFSET=2;
@@ -54,6 +117,15 @@ public:
 
 	void SetPressed( bool bPressed );
 	void UpdateButton( void );
+	void FitAero( int thickness )
+	{
+		if (thickness<12 || m_bClassic || !m_hWnd) return;
+		int side=AeroSide(thickness,m_LastDpi);
+		if (side==m_Size.cx && side==m_Size.cy) return;
+		LoadBitmap(side);
+		if (m_Size.cx>0 && m_Size.cy>0)
+			ResizeClient(m_Size.cx,m_Size.cy);
+	}
 	void TaskBarMouseMove( void );
 
 	SIZE GetSize( void ) const { return m_Size; }
@@ -105,7 +177,7 @@ private:
 	Animation m_Animations[2];
 
 	void ParseAnimation( Animation &animation, const std::vector<unsigned int> &pixels, int &index, int totalFrames );
-	void LoadBitmap( void );
+	void LoadBitmap( int aeroSide=0 );
 	void RefreshDpi( int dpi );
 	void SetHot( bool bHot );
 };
@@ -519,7 +591,7 @@ void CStartButton::ParseAnimation( Animation &animation, const std::vector<unsig
 	index+=ranges+1;
 }
 
-void CStartButton::LoadBitmap( void )
+void CStartButton::LoadBitmap( int aeroSide )
 {
 	m_Size.cx=m_Size.cy=0;
 	if (m_Bitmap) DeleteObject(m_Bitmap);
@@ -572,16 +644,19 @@ void CStartButton::LoadBitmap( void )
 		}
 		if (!m_Bitmap)
 		{
-			int id;
-			if (dpi<120)
-				id=IDB_BUTTON96;
-			else if (dpi<144)
-				id=IDB_BUTTON120;
-			else if (dpi<168)
-				id=IDB_BUTTON144;
+			if (buttonType==START_BUTTON_AERO && !aeroSide)
+			{
+				RECT bar={};
+				::GetWindowRect(GetParent(),&bar);
+				aeroSide=AeroSide((std::min)(bar.right-bar.left,bar.bottom-bar.top),dpi);
+			}
+			if (buttonType==START_BUTTON_AERO)
+				m_Bitmap=LoadAeroStrip(aeroSide);
 			else
-				id=IDB_BUTTON180;
-			m_Bitmap=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
+			{
+				int id=dpi<120?IDB_BUTTON96:dpi<144?IDB_BUTTON120:dpi<168?IDB_BUTTON144:IDB_BUTTON180;
+				m_Bitmap=LoadImageResource(g_Instance,MAKEINTRESOURCE(id),true,true);
+			}
 			bResource=true;
 		}
 		// Custom assets may be missing or invalid. Do not dereference a failed load.
@@ -669,6 +744,12 @@ void DestroyStartButton( int taskbarId )
 			it->second.DestroyWindow();
 		g_StartButtons.erase(it);
 	}
+}
+
+void FitAeroStartButton( int taskbarId, int thickness )
+{
+	auto it=g_StartButtons.find(taskbarId);
+	if (it!=g_StartButtons.end()) it->second.FitAero(thickness);
 }
 
 void UpdateStartButton( int taskbarId )
