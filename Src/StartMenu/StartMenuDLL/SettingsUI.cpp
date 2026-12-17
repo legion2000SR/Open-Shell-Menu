@@ -1508,6 +1508,7 @@ private:
 
 LRESULT CEditMenuDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	ApplySettingsChoiceAccent(m_hWnd);
 	CWindow commands=GetDlgItem(IDC_COMBOCOMMAND);
 	CWindow links=GetDlgItem(IDC_COMBOLINK);
 	InitDialog(commands,g_StdCommands,m_Style,m_StyleMask,links,g_CommonLinks);
@@ -2228,6 +2229,7 @@ void CEditMenuDlg7::UpdateControls( void )
 
 LRESULT CEditMenuDlg7::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	ApplySettingsChoiceAccent(m_hWnd);
 	m_hIcon=NULL;
 	m_IconKey=0;
 	m_StoredItem=*m_pItem;
