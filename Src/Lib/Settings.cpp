@@ -369,6 +369,7 @@ public:
 	void ResetSettings( void );
 
 	CSetting *GetSettings( void ) const { return m_pSettings; }
+	bool IsMenuSettings( void ) const { return m_CompName && wcscmp(m_CompName,L"StartMenu")==0; }
 	ICustomSettings *GetCustom( void ) const { return m_pCustom; }
 	bool SetSettingsStyle( int style, int mask ) { if (m_SettingsStyle==style && m_SettingsMask==mask) return false; m_SettingsStyle=style; m_SettingsMask=mask; return true; }
 	void GetSettingsStyle( int &style, int &mask ) const { style=m_SettingsStyle; mask=m_SettingsMask; }
@@ -1113,6 +1114,9 @@ public:
 	bool NavigateTab( bool bPrevious );
 
 	BEGIN_MSG_MAP( CSettingsDlg )
+		MESSAGE_HANDLER( WM_DRAWITEM, OnDrawNav )
+		MESSAGE_HANDLER( WM_CTLCOLORLISTBOX, OnNavColor )
+		COMMAND_HANDLER( NAV_ID, LBN_SELCHANGE, OnNavChange )
 		MESSAGE_HANDLER( WM_INITDIALOG, OnInitDialog )
 		MESSAGE_HANDLER( WM_DESTROY, OnDestroy )
 		MESSAGE_HANDLER( WM_SIZE, OnSize )
@@ -1176,6 +1180,15 @@ private:
 	CSetting *m_pSettings;
 	ICustomSettings *m_pCustom;
 	CWindow m_Tabs;
+	enum { NAV_ID=4101 };
+	CWindow m_Nav, m_Heading;
+	HFONT m_TitleFont=NULL;
+	int m_NavWidth=0, m_HeaderHeight=0;
+	void CreateNavigation( SIZE panel, int &dx, int &dy );
+	void GetPageArea( RECT &rc );
+	LRESULT OnDrawNav( UINT, WPARAM, LPARAM, BOOL & );
+	LRESULT OnNavColor( UINT, WPARAM, LPARAM, BOOL & );
+	LRESULT OnNavChange( WORD, WORD, HWND, BOOL & );
 	int m_Index;
 	HWND m_Panel;
 	int m_InitialTab;
@@ -1244,6 +1257,147 @@ static LRESULT CALLBACK SubclassSearchBoxProc( HWND hWnd, UINT uMsg, WPARAM wPar
 		return 0;
 	}
 	return DefSubclassProc(hWnd,uMsg,wParam,lParam);
+}
+
+// Keep the existing tab control as the page model for validation, saved IDs
+// and keyboard shortcuts. Only the Start Menu gets the wide navigation view.
+void CSettingsDlg::CreateNavigation( SIZE panel, int &dx, int &dy )
+{
+	if (!g_SettingsManager.IsMenuSettings()) return;
+	RECT units={0,0,112,20};
+	::MapDialogRect(m_hWnd,&units);
+	m_NavWidth=units.right;
+	m_HeaderHeight=units.bottom;
+	RECT area,window;
+	m_Tabs.GetWindowRect(&area);
+	GetWindowRect(&window);
+	int extraX=panel.cx+m_NavWidth+m_HeaderHeight/2-(area.right-area.left);
+	int extraY=panel.cy+m_HeaderHeight-(area.bottom-area.top);
+	MONITORINFO mi={sizeof(mi)};
+	if (!::GetMonitorInfo(::MonitorFromWindow(m_hWnd,MONITOR_DEFAULTTONEAREST),&mi) ||
+		window.right-window.left+(std::max)(dx,extraX)>mi.rcWork.right-mi.rcWork.left ||
+		window.bottom-window.top+(std::max)(dy,extraY)>mi.rcWork.bottom-mi.rcWork.top) return;
+
+	m_Nav=::CreateWindowExW(0,L"LISTBOX",NULL,WS_CHILD|WS_TABSTOP|WS_VSCROLL|
+		LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT,
+		0,0,0,0,m_hWnd,(HMENU)(INT_PTR)NAV_ID,_AtlBaseModule.GetModuleInstance(),NULL);
+	if (!m_Nav) return;
+	m_Heading=::CreateWindowExW(0,L"STATIC",NULL,WS_CHILD|SS_NOPREFIX|SS_ENDELLIPSIS|SS_CENTERIMAGE,
+		0,0,0,0,m_hWnd,NULL,_AtlBaseModule.GetModuleInstance(),NULL);
+	if (!m_Heading)
+	{
+		m_Nav.DestroyWindow();
+		m_Nav=NULL;
+		return;
+	}
+	HFONT font=(HFONT)SendMessage(WM_GETFONT);
+	LOGFONT lf={};
+	if (::GetObject(font,sizeof(lf),&lf))
+	{
+		lf.lfWeight=FW_SEMIBOLD;
+		lf.lfHeight=MulDiv(lf.lfHeight,3,2);
+		m_TitleFont=::CreateFontIndirect(&lf);
+	}
+	m_Heading.SendMessage(WM_SETFONT,(WPARAM)(m_TitleFont?m_TitleFont:font));
+	m_Nav.SendMessage(WM_SETFONT,(WPARAM)font);
+	m_Nav.SendMessage(LB_SETITEMHEIGHT,0,m_HeaderHeight);
+	SetControlAccessibleName(m_Nav,LoadStringEx(IDS_SETTINGS_PAGES));
+	m_Tabs.ShowWindow(SW_HIDE);
+	dx=(std::max)(dx,extraX);
+	dy=(std::max)(dy,extraY);
+}
+
+void CSettingsDlg::GetPageArea( RECT &rc )
+{
+	m_Tabs.GetWindowRect(&rc);
+	::MapWindowPoints(NULL,m_hWnd,(POINT*)&rc,2);
+	if (!m_Nav)
+	{
+		TabCtrl_AdjustRect(m_Tabs,FALSE,&rc);
+		return;
+	}
+	const UINT flags=SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW;
+	m_Nav.SetWindowPos(NULL,rc.left,rc.top,m_NavWidth,rc.bottom-rc.top,flags);
+	rc.left+=m_NavWidth+m_HeaderHeight/2;
+	m_Heading.SetWindowPos(NULL,rc.left,rc.top,rc.right-rc.left,m_HeaderHeight,flags);
+	rc.top+=m_HeaderHeight;
+}
+
+static bool SettingsHighContrast( void )
+{
+	HIGHCONTRAST hc={sizeof(hc)};
+	return SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0) && (hc.dwFlags&HCF_HIGHCONTRASTON);
+}
+
+LRESULT CSettingsDlg::OnNavColor( UINT, WPARAM wParam, LPARAM lParam, BOOL &handled )
+{
+	if ((HWND)lParam!=m_Nav.m_hWnd || SettingsHighContrast())
+	{
+		handled=FALSE;
+		return 0;
+	}
+	::SetDCBrushColor((HDC)wParam,RGB(30,31,35));
+	return (LRESULT)::GetStockObject(DC_BRUSH);
+}
+
+LRESULT CSettingsDlg::OnDrawNav( UINT, WPARAM, LPARAM lParam, BOOL &handled )
+{
+	const DRAWITEMSTRUCT &item=*(const DRAWITEMSTRUCT*)lParam;
+	if (item.CtlID!=NAV_ID || item.CtlType!=ODT_LISTBOX)
+	{
+		handled=FALSE;
+		return 0;
+	}
+	HDC dc=item.hDC;
+	int saved=::SaveDC(dc);
+	RECT row=item.rcItem;
+	bool selected=(item.itemState&ODS_SELECTED)!=0;
+	bool contrast=SettingsHighContrast();
+	COLORREF bg=contrast?::GetSysColor(selected?COLOR_HIGHLIGHT:COLOR_WINDOW):
+		(selected?RGB(55,56,63):RGB(30,31,35));
+	COLORREF fg=contrast?::GetSysColor(selected?COLOR_HIGHLIGHTTEXT:COLOR_WINDOWTEXT):
+		(selected?RGB(255,255,255):RGB(222,223,228));
+	::SetDCBrushColor(dc,bg);
+	::FillRect(dc,&row,(HBRUSH)::GetStockObject(DC_BRUSH));
+	int pad=m_HeaderHeight/3;
+	if (selected && !contrast)
+	{
+		RECT mark={row.left+pad/2,row.top+pad/2,row.left+pad/2+pad/3,row.bottom-pad/2};
+		::SetDCBrushColor(dc,RGB(255,72,84));
+		::FillRect(dc,&mark,(HBRUSH)::GetStockObject(DC_BRUSH));
+	}
+	if (item.itemID!=(UINT)-1)
+	{
+		int length=(int)m_Nav.SendMessage(LB_GETTEXTLEN,item.itemID);
+		if (length>0)
+		{
+			CString label;
+			m_Nav.SendMessage(LB_GETTEXT,item.itemID,(LPARAM)label.GetBuffer(length+1));
+			label.ReleaseBuffer();
+			row.left+=pad+pad/2;
+			row.right-=pad/2;
+			::SetBkMode(dc,TRANSPARENT);
+			::SetTextColor(dc,fg);
+			::DrawText(dc,label,-1,&row,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+		}
+	}
+	if (item.itemState&ODS_FOCUS) ::DrawFocusRect(dc,&item.rcItem);
+	::RestoreDC(dc,saved);
+	return TRUE;
+}
+
+LRESULT CSettingsDlg::OnNavChange( WORD, WORD, HWND, BOOL & )
+{
+	int index=(int)m_Nav.SendMessage(LB_GETCURSEL);
+	if (index==LB_ERR || index==m_Index) return 0;
+	if (!IsTabValid())
+	{
+		m_Nav.SendMessage(LB_SETCURSEL,m_Index);
+		return 0;
+	}
+	TabCtrl_SetCurSel(m_Tabs,index);
+	SetCurTab(index,false,NULL,false);
+	return 0;
 }
 
 LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
@@ -1391,6 +1545,7 @@ LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOO
 	int dy=maxSize.cy-(rc.bottom-rc.top);
 	if (dx<0) dx=0;
 	if (dy<0) dy=0;
+	CreateNavigation(maxSize,dx,dy);
 	if (dx || dy)
 	{
 		GetWindowRect(&rc);
@@ -1427,6 +1582,11 @@ LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOO
 
 LRESULT CSettingsDlg::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_Heading) m_Heading.SendMessage(WM_SETFONT,0);
+	if (m_TitleFont) DeleteObject(m_TitleFont);
+	m_TitleFont=NULL;
+	m_Nav=NULL;
+	m_Heading=NULL;
 	RemoveWindowSubclass(GetDlgItem(IDC_EDITSEARCH),SubclassSearchBoxProc,'CLSH');
 	bHandled=FALSE;
 #ifdef _DEBUG
@@ -1449,6 +1609,7 @@ bool CSettingsDlg::IsVisible( const CSetting *pSetting ) const
 void CSettingsDlg::AddTabs( int name, const CSetting *pSelect )
 {
 	TabCtrl_DeleteAllItems(m_Tabs);
+	if (m_Nav) m_Nav.SendMessage(LB_RESETCONTENT);
 	int idx=0;
 	if (pSelect)
 	{
@@ -1478,6 +1639,7 @@ void CSettingsDlg::AddTabs( int name, const CSetting *pSelect )
 		CString str=LoadStringEx(m_FilterText.IsEmpty()?pSetting->nameID:IDS_SETTING_SEARCH);
 		TCITEM tab={TCIF_PARAM|TCIF_TEXT,0,0,(LPWSTR)(LPCWSTR)str,0,0,(LPARAM)pSetting};
 		int i=TabCtrl_InsertItem(m_Tabs,1000,&tab);
+		if (m_Nav && i>=0) m_Nav.SendMessage(LB_ADDSTRING,0,(LPARAM)(LPCWSTR)str);
 		if (pSetting->nameID==name)
 			idx=i;
 	}
@@ -1487,6 +1649,11 @@ void CSettingsDlg::AddTabs( int name, const CSetting *pSelect )
 		tabStyle=(tabStyle&~WS_TABSTOP)|TCS_FOCUSNEVER;
 	else
 		tabStyle=(tabStyle|WS_TABSTOP)&~TCS_FOCUSNEVER;
+	if (m_Nav)
+	{
+		m_Nav.ModifyStyle(WS_TABSTOP,tabCount>1?WS_TABSTOP:0);
+		tabStyle&=~WS_TABSTOP;
+	}
 	m_Tabs.SetWindowLongPtr(GWL_STYLE,tabStyle);
 	m_Tabs.SetWindowPos(NULL,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
 	m_Index=-1;
@@ -1499,9 +1666,8 @@ LRESULT CSettingsDlg::OnSize( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHa
 {
 	CResizeableDlg<CSettingsDlg>::OnSize();
 	RECT rc;
-	m_Tabs.GetWindowRect(&rc);
-	::MapWindowPoints(NULL,m_hWnd,(POINT*)&rc,2);
-	TabCtrl_AdjustRect(m_Tabs,FALSE,&rc);
+	if (!m_Tabs || IsIconic()) return 0;
+	GetPageArea(rc);
 	if (m_Panel) ::SetWindowPos(m_Panel,HWND_TOP,rc.left,rc.top,rc.right-rc.left,rc.bottom-rc.top,0);
 	return 0;
 }
@@ -1510,6 +1676,7 @@ LRESULT CSettingsDlg::OnKeyDown( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 {
 	if (wParam==VK_TAB && GetKeyState(VK_CONTROL)<0)
 	{
+		if (m_Nav && !IsTabValid()) return 0;
 		int sel=TabCtrl_GetCurSel(m_Tabs);
 		int count=TabCtrl_GetItemCount(m_Tabs);
 		if (GetKeyState(VK_SHIFT)<0)
@@ -1790,9 +1957,12 @@ void CSettingsDlg::SetCurTab( int index, bool bReset, const CSetting *pSelect, b
 	ISettingsPanel *pPanel=pGroup->pPanel;
 	if (!pPanel) pPanel=GetDefaultSettings(&m_FilterText,pSelect);
 	RECT rc;
-	m_Tabs.GetWindowRect(&rc);
-	::MapWindowPoints(NULL,m_hWnd,(POINT*)&rc,2);
-	TabCtrl_AdjustRect(m_Tabs,FALSE,&rc);
+	GetPageArea(rc);
+	if (m_Nav)
+	{
+		m_Nav.SendMessage(LB_SETCURSEL,index);
+		m_Heading.SetWindowText(LoadStringEx(m_FilterText.IsEmpty()?pGroup->nameID:IDS_SETTING_SEARCH));
+	}
 	HWND hwnd=pPanel->Activate(pGroup,rc,bReset);
 	CString pageTitle=LoadStringEx(pGroup->nameID);
 	::SetWindowText(hwnd,pageTitle);
@@ -1813,7 +1983,7 @@ bool CSettingsDlg::NavigateTab( bool bPrevious )
 		GetDlgItem(IDC_BUTTONBACKUP),
 		GetDlgItem(IDC_CHECKALL),
 		GetDlgItem(IDC_EDITSEARCH),
-		GetDlgItem(IDC_TABSETTINGS),
+		m_Nav?m_Nav.m_hWnd:GetDlgItem(IDC_TABSETTINGS).m_hWnd,
 		firstPanel,
 		GetDlgItem(IDOK),
 		GetDlgItem(IDCANCEL),
