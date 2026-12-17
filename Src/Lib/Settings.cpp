@@ -1117,10 +1117,69 @@ namespace SettingsPalette
 		return DefSubclassProc(hwnd,msg,wp,lp);
 	}
 
+	// Replace only the native painting. The size grip still handles hit testing,
+	// cursor changes and dragging, and high contrast restores the original controls.
+	static LRESULT CALLBACK PaintDetail( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR grip )
+	{
+		if (msg==WM_NCDESTROY) RemoveWindowSubclass(hwnd,PaintDetail,id);
+		if (msg==WM_ERASEBKGND) return TRUE;
+		if (msg!=WM_PAINT && msg!=WM_PRINTCLIENT)
+			return DefSubclassProc(hwnd,msg,wp,lp);
+
+		PAINTSTRUCT paint={};
+		HDC dc=msg==WM_PAINT?BeginPaint(hwnd,&paint):(HDC)wp;
+		if (dc)
+		{
+			int saved=SaveDC(dc);
+			RECT rc;
+			GetClientRect(hwnd,&rc);
+			FillRect(dc,&rc,Brush(dc,Canvas));
+			int side=(std::min)(rc.right,rc.bottom);
+			if (grip && !IsZoomed(GetParent(hwnd)))
+			{
+				int step=(std::max)(2,side/4);
+				int dot=(std::max)(1,step/2);
+				for (int row=0;row<3;row++)
+					for (int col=0;col<3-row;col++)
+					{
+						int x=rc.right-(col+1)*step, y=rc.bottom-(row+1)*step;
+						RECT mark={x,y,x+dot,y+dot};
+						FillRect(dc,&mark,Brush(dc,Muted));
+					}
+			}
+			else if (!grip && side>=8)
+			{
+				int x=(rc.right-side)/2, y=(rc.bottom-side)/2;
+				int edge=side/8, diameter=side*5/8;
+				HPEN pen=CreatePen(PS_SOLID,(std::max)(1,(side+4)/9),Muted);
+				if (pen)
+				{
+					HGDIOBJ old=SelectObject(dc,pen);
+					SelectObject(dc,GetStockObject(NULL_BRUSH));
+					Ellipse(dc,x+edge,y+edge,x+edge+diameter,y+edge+diameter);
+					int start=edge+diameter*5/6;
+					MoveToEx(dc,x+start,y+start,NULL);
+					LineTo(dc,x+side-edge,y+side-edge);
+					SelectObject(dc,old);
+					DeleteObject(pen);
+				}
+			}
+			RestoreDC(dc,saved);
+		}
+		if (msg==WM_PAINT) EndPaint(hwnd,&paint);
+		return 0;
+	}
+
 	static BOOL CALLBACK StyleChild( HWND hwnd, LPARAM dark )
 	{
 		wchar_t name[64]={};
 		GetClassName(hwnd,name,_countof(name));
+		bool grip=!_wcsicmp(name,L"ScrollBar") && (GetWindowLong(hwnd,GWL_STYLE)&SBS_SIZEGRIP)!=0;
+		if (grip || (GetDlgCtrlID(hwnd)==IDC_ICONSEARCH && !_wcsicmp(name,L"Static")))
+		{
+			if (dark) SetWindowSubclass(hwnd,PaintDetail,1,grip);
+			else RemoveWindowSubclass(hwnd,PaintDetail,1);
+		}
 		bool dialog=!wcscmp(name,L"#32770");
 		bool tree=!_wcsicmp(name,WC_TREEVIEW);
 		bool list=!_wcsicmp(name,WC_LISTVIEW);
