@@ -977,6 +977,207 @@ void CSettingsManager::ResetSettings( void )
 	}
 }
 
+static bool SettingsHighContrast( void );
+// Match NativeSensorHost's SystemInformationForm. Keep all theme changes local
+// to the settings HWNDs, since the DLL can also be hosted by Explorer.
+namespace SettingsPalette
+{
+	const COLORREF Canvas=RGB(18,18,20), Surface=RGB(29,29,32);
+	const COLORREF Ink=RGB(235,235,239), Muted=RGB(170,170,178);
+	const COLORREF Accent=RGB(224,63,72), Selected=RGB(60,30,35);
+
+	static HBRUSH Brush( HDC dc, COLORREF color )
+	{
+		SetDCBrushColor(dc,color);
+		return (HBRUSH)GetStockObject(DC_BRUSH);
+	}
+
+	static bool PaintButton( NMCUSTOMDRAW *draw, COLORREF background )
+	{
+		if (draw->dwDrawStage!=CDDS_PREPAINT) return false;
+		HWND button=draw->hdr.hwndFrom;
+		LONG style=GetWindowLong(button,GWL_STYLE);
+		if (style&(BS_BITMAP|BS_ICON)) return false;
+		int type=style&BS_TYPEMASK;
+		bool radio=type==BS_RADIOBUTTON || type==BS_AUTORADIOBUTTON;
+		bool check=radio || type==BS_CHECKBOX || type==BS_AUTOCHECKBOX;
+		bool split=type==BS_SPLITBUTTON || type==BS_DEFSPLITBUTTON;
+		if (!check && !split && type!=BS_PUSHBUTTON && type!=BS_DEFPUSHBUTTON) return false;
+		HDC dc=draw->hdc;
+		int saved=SaveDC(dc);
+		RECT rc=draw->rc;
+		bool disabled=!IsWindowEnabled(button);
+		bool hot=(draw->uItemState&(CDIS_HOT|CDIS_SELECTED))!=0;
+		wchar_t text[512];
+		GetWindowText(button,text,_countof(text));
+		SelectObject(dc,(HFONT)SendMessage(button,WM_GETFONT,0,0));
+		SetBkMode(dc,TRANSPARENT);
+		SetTextColor(dc,disabled?Muted:Ink);
+		TEXTMETRIC tm={};
+		GetTextMetrics(dc,&tm);
+		int unit=tm.tmHeight;
+		UINT format=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
+		if (SendMessage(button,WM_QUERYUISTATE,0,0)&UISF_HIDEACCEL) format|=DT_HIDEPREFIX;
+		FillRect(dc,&rc,Brush(dc,background));
+		if (check)
+		{
+			int size=(std::min)(unit-2,int(rc.bottom-rc.top));
+			int top=(rc.top+rc.bottom-size)/2;
+			RECT glyph={rc.left,top,rc.left+size,top+size};
+			bool checked=SendMessage(button,BM_GETCHECK,0,0)==BST_CHECKED;
+			SelectObject(dc,GetStockObject(DC_PEN));
+			SetDCPenColor(dc,disabled?Muted:(checked||hot?Accent:Muted));
+			SelectObject(dc,Brush(dc,checked&&!disabled?Accent:Surface));
+			if (radio) Ellipse(dc,glyph.left,glyph.top,glyph.right,glyph.bottom);
+			else RoundRect(dc,glyph.left,glyph.top,glyph.right,glyph.bottom,4,4);
+			if (checked)
+			{
+				SetDCPenColor(dc,disabled?Muted:Ink);
+				if (radio)
+				{
+					InflateRect(&glyph,-size/3,-size/3);
+					SelectObject(dc,Brush(dc,disabled?Muted:Ink));
+					Ellipse(dc,glyph.left,glyph.top,glyph.right,glyph.bottom);
+				}
+				else
+				{
+					MoveToEx(dc,glyph.left+size/5,top+size/2,NULL);
+					LineTo(dc,glyph.left+size*2/5,top+size*3/4);
+					LineTo(dc,glyph.left+size*4/5,top+size/4);
+				}
+			}
+			rc.left+=size+unit/4;
+		}
+		else
+		{
+			SelectObject(dc,GetStockObject(DC_PEN));
+			SetDCPenColor(dc,hot || type==BS_DEFPUSHBUTTON?Accent:RGB(72,72,78));
+			SelectObject(dc,Brush(dc,hot?Selected:Surface));
+			RoundRect(dc,rc.left,rc.top,rc.right,rc.bottom,8,8);
+			if (split)
+			{
+				RECT arrow=rc;
+				arrow.left=rc.right-unit-4;
+				DrawText(dc,L"\x25BE",1,&arrow,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+				rc.right=arrow.left;
+			}
+			format|=DT_CENTER;
+		}
+		DrawText(dc,text,-1,&rc,format);
+		if ((draw->uItemState&CDIS_FOCUS) && !(SendMessage(button,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS))
+		{
+			RECT focus=draw->rc;
+			InflateRect(&focus,-2,-2);
+			DrawFocusRect(dc,&focus);
+		}
+		RestoreDC(dc,saved);
+		return true;
+	}
+
+	static LRESULT CALLBACK Colors( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR bg )
+	{
+		HDC dc=(HDC)wp;
+		switch (msg)
+		{
+			case WM_NCDESTROY:
+				RemoveWindowSubclass(hwnd,Colors,id);
+				break;
+			case WM_ERASEBKGND:
+				if (id==1)
+				{
+					RECT rc;
+					GetClientRect(hwnd,&rc);
+					FillRect(dc,&rc,Brush(dc,(COLORREF)bg));
+					return TRUE;
+				}
+				break;
+			case WM_CTLCOLORDLG:
+				return (LRESULT)Brush(dc,(COLORREF)bg);
+			case WM_CTLCOLORSTATIC:
+			case WM_CTLCOLORBTN:
+			case WM_CTLCOLOREDIT:
+			case WM_CTLCOLORLISTBOX:
+			{
+				COLORREF fill=(msg==WM_CTLCOLOREDIT || msg==WM_CTLCOLORLISTBOX)?Surface:(COLORREF)bg;
+				if (GetDlgCtrlID((HWND)lp)==4101) fill=Canvas;
+				SetTextColor(dc,IsWindowEnabled((HWND)lp)?Ink:Muted);
+				SetBkColor(dc,fill);
+				return (LRESULT)Brush(dc,fill);
+			}
+			case WM_NOTIFY:
+				if (lp && ((NMHDR*)lp)->code==NM_CUSTOMDRAW)
+				{
+					wchar_t name[32];
+					GetClassName(((NMHDR*)lp)->hwndFrom,name,_countof(name));
+					if (!_wcsicmp(name,L"Button") && PaintButton((NMCUSTOMDRAW*)lp,(COLORREF)bg))
+						return CDRF_SKIPDEFAULT;
+				}
+				break;
+		}
+		return DefSubclassProc(hwnd,msg,wp,lp);
+	}
+
+	static BOOL CALLBACK StyleChild( HWND hwnd, LPARAM dark )
+	{
+		wchar_t name[64]={};
+		GetClassName(hwnd,name,_countof(name));
+		bool dialog=!wcscmp(name,L"#32770");
+		bool tree=!_wcsicmp(name,WC_TREEVIEW);
+		bool list=!_wcsicmp(name,WC_LISTVIEW);
+		bool combo=!_wcsicmp(name,L"ComboBox");
+		if (dialog || tree || combo || list)
+		{
+			if (dialog) EnableThemeDialogTexture(hwnd,dark?ETDT_DISABLE:ETDT_ENABLETAB);
+			if (dark) SetWindowSubclass(hwnd,Colors,dialog?1:2,Surface);
+			else RemoveWindowSubclass(hwnd,Colors,dialog?1:2);
+		}
+		if (tree || list || combo || !_wcsicmp(name,L"Edit") || !_wcsicmp(name,L"ListBox") ||
+			!_wcsicmp(name,L"Button") || !_wcsicmp(name,WC_HEADER) || !_wcsicmp(name,WC_TABCONTROL))
+			SetWindowTheme(hwnd,dark?L"DarkMode_Explorer":NULL,NULL);
+		if (tree)
+		{
+			TreeView_SetBkColor(hwnd,dark?Surface:CLR_DEFAULT);
+			TreeView_SetTextColor(hwnd,dark?Ink:CLR_DEFAULT);
+		}
+		if (list)
+		{
+			ListView_SetBkColor(hwnd,dark?Surface:GetSysColor(COLOR_WINDOW));
+			ListView_SetTextBkColor(hwnd,dark?Surface:GetSysColor(COLOR_WINDOW));
+			ListView_SetTextColor(hwnd,dark?Ink:GetSysColor(COLOR_WINDOWTEXT));
+		}
+		if (!_wcsicmp(name,WC_LINK))
+		{
+			LITEM link={};
+			link.mask=LIF_ITEMINDEX|LIF_STATE;
+			link.stateMask=LIS_DEFAULTCOLORS;
+			link.state=dark?LIS_DEFAULTCOLORS:0;
+			SendMessage(hwnd,LM_SETITEM,0,(LPARAM)&link);
+		}
+		return TRUE;
+	}
+
+	static void Apply( HWND root, BOOL dark )
+	{
+		if (dark) SetWindowSubclass(root,Colors,1,Canvas);
+		else RemoveWindowSubclass(root,Colors,1);
+		EnumChildWindows(root,StyleChild,dark);
+		typedef HRESULT (WINAPI *SetAttribute)(HWND,DWORD,LPCVOID,DWORD);
+		HMODULE dwm=LoadLibraryExW(L"dwmapi.dll",NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (dwm)
+		{
+			auto set=(SetAttribute)GetProcAddress(dwm,"DwmSetWindowAttribute");
+			if (set)
+			{
+				set(root,20,&dark,sizeof(dark));
+				COLORREF caption=dark?Canvas:0xFFFFFFFF;
+				set(root,35,&caption,sizeof(caption));
+			}
+			FreeLibrary(dwm);
+		}
+		RedrawWindow(root,NULL,NULL,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_FRAME);
+	}
+}
+
 HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 {
 	if (m_ImageList) return m_ImageList;
@@ -1009,7 +1210,7 @@ HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 		HGDIOBJ bmp0=SelectObject(hdc,bmp);
 		HGDIOBJ bmp1=SelectObject(hdcMask,bmpMask);
 		RECT rc={0,0,imageSize,imageSize};
-		FillRect(hdc,&rc,(HBRUSH)(COLOR_WINDOW+1));
+		FillRect(hdc,&rc,IsMenuSettings() && !SettingsHighContrast()?SettingsPalette::Brush(hdc,SettingsPalette::Surface):(HBRUSH)(COLOR_WINDOW+1));
 		FillRect(hdcMask,&rc,(HBRUSH)GetStockObject(BLACK_BRUSH));
 		if (i==1)
 		{
@@ -1114,6 +1315,7 @@ public:
 	bool NavigateTab( bool bPrevious );
 
 	BEGIN_MSG_MAP( CSettingsDlg )
+		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnPaletteChange )
 		MESSAGE_HANDLER( WM_DRAWITEM, OnDrawNav )
 		MESSAGE_HANDLER( WM_CTLCOLORLISTBOX, OnNavColor )
 		COMMAND_HANDLER( NAV_ID, LBN_SELCHANGE, OnNavChange )
@@ -1182,6 +1384,8 @@ private:
 	CWindow m_Tabs;
 	enum { NAV_ID=4101 };
 	CWindow m_Nav, m_Heading;
+	bool m_Dark=false;
+	LRESULT OnPaletteChange( UINT, WPARAM, LPARAM, BOOL &handled );
 	HFONT m_TitleFont=NULL;
 	int m_NavWidth=0, m_HeaderHeight=0;
 	void CreateNavigation( SIZE panel, int &dx, int &dy );
@@ -1329,6 +1533,17 @@ static bool SettingsHighContrast( void )
 	return SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0) && (hc.dwFlags&HCF_HIGHCONTRASTON);
 }
 
+LRESULT CSettingsDlg::OnPaletteChange( UINT, WPARAM, LPARAM, BOOL &handled )
+{
+	handled=FALSE;
+	if (m_Tabs && g_SettingsManager.IsMenuSettings() && m_Dark==SettingsHighContrast())
+	{
+		m_Dark=!m_Dark;
+		SettingsPalette::Apply(m_hWnd,m_Dark);
+	}
+	return 0;
+}
+
 LRESULT CSettingsDlg::OnNavColor( UINT, WPARAM wParam, LPARAM lParam, BOOL &handled )
 {
 	if ((HWND)lParam!=m_Nav.m_hWnd || SettingsHighContrast())
@@ -1336,7 +1551,7 @@ LRESULT CSettingsDlg::OnNavColor( UINT, WPARAM wParam, LPARAM lParam, BOOL &hand
 		handled=FALSE;
 		return 0;
 	}
-	::SetDCBrushColor((HDC)wParam,RGB(30,31,35));
+	::SetDCBrushColor((HDC)wParam,SettingsPalette::Canvas);
 	return (LRESULT)::GetStockObject(DC_BRUSH);
 }
 
@@ -1354,16 +1569,16 @@ LRESULT CSettingsDlg::OnDrawNav( UINT, WPARAM, LPARAM lParam, BOOL &handled )
 	bool selected=(item.itemState&ODS_SELECTED)!=0;
 	bool contrast=SettingsHighContrast();
 	COLORREF bg=contrast?::GetSysColor(selected?COLOR_HIGHLIGHT:COLOR_WINDOW):
-		(selected?RGB(55,56,63):RGB(30,31,35));
+		(selected?SettingsPalette::Selected:SettingsPalette::Canvas);
 	COLORREF fg=contrast?::GetSysColor(selected?COLOR_HIGHLIGHTTEXT:COLOR_WINDOWTEXT):
-		(selected?RGB(255,255,255):RGB(222,223,228));
+		(selected?RGB(255,255,255):SettingsPalette::Muted);
 	::SetDCBrushColor(dc,bg);
 	::FillRect(dc,&row,(HBRUSH)::GetStockObject(DC_BRUSH));
 	int pad=m_HeaderHeight/3;
 	if (selected && !contrast)
 	{
 		RECT mark={row.left+pad/2,row.top+pad/2,row.left+pad/2+pad/3,row.bottom-pad/2};
-		::SetDCBrushColor(dc,RGB(255,72,84));
+		::SetDCBrushColor(dc,SettingsPalette::Accent);
 		::FillRect(dc,&mark,(HBRUSH)::GetStockObject(DC_BRUSH));
 	}
 	if (item.itemID!=(UINT)-1)
@@ -1566,6 +1781,8 @@ LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOO
 		}
 	}
 
+	m_Dark=g_SettingsManager.IsMenuSettings() && !SettingsHighContrast();
+	if (m_Dark) SettingsPalette::Apply(m_hWnd,TRUE);
 	if (m_InitialTab)
 		pos.tab=m_InitialTab;
 	AddTabs(pos.tab);
@@ -1587,6 +1804,8 @@ LRESULT CSettingsDlg::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 	m_TitleFont=NULL;
 	m_Nav=NULL;
 	m_Heading=NULL;
+	m_Tabs=NULL;
+	m_Dark=false;
 	RemoveWindowSubclass(GetDlgItem(IDC_EDITSEARCH),SubclassSearchBoxProc,'CLSH');
 	bHandled=FALSE;
 #ifdef _DEBUG
@@ -1608,6 +1827,8 @@ bool CSettingsDlg::IsVisible( const CSetting *pSetting ) const
 
 void CSettingsDlg::AddTabs( int name, const CSetting *pSelect )
 {
+	struct Page { CString label; const CSetting *setting; };
+	std::vector<Page> pages;
 	TabCtrl_DeleteAllItems(m_Tabs);
 	if (m_Nav) m_Nav.SendMessage(LB_RESETCONTENT);
 	int idx=0;
@@ -1636,7 +1857,19 @@ void CSettingsDlg::AddTabs( int name, const CSetting *pSelect )
 			if (pSetting->nameID!=IDS_BASIC_SETTINGS)
 				continue;
 		}
-		CString str=LoadStringEx(m_FilterText.IsEmpty()?pSetting->nameID:IDS_SETTING_SEARCH);
+		pages.push_back({LoadStringEx(m_FilterText.IsEmpty()?pSetting->nameID:IDS_SETTING_SEARCH),pSetting});
+	}
+	// Sort translated section names only. Keep the page model and the sidebar in lockstep.
+	if (g_SettingsManager.IsMenuSettings())
+		std::stable_sort(pages.begin(),pages.end(),[](const Page &a, const Page &b)
+		{
+			return CompareStringEx(LOCALE_NAME_USER_DEFAULT,NORM_IGNORECASE|SORT_DIGITSASNUMBERS,
+				a.label,-1,b.label,-1,NULL,NULL,0)==CSTR_LESS_THAN;
+		});
+	for (const auto &page:pages)
+	{
+		const CSetting *pSetting=page.setting;
+		const CString &str=page.label;
 		TCITEM tab={TCIF_PARAM|TCIF_TEXT,0,0,(LPWSTR)(LPCWSTR)str,0,0,(LPARAM)pSetting};
 		int i=TabCtrl_InsertItem(m_Tabs,1000,&tab);
 		if (m_Nav && i>=0) m_Nav.SendMessage(LB_ADDSTRING,0,(LPARAM)(LPCWSTR)str);
@@ -1964,6 +2197,18 @@ void CSettingsDlg::SetCurTab( int index, bool bReset, const CSetting *pSelect, b
 		m_Heading.SetWindowText(LoadStringEx(m_FilterText.IsEmpty()?pGroup->nameID:IDS_SETTING_SEARCH));
 	}
 	HWND hwnd=pPanel->Activate(pGroup,rc,bReset);
+	// Some custom pages reset their tree/list background during activation.
+	if (m_Dark && hwnd)
+		::EnumChildWindows(hwnd,[](HWND child, LPARAM)->BOOL
+		{
+			wchar_t name[64]={};
+			::GetClassName(child,name,_countof(name));
+			if (!_wcsicmp(name,WC_TREEVIEW) && TreeView_GetBkColor(child)!=SettingsPalette::Surface)
+				TreeView_SetBkColor(child,SettingsPalette::Surface);
+			if (!_wcsicmp(name,WC_LISTVIEW) && ListView_GetBkColor(child)!=SettingsPalette::Surface)
+				ListView_SetBkColor(child,SettingsPalette::Surface);
+			return TRUE;
+		},0);
 	CString pageTitle=LoadStringEx(pGroup->nameID);
 	::SetWindowText(hwnd,pageTitle);
 	if (hwnd!=m_Panel)
