@@ -63,6 +63,22 @@ namespace StartContext
 		}
 	}
 
+	// The Start button belongs to the Windows shell. In Custom mode it
+	// follows the taskbar even when the app colour mode differs.
+	static bool LightMode()
+	{
+		CRegKey key;
+		DWORD light=1;
+		if (key.Open(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",KEY_QUERY_VALUE)==ERROR_SUCCESS)
+		{
+			if (key.QueryDWORDValue(L"SystemUsesLightTheme",light)==ERROR_SUCCESS ||
+				key.QueryDWORDValue(L"AppsUseLightTheme",light)==ERROR_SUCCESS)
+				return light!=0;
+		}
+		COLORREF color=GetSysColor(COLOR_MENU);
+		return (299*GetRValue(color)+587*GetGValue(color)+114*GetBValue(color))>=128000;
+	}
+
 	struct Popup
 	{
 		HMENU menu=NULL;
@@ -70,7 +86,7 @@ namespace StartContext
 		HBRUSH background=NULL;
 		std::vector<Row> rows;
 		int dpi=96, width=0, line=0, gap=0;
-		bool rtl=false;
+		bool rtl=false, light=false;
 
 		~Popup()
 		{
@@ -92,7 +108,8 @@ namespace StartContext
 			dpi=ScaleForDpi(owner,96);
 			if (dpi<=0) return false;
 			menu=CreatePopupMenu();
-			background=CreateSolidBrush(RGB(29,29,32));
+			light=LightMode();
+			background=CreateSolidBrush(light?RGB(249,249,250):RGB(29,29,32));
 			AddTrackedObject(background);
 			text=CreateFont(-Px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
 			heading=CreateFont(-Px(14),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
@@ -179,19 +196,22 @@ namespace StartContext
 				InflateRect(&rc,-Px(14),0);
 				rc.top=(rc.top+rc.bottom)/2;
 				rc.bottom=rc.top+(std::max)(1,Px(1));
-				SetDCBrushColor(dc,RGB(62,62,68));
+				SetDCBrushColor(dc,light?RGB(218,218,223):RGB(62,62,68));
 				FillRect(dc,&rc,(HBRUSH)GetStockObject(DC_BRUSH));
 				RestoreDC(dc,saved);
 				return;
 			}
-			const COLORREF accent=RGB(224,63,72), ink=RGB(235,235,239), muted=RGB(170,170,178);
+			const COLORREF accent=RGB(224,63,72);
+			const COLORREF ink=light?RGB(29,29,32):RGB(235,235,239);
+			const COLORREF muted=light?RGB(103,103,110):RGB(170,170,178);
+			const COLORREF highlightInk=light?RGB(172,30,45):RGB(255,105,115);
 			if (hot)
 			{
 				RECT highlight=rc;
 				InflateRect(&highlight,-Px(4),-Px(1));
 				SelectObject(dc,GetStockObject(NULL_PEN));
 				SelectObject(dc,GetStockObject(DC_BRUSH));
-				SetDCBrushColor(dc,RGB(65,34,39));
+				SetDCBrushColor(dc,light?RGB(252,226,230):RGB(65,34,39));
 				RoundRect(dc,highlight.left,highlight.top,highlight.right,highlight.bottom,Px(10),Px(10));
 			}
 			SetBkMode(dc,TRANSPARENT);
@@ -213,7 +233,7 @@ namespace StartContext
 				bool checked=(item.itemState&ODS_CHECKED)!=0;
 				wchar_t glyph=checked?0xE73E:Glyph(row.command);
 				SelectObject(dc,icons);
-				SetTextColor(dc,disabled?muted:(checked || hot?RGB(255,105,115):ink));
+				SetTextColor(dc,disabled?muted:(checked || hot?highlightInk:ink));
 				DrawText(dc,&glyph,1,&icon,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
 			}
 			int lead=Px(row.command?43:17);
