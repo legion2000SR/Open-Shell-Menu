@@ -985,7 +985,25 @@ namespace SettingsPalette
 	const int SidebarId=4101;
 	const COLORREF Canvas=RGB(18,18,20), Surface=RGB(29,29,32);
 	const COLORREF Ink=RGB(235,235,239), Muted=RGB(170,170,178);
-	const COLORREF Accent=RGB(224,63,72), Selected=RGB(60,30,35);
+	// Snapshot once per dialog after loading settings. Paint handlers must not
+	// take the settings lock while a colour is being edited.
+	static COLORREF Accent=RGB(224,63,72), Selected=RGB(60,30,35), CheckInk=Ink;
+	static void LoadAccent()
+	{
+		COLORREF value=GetSettingInt(L"LegionAccentColor")&0xFFFFFF;
+		int r=GetRValue(value), g=GetGValue(value), b=GetBValue(value);
+		int brightness=(299*r+587*g+114*b)/1000;
+		if (brightness<95)
+		{
+			int weight=15500/(255-brightness);
+			r=255-(255-r)*weight/100;
+			g=255-(255-g)*weight/100;
+			b=255-(255-b)*weight/100;
+		}
+		Accent=RGB(r,g,b);
+		CheckInk=brightness>145?Canvas:RGB(255,255,255);
+		Selected=RGB((18*4+r)/5,(18*4+g)/5,(20*4+b)/5);
+	}
 
 	static HBRUSH Brush( HDC dc, COLORREF color )
 	{
@@ -1033,11 +1051,11 @@ namespace SettingsPalette
 			else RoundRect(dc,glyph.left,glyph.top,glyph.right,glyph.bottom,4,4);
 			if (checked)
 			{
-				SetDCPenColor(dc,disabled?Muted:Ink);
+				SetDCPenColor(dc,disabled?Muted:CheckInk);
 				if (radio)
 				{
 					InflateRect(&glyph,-size/3,-size/3);
-					SelectObject(dc,Brush(dc,disabled?Muted:Ink));
+					SelectObject(dc,Brush(dc,disabled?Muted:CheckInk));
 					Ellipse(dc,glyph.left,glyph.top,glyph.right,glyph.bottom);
 				}
 				else
@@ -1358,7 +1376,36 @@ HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 		else if (i>3)
 		{
 			RECT rcCheck={checkOffset,checkOffset,checkOffset+checkSize,checkOffset+checkSize};
-			if (theme)
+			if (IsMenuSettings() && !SettingsHighContrast())
+			{
+				int saved=SaveDC(hdc);
+				bool radio=i>=8, checked=((i-4)&2)!=0, disabled=((i-4)&1)!=0;
+				COLORREF border=disabled?RGB(100,100,105):(checked?SettingsPalette::Accent:SettingsPalette::Muted);
+				SelectObject(hdc,GetStockObject(DC_PEN));
+				SetDCPenColor(hdc,border);
+				SelectObject(hdc,SettingsPalette::Brush(hdc,checked?border:SettingsPalette::Surface));
+				int x=checkOffset,y=checkOffset,n=checkSize;
+				if (radio) Ellipse(hdc,x,y,x+n,y+n);
+				else RoundRect(hdc,x,y,x+n,y+n,4,4);
+				if (checked)
+				{
+					COLORREF mark=disabled?SettingsPalette::Muted:SettingsPalette::CheckInk;
+					SetDCPenColor(hdc,mark);
+					if (radio)
+					{
+						SelectObject(hdc,SettingsPalette::Brush(hdc,mark));
+						Ellipse(hdc,x+n/3,y+n/3,x+n-n/3,y+n-n/3);
+					}
+					else
+					{
+						MoveToEx(hdc,x+n/5,y+n/2,NULL);
+						LineTo(hdc,x+2*n/5,y+3*n/4);
+						LineTo(hdc,x+4*n/5,y+n/4);
+					}
+				}
+				RestoreDC(hdc,saved);
+			}
+			else if (theme)
 			{
 				if ((i-4)&4)
 				{
@@ -2465,6 +2512,7 @@ void EditSettings( const wchar_t *title, bool bModal, int tab, const wchar_t* ap
 			g_SettingsManager.LoadSettings(true);
 			UpdateSettings();
 		}
+		if (g_SettingsManager.IsMenuSettings()) SettingsPalette::LoadAccent();
 		DLGTEMPLATE *pTemplate=LoadDialogEx(IDD_SETTINGS);
 		g_SettingsManager.ResetImageList();
 		g_SettingsDlg.Init(g_SettingsManager.GetSettings(),g_SettingsManager.GetCustom(),tab,appId);

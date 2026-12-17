@@ -29,7 +29,27 @@ internal sealed class SystemInformationForm : Form
     private static readonly Color Surface = Color.FromArgb(29, 29, 32);
     private static readonly Color Ink = Color.FromArgb(235, 235, 239);
     private static readonly Color Muted = Color.FromArgb(170, 170, 178);
-    private static readonly Color Accent = Color.FromArgb(224, 63, 72);
+    private Color Accent = MonitorOptions.VisibleAccent(MonitorOptions.ReadAccent(), false);
+    private Color Selection => MonitorOptions.Mix(Canvas, Accent, 20);
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (!dark || IsDisposed) return;
+        var next = MonitorOptions.VisibleAccent(MonitorOptions.ReadAccent(), false);
+        if (next == Accent) return;
+        Accent = next;
+        foreach (Button button in new[] { close, refresh, copy })
+            button.FlatAppearance.MouseOverBackColor = Selection;
+        for (int i = 0; i < navigationButtons.Count; i++)
+        {
+            var button = navigationButtons[i];
+            button.FlatAppearance.MouseOverBackColor = MonitorOptions.Mix(Canvas, Accent, 12);
+            button.FlatAppearance.MouseDownBackColor = Selection;
+            button.BackColor = ReferenceEquals(selectedPage, sections[i]) ? Selection : Canvas;
+        }
+        Invalidate(true);
+    }
     private readonly bool dark = !SystemInformation.HighContrast;
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -45,7 +65,7 @@ internal sealed class SystemInformationForm : Form
             bool active = i == index;
             sections[i].Visible = active;
             Button button = navigationButtons[i];
-            button.BackColor = dark ? (active ? Color.FromArgb(60, 30, 35) : Canvas) :
+            button.BackColor = dark ? (active ? Selection : Canvas) :
                 (active ? SystemColors.Highlight : SystemColors.Control);
             button.ForeColor = dark ? (active ? Color.White : Muted) :
                 (active ? SystemColors.HighlightText : SystemColors.ControlText);
@@ -74,7 +94,7 @@ internal sealed class SystemInformationForm : Form
             button.BackColor = Surface;
             button.ForeColor = Ink;
             button.FlatAppearance.BorderColor = Color.FromArgb(72, 72, 78);
-            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(60, 30, 35);
+            button.FlatAppearance.MouseOverBackColor = Selection;
         }
     }
 
@@ -91,7 +111,7 @@ internal sealed class SystemInformationForm : Form
         list.DrawSubItem += (_, e) =>
         {
             bool selected = e.Item?.Selected == true;
-            using var brush = new SolidBrush(selected ? Color.FromArgb(65, 34, 39) :
+            using var brush = new SolidBrush(selected ? MonitorOptions.Mix(Surface, Accent, 20) :
                 (e.ItemIndex % 2 == 0 ? Surface : Color.FromArgb(25, 25, 28)));
             e.Graphics.FillRectangle(brush, e.Bounds);
             TextRenderer.DrawText(e.Graphics, e.SubItem?.Text ?? "", list.Font,
@@ -217,8 +237,8 @@ internal sealed class SystemInformationForm : Form
             tab.FlatAppearance.BorderSize = 0;
             if (dark)
             {
-                tab.FlatAppearance.MouseOverBackColor = Color.FromArgb(44, 29, 32);
-                tab.FlatAppearance.MouseDownBackColor = Color.FromArgb(60, 30, 35);
+                tab.FlatAppearance.MouseOverBackColor = MonitorOptions.Mix(Canvas, Accent, 12);
+                tab.FlatAppearance.MouseDownBackColor = Selection;
                 tab.Paint += (_, e) =>
                 {
                     if (ReferenceEquals(selectedPage, page))

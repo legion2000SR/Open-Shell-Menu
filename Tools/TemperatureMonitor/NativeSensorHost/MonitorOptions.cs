@@ -53,6 +53,32 @@ internal sealed class MonitorOptions
         return result;
     }
 
+    internal static Color ReadAccent()
+    {
+        const int defaultAccent = 0x483FE0; // COLORREF, RGB(224,63,72)
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(SettingsKey);
+            return FromColorRef(Value(key, "LegionAccentColor", defaultAccent));
+        }
+        catch (Exception) { return FromColorRef(defaultAccent); }
+    }
+
+    internal static Color Mix(Color background, Color accent, int percent)
+    {
+        int Blend(int a, int b) => (a * (100 - percent) + b * percent) / 100;
+        return Color.FromArgb(Blend(background.R, accent.R), Blend(background.G, accent.G),
+            Blend(background.B, accent.B));
+    }
+
+    internal static Color VisibleAccent(Color value, bool light)
+    {
+        int brightness = (299 * value.R + 587 * value.G + 114 * value.B) / 1000;
+        if (light && brightness > 155) return Mix(Color.Black, value, 15000 / brightness);
+        if (!light && brightness < 95) return Mix(Color.White, value, 15500 / (255 - brightness));
+        return value;
+    }
+
     public static void Save(string name, int value)
     {
         try

@@ -262,6 +262,9 @@ internal sealed class TemperatureTray : ApplicationContext
                 null, (_, _) => OpenSettings())
         });
 
+        // Both tray icons use this menu. Update colours on demand, without a timer.
+        menu.Opening += (_, _) => TemperatureMenuRenderer.Apply(menu);
+
         cpuIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,

@@ -87,6 +87,13 @@ namespace StartContext
 		std::vector<Row> rows;
 		int dpi=96, width=0, line=0, gap=0;
 		bool rtl=false, light=false;
+		COLORREF accent=0, highlightColor=0, highlightInk=0;
+
+		COLORREF Tint( COLORREF base, int percent ) const
+		{
+			auto blend=[percent](int a,int b) { return (a*(100-percent)+b*percent)/100; };
+			return RGB(blend(GetRValue(base),GetRValue(accent)),blend(GetGValue(base),GetGValue(accent)),blend(GetBValue(base),GetBValue(accent)));
+		}
 
 		~Popup()
 		{
@@ -109,11 +116,18 @@ namespace StartContext
 			if (dpi<=0) return false;
 			menu=CreatePopupMenu();
 			light=LightMode();
-			background=CreateSolidBrush(light?RGB(249,249,250):RGB(29,29,32));
+			COLORREF canvas=light?RGB(249,249,250):RGB(29,29,32);
+			accent=GetSettingInt(L"LegionAccentColor")&0xFFFFFF;
+			highlightColor=Tint(canvas,light?13:20);
+			int brightness=(299*GetRValue(accent)+587*GetGValue(accent)+114*GetBValue(accent))/1000;
+			if (light && brightness>155) accent=Tint(RGB(0,0,0),15000/brightness);
+			if (!light && brightness<95) accent=Tint(RGB(255,255,255),15500/(255-brightness));
+			highlightInk=Tint(light?RGB(0,0,0):RGB(255,255,255),light?68:70);
+			background=CreateSolidBrush(canvas);
 			AddTrackedObject(background);
-			text=CreateFont(-Px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-			heading=CreateFont(-Px(14),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-			icons=CreateFont(-Px(16),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe MDL2 Assets");
+			text=CreateFont(-Px(13),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+			heading=CreateFont(-Px(13),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+			icons=CreateFont(-Px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe MDL2 Assets");
 			if (!menu || !background || !text || !heading || !icons) return false;
 			MENUINFO info={sizeof(info)};
 			info.fMask=MIM_BACKGROUND|MIM_STYLE;
@@ -161,21 +175,21 @@ namespace StartContext
 			}
 
 			int available=monitor.rcWork.bottom-monitor.rcWork.top-Px(24);
-			gap=Px(9);
+			gap=Px(6);
 			if (count==dividers) return false;
-			line=(std::min)(Px(33),(available-dividers*gap)/(count-dividers));
+			line=(std::min)(Px(25),(available-dividers*gap)/(count-dividers));
 			if (line<Px(23)) return false;
 			HDC dc=GetDC(owner);
 			if (!dc) return false;
 			HGDIOBJ old=SelectObject(dc,text);
-			width=Px(238);
+			width=Px(196);
 			for (const Row &row:rows)
 			{
 				if (row.divider) continue;
 				SelectObject(dc,row.command?text:heading);
 				RECT rc={};
 				DrawText(dc,row.label,-1,&rc,DT_CALCRECT|DT_SINGLELINE);
-				width=(std::max)(width,int(rc.right)+Px(70));
+				width=(std::max)(width,int(rc.right)+Px(48));
 			}
 			SelectObject(dc,old);
 			ReleaseDC(owner,dc);
@@ -201,30 +215,28 @@ namespace StartContext
 				RestoreDC(dc,saved);
 				return;
 			}
-			const COLORREF accent=RGB(224,63,72);
 			const COLORREF ink=light?RGB(29,29,32):RGB(235,235,239);
 			const COLORREF muted=light?RGB(103,103,110):RGB(170,170,178);
-			const COLORREF highlightInk=light?RGB(172,30,45):RGB(255,105,115);
 			if (hot)
 			{
 				RECT highlight=rc;
 				InflateRect(&highlight,-Px(4),-Px(1));
 				SelectObject(dc,GetStockObject(NULL_PEN));
 				SelectObject(dc,GetStockObject(DC_BRUSH));
-				SetDCBrushColor(dc,light?RGB(252,226,230):RGB(65,34,39));
+				SetDCBrushColor(dc,highlightColor);
 				RoundRect(dc,highlight.left,highlight.top,highlight.right,highlight.bottom,Px(10),Px(10));
 			}
 			SetBkMode(dc,TRANSPARENT);
 			bool right=rtl && !(GetLayout(dc)&LAYOUT_RTL);
 			RECT icon=rc;
-			if (right) icon.left=rc.right-Px(43);
-			else icon.right=rc.left+Px(43);
+			if (right) icon.left=rc.right-Px(33);
+			else icon.right=rc.left+Px(33);
 			if (hot || !row.command)
 			{
 				RECT mark=icon;
-				mark.left=right?rc.right-Px(10):rc.left+Px(7);
-				mark.right=mark.left+Px(3);
-				InflateRect(&mark,0,-Px(7));
+				mark.left=right?rc.right-Px(8):rc.left+Px(5);
+				mark.right=mark.left+Px(2);
+				InflateRect(&mark,0,-Px(5));
 				SetDCBrushColor(dc,accent);
 				FillRect(dc,&mark,(HBRUSH)GetStockObject(DC_BRUSH));
 			}
@@ -236,9 +248,9 @@ namespace StartContext
 				SetTextColor(dc,disabled?muted:(checked || hot?highlightInk:ink));
 				DrawText(dc,&glyph,1,&icon,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
 			}
-			int lead=Px(row.command?43:17);
-			rc.left+=right?Px(14):lead;
-			rc.right-=right?lead:Px(14);
+			int lead=Px(row.command?33:15);
+			rc.left+=right?Px(10):lead;
+			rc.right-=right?lead:Px(10);
 			SelectObject(dc,row.command?text:heading);
 			SetTextColor(dc,disabled && row.command?muted:ink);
 			UINT flags=DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
