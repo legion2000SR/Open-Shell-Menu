@@ -917,7 +917,10 @@ const CItemManager::ItemInfo *CItemManager::GetItemInfo( IShellItem *pItem, PIDL
 			if (CompareFileTime(&pInfo->writestamp,&writeTime)!=0)
 			{
 				if (!PATH.IsEmpty() && !ComparePidls(pInfo->pidl,pidl) && !ComparePidls(pInfo->newPidl,pidl))
+				{
 					pInfo->newPidl.Clone(pidl);
+					m_PendingPidlChanges.store(true,std::memory_order_release);
+				}
 				pInfo->writestamp=writeTime;
 				pInfo->validFlags=0;
 			}
@@ -1004,7 +1007,10 @@ const CItemManager::ItemInfo *CItemManager::GetItemInfo( CString path, int refre
 				if (!PATH.IsEmpty())
 					MenuParseDisplayName(PATH,&pidl,NULL,NULL);
 				if (!ComparePidls(pInfo->pidl,pidl) && !ComparePidls(pInfo->newPidl,pidl))
+				{
 					pInfo->newPidl.Swap(pidl);
+					m_PendingPidlChanges.store(true,std::memory_order_release);
+				}
 				pInfo->writestamp=writeTime;
 				pInfo->validFlags=0;
 			}
@@ -2118,7 +2124,10 @@ void CItemManager::RefreshItemInfo( ItemInfo *pInfo, int refreshFlags, IShellIte
 void CItemManager::RefreshInfos( void )
 {
 	Assert(GetCurrentThreadId()==m_MainThreadId);
+	// Most opens have no changed shortcuts. Avoid locking and walking the cache.
+	if (!m_PendingPidlChanges.load(std::memory_order_acquire)) return;
 	RWLock lock(this,true,RWLOCK_ITEMS);
+	m_PendingPidlChanges.store(false,std::memory_order_relaxed);
 	for (std::multimap<unsigned int,ItemInfo>::iterator it=m_ItemInfos.begin();it!=m_ItemInfos.end();++it)
 	{
 		if (it->second.newPidl)

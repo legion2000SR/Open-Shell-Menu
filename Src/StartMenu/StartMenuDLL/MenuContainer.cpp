@@ -6292,8 +6292,9 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 		MenuScratch::ClearForIdle(s_SearchResults.settings);
 		MenuScratch::ClearForIdle(s_SearchResults.metrosettings);
 		MenuScratch::ClearForIdle(s_SearchResults.autocomplete);
-		if (s_OldMenuState.items.empty())
-			MenuScratch::ClearForIdle(s_OldMenuState.items);
+		// A closed menu no longer needs the previous animation frame.
+		ClearOldState();
+		MenuScratch::ClearForIdle(s_OldMenuState.items);
 		if (m_pProgramsTree && m_pProgramsTree->m_hWnd && s_MenuMode==MODE_PROGRAMS)
 			s_ProgramsScrollPos=m_pProgramsTree->GetScrollPos(SB_VERT);
 		s_bAllPrograms=false;

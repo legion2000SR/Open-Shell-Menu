@@ -234,6 +234,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hostExecutable = "sensor-publish/NativeSensorHost.exe"
           if (-not (Test-Path $hostExecutable)) { throw "Sensor executable missing from publish output" }
+          # Verify the native single-file launcher, which is what Windows runs.
+          $sdk = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
+          $mt = Get-ChildItem "$sdk\bin\10.*\x64\mt.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$mt) { throw "Windows SDK manifest tool missing" }
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'NativeSensorHost.manifest'
+          & $mt.FullName -nologo "-inputresource:$hostExecutable;#1" "-out:$manifestPath"
+          if ($LASTEXITCODE -ne 0) { throw "Cannot extract sensor host manifest" }
+          [xml]$manifest = Get-Content -Raw $manifestPath
+          if ($manifest.assembly.compatibility.application.supportedOS.Id -ne '{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}' -or
+              $manifest.assembly.trustInfo.security.requestedPrivileges.requestedExecutionLevel.level -ne 'asInvoker') {
+            throw "Sensor host must declare Windows 10/11 support and preserve the caller's privileges"
+          }
           Copy-Item $hostExecutable "Src/Setup/Output/x64/NativeSensorHost.exe" -Force
           if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
           $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru

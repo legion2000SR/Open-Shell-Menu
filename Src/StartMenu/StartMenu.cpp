@@ -275,7 +275,11 @@ LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lPa
 	// Explorer also broadcasts TaskbarCreated for some display changes.
 	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid))
 		return 0;
-	if (!g_StartHook || !::IsWindow(g_TaskBar)) ScheduleRecovery(500);
+	// Explorer can become ready while a slower fallback retry is pending.
+	if (m_RetryScheduled)
+		SetTimer(TIMER_HOOK,USER_TIMER_MINIMUM);
+	else if (!g_StartHook || !::IsWindow(g_TaskBar))
+		ScheduleRecovery(USER_TIMER_MINIMUM);
 	return 0;
 }
 
@@ -313,6 +317,12 @@ LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 			MarkHookAttempt();
 			KillTimer(TIMER_HOOK);
 			DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer injection requested");
+		}
+		else
+		{
+			// Keep the short sign-in and TaskbarCreated retries one-shot.
+			KillTimer(TIMER_HOOK);
+			m_RetryScheduled=SetTimer(TIMER_HOOK,1000)!=0;
 		}
 	}
 	return 0;
@@ -917,7 +927,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		if (bHookExplorer && g_StartHook)
 			window.MarkHookAttempt();
 		if (bHookExplorer && !g_StartHook)
-			window.ScheduleRecovery(1000);
+			window.ScheduleRecovery(125);
 		if (bHookExplorer)
 			window.SetTimer(TIMER_EXPLORER_WATCHDOG,3000);
 		if (bHookExplorer && open>=0)
