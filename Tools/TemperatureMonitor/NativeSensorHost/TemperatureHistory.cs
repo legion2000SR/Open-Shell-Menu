@@ -217,7 +217,8 @@ internal sealed class TemperatureHistoryForm : Form
     internal TemperatureHistoryForm(TemperatureHistory history)
     {
         Text = "Temperature History - LegionShell";
-        StartPosition = FormStartPosition.CenterScreen;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = true;
         ShowIcon = false;
         MinimumSize = new Size(640, 360);
         ClientSize = new Size(760, 440);

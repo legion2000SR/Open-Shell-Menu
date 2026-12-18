@@ -486,6 +486,14 @@ internal sealed class TemperatureTray : ApplicationContext
         if (e.Button == MouseButtons.Middle) ShowTemperatureHistory();
     }
 
+    internal static Rectangle CenterHistoryBounds(Rectangle area, Size size)
+    {
+        int width = Math.Min(area.Width, size.Width);
+        int height = Math.Min(area.Height, size.Height);
+        return new Rectangle(area.Left + (area.Width - width) / 2,
+            area.Top + (area.Height - height) / 2, width, height);
+    }
+
     private void ShowTemperatureHistory()
     {
         if (exiting) return;
@@ -509,16 +517,17 @@ internal sealed class TemperatureTray : ApplicationContext
             }
 
             var viewer = historyWindow;
-            if (viewer.WindowState == FormWindowState.Minimized)
+            // An existing visible window on a different display used to be
+            // considered "already opened" (including screens above the primary
+            // at negative Y). Each explicit tray request returns it to the primary
+            // work area. Apply bounds again after Show, when its DPI is known.
+            if (viewer.WindowState != FormWindowState.Normal)
                 viewer.WindowState = FormWindowState.Normal;
-            if (!viewer.Visible || !Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(viewer.Bounds)))
-            {
-                var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-                viewer.StartPosition = FormStartPosition.Manual;
-                viewer.Location = new Point(area.Left + Math.Max(0, (area.Width - viewer.Width) / 2),
-                    area.Top + Math.Max(0, (area.Height - viewer.Height) / 2));
-            }
+            viewer.StartPosition = FormStartPosition.Manual;
+            var primaryArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
+            viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
             if (!viewer.Visible) viewer.Show();
+            viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
             viewer.UpdateOptions(settings);
             viewer.TopMost = true;
             try
@@ -529,7 +538,8 @@ internal sealed class TemperatureTray : ApplicationContext
             finally { if (!viewer.IsDisposed) viewer.TopMost = false; }
             viewer.Refresh();
             TemperatureDiagnostics.Log($"Temperature History requested: visible={viewer.Visible}, " +
-                $"state={viewer.WindowState}, bounds={viewer.Bounds}, focused={viewer.ContainsFocus}");
+                $"state={viewer.WindowState}, bounds={viewer.Bounds}, primaryArea={primaryArea}, " +
+                $"focused={viewer.ContainsFocus}, foreground={Form.ActiveForm == viewer}");
         }
         catch (Exception error)
         {
@@ -594,6 +604,8 @@ internal sealed class TemperatureTray : ApplicationContext
         }
 
         var history = MenuCommands.Single(item => item.Text == "Temperature History...");
+        if (CenterHistoryBounds(new Rectangle(0, 0, 3440, 1400), new Size(776, 479)) !=
+            new Rectangle(1332, 460, 776, 479)) return false;
         long now = Environment.TickCount64;
         TemperatureHistory.Live.Record(now - 2000, 43, 60, 2000);
         TemperatureHistory.Live.Record(now, 47, 63, 2000);
@@ -616,7 +628,7 @@ internal sealed class TemperatureTray : ApplicationContext
             Application.DoEvents();
             return !popup.Visible && historyWindow is
                 { Visible: true, IsDisposed: false, TopMost: false, WindowState: FormWindowState.Normal } window
-                && Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(window.Bounds))
+                && (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea.Contains(window.Bounds)
                 && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
                 && SystemInformationForm.IsReadyHidden;
         }
@@ -624,6 +636,11 @@ internal sealed class TemperatureTray : ApplicationContext
         foreach (var icon in new[] { cpuIcon, gpuIcon, cpuIcon })
         {
             if (!OpenHistory(icon) || historyWindow is not { } opened) return false;
+            // Simulate a window on an upper display, already visible. It must
+            // return to the primary even when the old location belongs to
+            // another valid monitor.
+            opened.Location = new Point(1332, -944);
+            if (!OpenHistory(icon) || !ReferenceEquals(opened, historyWindow)) return false;
             opened.WindowState = FormWindowState.Minimized;
             if (!OpenHistory(icon) || !ReferenceEquals(opened, historyWindow)) return false;
             opened.Close();
