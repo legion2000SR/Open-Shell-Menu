@@ -232,6 +232,21 @@ if (args.Contains("--verify-tray-history", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// Observe external writes and key creation/deletion without touching actual settings.
+if (args.Contains("--verify-monitor-settings-watch", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        Environment.ExitCode = MonitorSettingsWatcher.Verify() ? 0 : 1;
+    }
+    catch (Exception error)
+    {
+        TemperatureDiagnostics.Log("Monitor options notification check failed: " + error);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // Regression for missing CPU icons after MSI upgrades. The test uses
 // predictable -- placeholders (no sensor drivers) and invokes the real
 // Refresh temperature tray icons menu command on an STA thread.

@@ -290,6 +290,8 @@ jobs:
           # Never wipe HKCU\Control Panel\NotifyIconSettings. Test exact
           # .rbf matching and real backup/delete of a throwaway HKCU fixture;
           # the runner's actual Windows notification history is untouched.
+          $settingsWatch = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-monitor-settings-watch' -Wait -PassThru
+          if ($settingsWatch.ExitCode -ne 0) { throw "Sensor settings notification regression check failed" }
           $historyCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-history' -Wait -PassThru
           if ($historyCheck.ExitCode -ne 0) { throw "LegionShell .rbf taskbar history cleanup did not preserve other apps or live icons" }
           Write-Host "WINDOWS 11 TRAY HISTORY VERIFIED: only stale LegionShell rollback records selected"

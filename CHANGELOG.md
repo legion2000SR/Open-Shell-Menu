@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — additional idle and menu-opening optimisation
+
+- Temperature tray settings now use registry change notifications, with an automatic polling fallback; unchanged readings avoid formatting new icon and tooltip strings.
+- Temperature history starts with a small buffer and grows on demand to the existing one-hour limit; resetting history releases the unused allocation.
+- Dynamic taskbar tint skips repeated monitor geometry checks when the cursor, menu and taskbar positions remain unchanged; foreground and periodic maximised-window scans remain active.
+- Start menu opening reuses session-stable clipboard format IDs, a per-open Start Menu folder path and a 15-second advisory Windows Update indicator. Actual shutdown actions, policy checks and shortcut discovery are unchanged.
+- Automated regression checks cover settings notifications and history buffer reset. Matched interactive Windows benchmarks remain necessary before claiming numerical improvements.
+
 ## v0.0.12 beta — Customisation, monitoring and responsiveness (18 December 2026)
 
 Changes since v0.0.11, including the user-confirmed Start menu transparency improvement from build #391 and temperature history fix from build #434.
