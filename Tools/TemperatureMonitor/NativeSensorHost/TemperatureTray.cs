@@ -687,51 +687,77 @@ internal sealed class TemperatureTray : ApplicationContext
         TemperatureHistory.Live.Record(now - 2000, 43, 60, 2000);
         TemperatureHistory.Live.Record(now, 47, 63, 2000);
 
-        bool OpenHistory(NotifyIcon icon)
+        void PumpHistoryMessages(int milliseconds)
         {
-            // Exercise menu opening, rendering, hit testing and dismissal.
-            // Send mouse messages only to this test process's own popup.
+            var wait = Stopwatch.StartNew();
+            do
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            } while (wait.ElapsedMilliseconds < milliseconds);
+        }
+
+        bool HistoryIsReady(string phase)
+        {
+            var activationWait = Stopwatch.StartNew();
+            while (historyActivation.Enabled && activationWait.ElapsedMilliseconds < 2000)
+                PumpHistoryMessages(20);
+            var window = historyWindow;
+            bool ready = !historyActivation.Enabled && !menu.Visible && window is
+                { Visible: true, IsDisposed: false, TopMost: false, WindowState: FormWindowState.Normal }
+                && (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea.Contains(window.Bounds)
+                && IsWindowVisible(window.Handle) && HistoryCloakState(window) <= 0
+                && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
+                && SystemInformationForm.IsReadyHidden;
+            TemperatureDiagnostics.Log($"Temperature History test {phase}: ready={ready}, " +
+                $"menu={menu.Visible}, timer={historyActivation.Enabled}, " +
+                $"window={window?.Bounds}, state={window?.WindowState}, topmost={window?.TopMost}, " +
+                $"forms={Application.OpenForms.OfType<TemperatureHistoryForm>().Count()}");
+            return ready;
+        }
+
+        bool OpenHistory(NotifyIcon icon, string phase)
+        {
+            // Give the real message pump a chance to finish a move, minimise,
+            // or prior dismissal before simulating the next tray menu.
+            PumpHistoryMessages(150);
             var popup = icon.ContextMenuStrip!;
             popup.Show(new Point(40, 40));
             Application.DoEvents();
             var bounds = history.Bounds;
             var point = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-            if (!popup.Visible || popup.GetItemAt(point) != history) return false;
+            if (!popup.Visible || popup.GetItemAt(point) != history)
+            {
+                TemperatureDiagnostics.Log($"Temperature History test {phase}: popup unavailable");
+                return false;
+            }
             var position = new IntPtr(point.X | (point.Y << 16));
+            // Send mouse messages only to this test process's own popup.
             var handle = popup.Handle;
             SendMenuMouseMessage(handle, 0x0200, UIntPtr.Zero, position); // WM_MOUSEMOVE
             SendMenuMouseMessage(handle, 0x0201, new UIntPtr(1u), position); // WM_LBUTTONDOWN
             SendMenuMouseMessage(handle, 0x0202, UIntPtr.Zero, position); // WM_LBUTTONUP
             Application.DoEvents();
-            var activationWait = Stopwatch.StartNew();
-            while (historyActivation.Enabled && activationWait.ElapsedMilliseconds < 2000)
-            {
-                Application.DoEvents();
-                Thread.Sleep(10);
-            }
-            return !historyActivation.Enabled && !popup.Visible && historyWindow is
-                { Visible: true, IsDisposed: false, TopMost: false, WindowState: FormWindowState.Normal } window
-                && (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea.Contains(window.Bounds)
-                && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
-                && SystemInformationForm.IsReadyHidden;
+            return HistoryIsReady(phase);
         }
 
         foreach (var icon in new[] { cpuIcon, gpuIcon, cpuIcon })
         {
-            if (!OpenHistory(icon) || historyWindow is not { } opened) return false;
-            // Simulate a window on an upper display, already visible. It must
-            // return to the primary even when the old location belongs to
-            // another valid monitor.
+            if (!OpenHistory(icon, "open") || historyWindow is not { } opened) return false;
+            // Separately exercise the same click action with a visible form
+            // moved to negative coordinates. The monitor may be virtual in CI.
             opened.Location = new Point(1332, -944);
-            if (!OpenHistory(icon) || !ReferenceEquals(opened, historyWindow)) return false;
+            PumpHistoryMessages(150);
+            history.PerformClick();
+            if (!HistoryIsReady("return to primary") || !ReferenceEquals(opened, historyWindow)) return false;
             opened.WindowState = FormWindowState.Minimized;
-            if (!OpenHistory(icon) || !ReferenceEquals(opened, historyWindow)) return false;
+            if (!OpenHistory(icon, "restore minimized") || !ReferenceEquals(opened, historyWindow)) return false;
             opened.Close();
-            Application.DoEvents();
+            PumpHistoryMessages(150);
             if (opened.Visible || opened.IsDisposed) return false;
         }
         OnTemperatureClick(gpuIcon, new MouseEventArgs(MouseButtons.Middle, 1, 0, 0, 0));
-        if (historyWindow is not { Visible: true } restored) return false;
+        if (!HistoryIsReady("middle click") || historyWindow is not { Visible: true } restored) return false;
         restored.Close();
 
         // Exercise both visible user actions on the actual tray menus, not
