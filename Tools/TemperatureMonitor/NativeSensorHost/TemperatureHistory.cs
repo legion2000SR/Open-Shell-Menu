@@ -5,10 +5,11 @@ using System.Windows.Forms;
 // Single producer (sensor worker), snapshots on demand by the tray UI.
 internal sealed class TemperatureHistory
 {
-    internal const int WindowMs = 300_000;
+    private const int WindowMs = 3_600_000;
+    private const int Capacity = 3601; // Both endpoints at the fastest (1 s) poll rate.
     internal readonly record struct Sample(long Time, float? Cpu, float? Gpu, int Interval);
     internal static readonly TemperatureHistory Live = new();
-    private readonly Queue<Sample> samples = new(320);
+    private readonly Queue<Sample> samples = new(Capacity);
 
     private static float? Valid(float? value) => value is >= 0 and <= 150 ? value : null;
 
@@ -16,16 +17,21 @@ internal sealed class TemperatureHistory
     {
         lock (samples)
         {
-            while (samples.Count >= 320 || (samples.Count > 0 && now - samples.Peek().Time > WindowMs))
+            while (samples.Count >= Capacity || (samples.Count > 0 && now - samples.Peek().Time > WindowMs))
                 samples.Dequeue();
             samples.Enqueue(new(now, Valid(cpu), Valid(gpu), interval));
         }
     }
 
-    internal Sample[] Snapshot(long now)
+    internal void Reset()
+    {
+        lock (samples) samples.Clear();
+    }
+
+    internal Sample[] Snapshot(long now, int duration = WindowMs)
     {
         lock (samples)
-            return samples.Where(s => now - s.Time <= WindowMs).ToArray();
+            return samples.Where(s => now - s.Time <= duration).ToArray();
     }
 
     internal static bool Verify()
@@ -38,14 +44,30 @@ internal sealed class TemperatureHistory
         if (data.Length != 3 || data[0].Cpu != 42 || data[1].Cpu != null ||
             data[1].Gpu != 60 || data[2].Cpu != null || data[2].Gpu != null ||
             history.Snapshot(WindowMs + 1).Length != 2) return false;
-        for (int i = 0; i < 500; i++) history.Record(5000 + i, 55, 62, 1000);
-        return history.Snapshot(5500).Length == 320 && history.Snapshot(WindowMs + 5500).Length == 0;
+        history.Reset();
+        for (int i = 0; i <= 3700; i++) history.Record(i * 1000L, 55, 62, 1000);
+        foreach (int minutes in new[] { 5, 15, 30, 60 })
+            if (history.Snapshot(3700000, minutes * 60000).Length != minutes * 60 + 1)
+                return false;
+        history.Reset();
+        if (history.Snapshot(3700000).Length != 0) return false;
+        long now = Environment.TickCount64;
+        history.Record(now - 4000, 50, 65, 2000);
+        history.Record(now - 2000, null, 67, 2000);
+        history.Record(now, 54, 63, 2000);
+        using var chart = new TemperatureGraphs(history) { Size = new Size(680, 300) };
+        using var bitmap = new Bitmap(680, 300);
+        chart.DrawToBitmap(bitmap, chart.ClientRectangle);
+        return chart.CopyText().Contains("N/A\t67") && chart.CopyText().Contains("54\t63") &&
+            chart.AccessibleDescription?.Contains("Avg  52 °C") == true;
     }
 }
 
 internal sealed class TemperatureGraphs : Control
 {
     private readonly TemperatureHistory history;
+    internal int Minutes { get; set; } = 5;
+    private int Duration => Minutes * 60_000;
     private MonitorOptions options = MonitorOptions.Load();
 
     internal TemperatureGraphs(TemperatureHistory history)
@@ -74,7 +96,7 @@ internal sealed class TemperatureGraphs : Control
     {
         long now = Environment.TickCount64;
         var lines = new List<string> { "Seconds ago\tCPU (°C)\tGPU (°C)" };
-        foreach (var s in history.Snapshot(now))
+        foreach (var s in history.Snapshot(now, Duration))
             lines.Add($"{(now - s.Time) / 1000.0:0.0}\t{s.Cpu?.ToString("0.#") ?? "N/A"}\t{s.Gpu?.ToString("0.#") ?? "N/A"}");
         return string.Join(Environment.NewLine, lines);
     }
@@ -84,11 +106,12 @@ internal sealed class TemperatureGraphs : Control
         base.OnPaint(e);
         var g = e.Graphics;
         long now = Environment.TickCount64;
-        var data = history.Snapshot(now);
+        var data = history.Snapshot(now, Duration);
         float scale = DeviceDpi / 96f;
         int line = Font.Height + 4;
         int left = TextRenderer.MeasureText("150°", Font).Width + 4;
         int right = Width - 12;
+        int tickWidth = TextRenderer.MeasureText("60 min", Font).Width + 8;
         int height = (Height - line - 4) / 2;
         if (height < line + 18 || right <= left) return;
         bool contrast = SystemInformation.HighContrast;
@@ -117,10 +140,10 @@ internal sealed class TemperatureGraphs : Control
                 ? Reading(data[^1], cpu) : null;
             var values = data.Select(s => Reading(s, cpu)).Where(v => v.HasValue).ToArray();
             string heading = name + "   " + (enabled ? Degrees(current) : "Off");
-            string range = values.Length == 0 ? "" : $"Min  {Degrees(values.Min())}      Max  {Degrees(values.Max())}";
+            string range = values.Length == 0 ? "" : $"Min  {Degrees(values.Min())}    Max  {Degrees(values.Max())}    Avg  {Degrees(values.Average())}";
             descriptions.Add(heading + " " + range);
-            Label(heading, 8, y, Width / 2, color, true);
-            Label(range, Width / 2, y, right - Width / 2, muted, false, TextFormatFlags.Right);
+            Label(heading, 8, y, Width / 3, color, true);
+            Label(range, Width / 3, y, right - Width / 3, muted, false, TextFormatFlags.Right);
             g.SmoothingMode = SmoothingMode.None;
             for (int i = 0; i <= 2; i++)
             {
@@ -134,8 +157,8 @@ internal sealed class TemperatureGraphs : Control
                 int px = left + (right - left) * i / 5;
                 g.DrawLine(grid, px, top, px, bottom);
                 if (!cpu)
-                    Label(i == 5 ? "Now" : $"{5 - i} min", Math.Clamp(px - 40, 0, Math.Max(0, Width - 80)),
-                        bottom + 6, 80, muted, false, TextFormatFlags.HorizontalCenter);
+                    Label(i == 5 ? "Now" : $"{Minutes * (5 - i) / 5} min", Math.Clamp(px - tickWidth / 2, 0, Math.Max(0, Width - tickWidth)),
+                        bottom + 6, tickWidth, muted, false, TextFormatFlags.HorizontalCenter);
             }
             if (values.Length == 0)
             {
@@ -152,7 +175,7 @@ internal sealed class TemperatureGraphs : Control
             foreach (var sample in data)
             {
                 if (Reading(sample, cpu) is not float value) { previous = null; continue; }
-                float x = right - (right - left) * ((now - sample.Time) / (float)TemperatureHistory.WindowMs);
+                float x = right - (right - left) * ((now - sample.Time) / (float)Duration);
                 float py = bottom - (bottom - top) * value / ceiling;
                 var point = new PointF(x, py);
                 if (previous is PointF start && !Stale(sample.Time - last, sample.Interval))
@@ -166,5 +189,104 @@ internal sealed class TemperatureGraphs : Control
                 g.FillEllipse(dot, end.X - 3 * scale, end.Y - 3 * scale, 6 * scale, 6 * scale);
         }
         AccessibleDescription = string.Join(". ", descriptions);
+    }
+}
+
+internal sealed class TemperatureHistoryForm : Form
+{
+    private readonly TemperatureGraphs chart;
+    private readonly FlowLayoutPanel toolbar = new()
+    {
+        Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6)
+    };
+    private Color accent;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!SystemInformation.HighContrast)
+        {
+            int dark = 1;
+            DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+        }
+    }
+
+    internal TemperatureHistoryForm(TemperatureHistory history)
+    {
+        Text = "Temperature History - LegionShell";
+        StartPosition = FormStartPosition.CenterScreen;
+        ShowIcon = false;
+        MinimumSize = new Size(640, 360);
+        ClientSize = new Size(760, 440);
+        chart = new TemperatureGraphs(history);
+        BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(18, 18, 20);
+        ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : Color.WhiteSmoke;
+        Controls.Add(chart);
+        Controls.Add(toolbar);
+
+        Button AddButton(string label, Action action)
+        {
+            var button = new Button
+            {
+                Text = label, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(8, 4, 8, 4), FlatStyle = FlatStyle.Flat
+            };
+            button.Click += (_, _) => action();
+            toolbar.Controls.Add(button);
+            return button;
+        }
+
+        foreach (int minutes in new[] { 5, 15, 30, 60 })
+        {
+            AddButton($"{minutes} min", () =>
+            {
+                chart.Minutes = minutes;
+                StyleButtons();
+                chart.Invalidate();
+            }).Tag = minutes;
+        }
+        AddButton("Copy data", () =>
+        {
+            try { Clipboard.SetText(chart.CopyText()); }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                MessageBox.Show(this, "The clipboard is busy. Please try again.", Text);
+            }
+        });
+        AddButton("Reset history", () =>
+        {
+            history.Reset();
+            chart.Invalidate();
+        });
+        Activated += (_, _) => StyleButtons();
+        StyleButtons();
+    }
+
+    private void StyleButtons()
+    {
+        accent = MonitorOptions.ReadAccent();
+        bool contrast = SystemInformation.HighContrast;
+        Color highlight = contrast ? SystemColors.Highlight : MonitorOptions.VisibleAccent(accent, false);
+        foreach (Button button in toolbar.Controls)
+        {
+            bool selected = button.Tag is int period && period == chart.Minutes;
+            button.AccessibleDescription = selected ? "Selected time range" : null;
+            button.FlatAppearance.BorderColor = selected ? highlight : BackColor;
+            button.FlatAppearance.MouseOverBackColor = contrast ? SystemColors.ControlDark :
+                MonitorOptions.Mix(BackColor, highlight, 18);
+            button.BackColor = !selected ? BackColor : contrast ? highlight :
+                MonitorOptions.Mix(BackColor, highlight, 25);
+            button.ForeColor = selected && contrast ? SystemColors.HighlightText : ForeColor;
+        }
+    }
+
+    internal void UpdateOptions(MonitorOptions settings)
+    {
+        if (!Visible || WindowState == FormWindowState.Minimized) return;
+        if (accent != MonitorOptions.ReadAccent()) StyleButtons();
+        chart.UpdateOptions(settings);
     }
 }

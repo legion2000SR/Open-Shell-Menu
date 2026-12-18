@@ -29,6 +29,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private RegisteredWaitHandle? trayShutdownWait;
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
+    private TemperatureHistoryForm? historyWindow;
     private readonly Control systemInfoDispatcher = new();
     // Windows 11's Other system tray icons list remembers the first
     // notification-area tooltip (InitialTooltip), separately for each icon.
@@ -244,34 +245,38 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
         pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
-        elevateReaderItem = new ToolStripMenuItem("Run temperature monitor as administrator...");
+        elevateReaderItem = new ToolStripMenuItem("Run as Administrator");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        // Like a conventional tray app, make the information viewer easily
-        // discoverable under "Show Window", while retaining the explicit
-        // System Information action for users familiar with older builds.
-        menu.Items.AddRange(new ToolStripItem[]
+        var tools = new ToolStripMenuItem("Monitor options");
+        tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
-            new ToolStripSeparator(),
-            enabledItem, cpuItem, gpuItem,
-            new ToolStripMenuItem("Restore missing CPU icon", null,
-                (_, _) => RestoreCpuIcon()),
-            new ToolStripMenuItem("Refresh temperature tray icons", null,
-                (_, _) => RefreshTrayIcons()),
-            new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
-            new ToolStripSeparator(),
-            new ToolStripMenuItem("System Information...",
-                null, (_, _) => ShowHardwareWindow()),
-            new ToolStripMenuItem("Open LegionShell Settings",
-                null, (_, _) => OpenSettings())
+            new ToolStripSeparator(), cpuItem, gpuItem,
+            new ToolStripMenuItem("Restore missing CPU icon", null, (_, _) => RestoreCpuIcon()),
+            new ToolStripMenuItem("Refresh temperature tray icons", null, (_, _) => RefreshTrayIcons()),
+            pawnIoItem
+        });
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            new ToolStripMenuItem("LegionShell Settings", null, (_, _) => OpenSettings()),
+            new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
+            new ToolStripMenuItem("Temperature History...", null, (_, _) =>
+                systemInfoDispatcher.BeginInvoke((Action)ShowTemperatureHistory)),
+            new ToolStripSeparator(), tools, elevateReaderItem, enabledItem
         });
 
         // Both tray icons use this menu. Update colours on demand, without a timer.
-        menu.Opening += (_, _) => TemperatureMenuRenderer.Apply(menu);
+        menu.Opening += (_, _) =>
+        {
+            TemperatureMenuRenderer.Apply(menu);
+            tools.DropDown.Renderer = menu.Renderer;
+            tools.DropDown.BackColor = menu.BackColor;
+            tools.DropDown.ForeColor = menu.ForeColor;
+        };
 
         cpuIcon = new NotifyIcon
         {
@@ -473,6 +478,25 @@ internal sealed class TemperatureTray : ApplicationContext
         finally { CloseSignalHandle(handle); }
     }
 
+    private void ShowTemperatureHistory()
+    {
+        if (systemInfoDispatcher.IsDisposed) return;
+        if (historyWindow is null || historyWindow.IsDisposed)
+        {
+            historyWindow = new TemperatureHistoryForm(TemperatureHistory.Live);
+            historyWindow.FormClosed += (_, _) => historyWindow = null;
+        }
+        var viewer = historyWindow;
+        if (!viewer.Visible) viewer.Show();
+        if (viewer.WindowState == FormWindowState.Minimized)
+            viewer.WindowState = FormWindowState.Normal;
+        viewer.Activate();
+    }
+
+    private IEnumerable<ToolStripMenuItem> MenuCommands =>
+        menu.Items.OfType<ToolStripMenuItem>().SelectMany(item =>
+            item.DropDownItems.OfType<ToolStripMenuItem>().Prepend(item));
+
     private static void ShowHardwareWindow()
     {
         try
@@ -494,7 +518,7 @@ internal sealed class TemperatureTray : ApplicationContext
     internal bool HasShowWindowMenu =>
         ReferenceEquals(cpuIcon.ContextMenuStrip, menu) &&
         ReferenceEquals(gpuIcon.ContextMenuStrip, menu) &&
-        menu.Items.OfType<ToolStripMenuItem>()
+        MenuCommands
             .Any(item => item.Text == "Show Window" && item.Enabled);
 
     internal bool HasSystemInformationMenu =>
@@ -517,11 +541,22 @@ internal sealed class TemperatureTray : ApplicationContext
             return false;
         }
 
+        var history = MenuCommands.Single(item => item.Text == "Temperature History...");
+        history.PerformClick();
+        Application.DoEvents();
+        if (historyWindow is not { Visible: true } first || !SystemInformationForm.IsReadyHidden)
+            return false;
+        history.PerformClick();
+        Application.DoEvents();
+        if (!ReferenceEquals(first, historyWindow)) return false;
+        first.Close();
+        if (historyWindow != null) return false;
+
         // Exercise both visible user actions on the actual tray menus, not
         // only the existence of their labels in source.
         foreach (string command in new[] { "Show Window", "System Information..." })
         {
-            var action = menu.Items.OfType<ToolStripMenuItem>()
+            var action = MenuCommands
                 .First(item => item.Text == command);
             // Simulate exactly ONE click for each command. The real menu
             // is dismissed before the form is shown (via one-shot UI timer).
@@ -1108,9 +1143,9 @@ internal sealed class TemperatureTray : ApplicationContext
             !string.IsNullOrWhiteSpace(cpuState) && !string.IsNullOrWhiteSpace(gpuState);
         if (!BothVisible())
             return false;
-        var command = menu.Items.OfType<ToolStripMenuItem>()
+        var command = MenuCommands
             .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
-        var restore = menu.Items.OfType<ToolStripMenuItem>()
+        var restore = MenuCommands
             .FirstOrDefault(item => item.Text == "Restore missing CPU icon");
         if (command == null || restore == null)
             return false;
@@ -1140,7 +1175,7 @@ internal sealed class TemperatureTray : ApplicationContext
         if (previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
             previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds)
             settingsChanged.Set();
-        enabledItem.Checked = settings.Enabled;
+        enabledItem.Text = settings.Enabled ? "Disable Temperature Monitor" : "Enable Temperature Monitor";
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
         cpuItem.Enabled = settings.Enabled;
@@ -1149,7 +1184,7 @@ internal sealed class TemperatureTray : ApplicationContext
         elevateReaderItem.Visible = !isElevated;
         elevateReaderItem.Enabled = !elevationPromptOpen;
 
-        SystemInformationForm.UpdateHistory(settings);
+        historyWindow?.UpdateOptions(settings);
         var reading = Volatile.Read(ref latest);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
@@ -1315,6 +1350,7 @@ internal sealed class TemperatureTray : ApplicationContext
             trayShutdownWait?.Unregister(null);
             trayShutdownEvent?.Dispose();
             systemInfoDispatcher.Dispose();
+            historyWindow?.Close();
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;

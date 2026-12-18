@@ -84,7 +84,7 @@ if (args.Contains("--verify-system-info-copy", StringComparer.OrdinalIgnoreCase)
     bool passed = false;
     var testThread = new Thread(() =>
     {
-        try { passed = SystemInformationForm.VerifySelectedTabCopy(); }
+        try { passed = SystemInformationForm.VerifySelectedTabCopy() && TemperatureHistory.Verify(); }
         catch (Exception error) { TemperatureDiagnostics.Log("Tab copy regression: " + error); }
     });
     testThread.SetApartmentState(ApartmentState.STA);
