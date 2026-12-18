@@ -7418,6 +7418,14 @@ static void NewVersionCallback( VersionData &data )
 
 static bool CheckForUpdates( void )
 {
+	// Only the menu's advisory update/reboot indicator is cached. The
+	// shutdown command and policy checks still execute normally.
+	static ULONGLONG lastCheck=0;
+	static bool hasChecked=false, cachedUpdates=false;
+	ULONGLONG now=GetTickCount64();
+	if (hasChecked && now-lastCheck<15000)
+		return cachedUpdates;
+
 	bool bHasUpdates=false;
 	if (GetWinVersion()<WIN_VER_WIN8)
 	{
@@ -7455,14 +7463,17 @@ static bool CheckForUpdates( void )
 			FGetAutoUpdateNotification fun=(FGetAutoUpdateNotification)GetProcAddress(mod,"GetAutoUpdateNotification");
 			if (fun)
 			{
-				DWORD a,b,c;
+				DWORD a=0,b=0,c=0;
 				HRESULT hr=fun(0,&a,&b,&c);
-				bHasUpdates=(a==1 || a==2);
+				bHasUpdates=SUCCEEDED(hr) && (a==1 || a==2);
 				LOG_MENU(LOG_OPEN,L"WU: GetAutoUpdateNotification: %d, %d, %d, %d",hr,a,b,c);
 			}
 			FreeLibrary(mod);
 		}
 	}
+	cachedUpdates=bHasUpdates;
+	lastCheck=GetTickCount64();
+	hasChecked=true;
 	return bHasUpdates;
 }
 
@@ -7749,13 +7760,13 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 	s_bSingleClickFolders=GetSettingBool(L"SingleClickFolders");
 	s_bLogicalSort=GetSettingBool(L"NumericSort");
 	s_MaxRecentDocuments=GetSettingInt(L"MaxRecentDocuments");
-	s_ShellFormat=RegisterClipboardFormat(CFSTR_SHELLIDLIST);
-	s_ShellUrlFormat=RegisterClipboardFormat(CFSTR_INETURL);
-	s_DescriptorFormat=RegisterClipboardFormat(CFSTR_FILEDESCRIPTOR);
-	s_ContentsFormat=RegisterClipboardFormat(CFSTR_FILECONTENTS);
-	s_MetroLinkFormat=RegisterClipboardFormat(L"OpenShell.MetroLink");
-	s_PreferredEffectFormat=RegisterClipboardFormat(CFSTR_PREFERREDDROPEFFECT);
-	s_DropDescriptionFormat=RegisterClipboardFormat(CFSTR_DROPDESCRIPTION);
+	if (!s_ShellFormat) s_ShellFormat=RegisterClipboardFormat(CFSTR_SHELLIDLIST);
+	if (!s_ShellUrlFormat) s_ShellUrlFormat=RegisterClipboardFormat(CFSTR_INETURL);
+	if (!s_DescriptorFormat) s_DescriptorFormat=RegisterClipboardFormat(CFSTR_FILEDESCRIPTOR);
+	if (!s_ContentsFormat) s_ContentsFormat=RegisterClipboardFormat(CFSTR_FILECONTENTS);
+	if (!s_MetroLinkFormat) s_MetroLinkFormat=RegisterClipboardFormat(L"OpenShell.MetroLink");
+	if (!s_PreferredEffectFormat) s_PreferredEffectFormat=RegisterClipboardFormat(CFSTR_PREFERREDDROPEFFECT);
+	if (!s_DropDescriptionFormat) s_DropDescriptionFormat=RegisterClipboardFormat(CFSTR_DROPDESCRIPTION);
 	s_bNoCommonFolders=(SHRestricted(REST_NOCOMMONGROUPS)!=0);
 	s_bNoRun=(SHRestricted(REST_NORUN)!=0);
 	s_bNoClose=(SHRestricted(REST_NOCLOSE)!=0);
@@ -8120,13 +8131,13 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 	CAbsolutePidl path1;
 	CAbsolutePidl path2;
 	s_PinFolder.Empty();
+	CComString startMenuPath;
 	if (bAllPrograms || GetSettingInt(L"PinnedPrograms")==PINNED_PROGRAMS_FAST)
 	{
 		ShGetKnownFolderIDList(FOLDERID_StartMenu,&path1);
-		CComString pPath;
-		ShGetKnownFolderPath(FOLDERID_StartMenu,&pPath);
-		if (pPath)
-			s_PinFolder=pPath;
+		ShGetKnownFolderPath(FOLDERID_StartMenu,&startMenuPath);
+		if (startMenuPath)
+			s_PinFolder=startMenuPath;
 		if (!s_bNoCommonFolders)
 			ShGetKnownFolderIDList(FOLDERID_CommonStartMenu,&path2);
 	}
@@ -8158,16 +8169,21 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 			else if (!bShortcut)
 				DeleteFile(path);
 		}
-		CComString pPath;
-		ShGetKnownFolderPath(FOLDERID_StartMenu,&pPath);
-		Sprintf(path,_countof(path),L"%s\\" STARTSCREEN_COMMAND,(const wchar_t*)pPath);
-		if (GetFileAttributes(path)==INVALID_FILE_ATTRIBUTES)
+		// Reuse only within this opening; a later opening still discovers
+		// a redirected Start Menu folder or newly added shortcuts.
+		if (!startMenuPath)
+			ShGetKnownFolderPath(FOLDERID_StartMenu,&startMenuPath);
+		if (startMenuPath)
 		{
-			if (!bPinned && bShortcut)
-				CreateStartScreenFile(path);
+			Sprintf(path,_countof(path),L"%s\\" STARTSCREEN_COMMAND,(const wchar_t*)startMenuPath);
+			if (GetFileAttributes(path)==INVALID_FILE_ATTRIBUTES)
+			{
+				if (!bPinned && bShortcut)
+					CreateStartScreenFile(path);
+			}
+			else if (bPinned || !bShortcut)
+				DeleteFile(path);
 		}
-		else if (bPinned || !bShortcut)
-			DeleteFile(path);
 	}
 
 	int options=CONTAINER_PROGRAMS|CONTAINER_DRAG|CONTAINER_DROP;

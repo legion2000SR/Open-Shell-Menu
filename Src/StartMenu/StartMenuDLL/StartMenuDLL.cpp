@@ -1863,6 +1863,7 @@ static BOOL CALLBACK FindMaximisedMonitors( HWND window, LPARAM data )
 
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear );
 static bool g_DynamicTint=false;
+static LONG g_TintGeometryDirty=TRUE;
 
 static void CheckDynamicTint( bool force )
 {
@@ -1874,10 +1875,15 @@ static void CheckDynamicTint( bool force )
 	static bool zoomed=false;
 	static DWORD lastScan=0;
 	static std::vector<HMONITOR> maximised;
+	static POINT previousPoint={};
+	static bool previousCursor=false;
+	static HWND previousMenu=NULL;
+	static size_t previousBarCount=0;
 	HWND active=GetForegroundWindow();
 	bool zoom=active && IsZoomed(active);
 	DWORD now=GetTickCount();
-	if (force || active!=previous || zoom!=zoomed || now-lastScan>=1500)
+	bool scan=force || active!=previous || zoom!=zoomed || now-lastScan>=1500;
+	if (scan)
 	{
 		previous=active;
 		zoomed=zoom;
@@ -1888,9 +1894,20 @@ static void CheckDynamicTint( bool force )
 
 	POINT point={};
 	bool cursor=GetCursorPos(&point)!=FALSE;
-	HMONITOR menu=NULL;
-	if (HWND root=CMenuContainer::GetOpenMenuWindow())
-		menu=MonitorFromWindow(root,MONITOR_DEFAULTTONULL);
+	HWND root=CMenuContainer::GetOpenMenuWindow();
+	// A stationary desktop needs no repeated per-monitor geometry checks.
+	// Keep the periodic full scan and invalidate on taskbar position/DPI/
+	// visibility changes, so auto-hide and display changes still work.
+	bool geometryDirty=InterlockedExchange(&g_TintGeometryDirty,FALSE)!=FALSE;
+	if (!scan && !geometryDirty && root==previousMenu &&
+		previousBarCount==g_TaskbarInfos.size() && cursor==previousCursor &&
+		(!cursor || (point.x==previousPoint.x && point.y==previousPoint.y)))
+		return;
+	previousPoint=point;
+	previousCursor=cursor;
+	previousMenu=root;
+	previousBarCount=g_TaskbarInfos.size();
+	HMONITOR menu=root?MonitorFromWindow(root,MONITOR_DEFAULTTONULL):NULL;
 	for (auto &entry: g_TaskbarInfos)
 	{
 		TaskbarInfo &bar=entry.second;
@@ -2021,6 +2038,12 @@ static void RefreshTaskbarTint( bool clear )
 
 static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )
 {
+	if (uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE ||
+		uMsg==WM_DISPLAYCHANGE || uMsg==WM_SHOWWINDOW || uMsg==WM_NCDESTROY ||
+		(uMsg==WM_WINDOWPOSCHANGED && lParam &&
+		 ((((const WINDOWPOS*)lParam)->flags&(SWP_NOMOVE|SWP_NOSIZE))!=(SWP_NOMOVE|SWP_NOSIZE) ||
+		  (((const WINDOWPOS*)lParam)->flags&(SWP_SHOWWINDOW|SWP_HIDEWINDOW)))))
+		InterlockedExchange(&g_TintGeometryDirty,TRUE);
 	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
 		NativeTemperatureTaskbar::Detach();
 	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_DISPLAYCHANGE || uMsg==WM_DPICHANGED ||

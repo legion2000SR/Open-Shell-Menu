@@ -9,7 +9,8 @@ internal sealed class TemperatureHistory
     private const int Capacity = 3601; // Both endpoints at the fastest (1 s) poll rate.
     internal readonly record struct Sample(long Time, float? Cpu, float? Gpu, int Interval);
     internal static readonly TemperatureHistory Live = new();
-    private readonly Queue<Sample> samples = new(Capacity);
+    private const int InitialCapacity = 64;
+    private readonly Queue<Sample> samples = new(InitialCapacity);
 
     private static float? Valid(float? value) => value is >= 0 and <= 150 ? value : null;
 
@@ -19,13 +20,25 @@ internal sealed class TemperatureHistory
         {
             while (samples.Count >= Capacity || (samples.Count > 0 && now - samples.Peek().Time > WindowMs))
                 samples.Dequeue();
+            // Grow only as readings arrive. At the logical limit, release
+            // the excess from Queue's geometric growth (once, not per poll).
             samples.Enqueue(new(now, Valid(cpu), Valid(gpu), interval));
+            if (samples.Count == Capacity && samples.EnsureCapacity(0) > Capacity)
+                samples.TrimExcess();
         }
     }
 
     internal void Reset()
     {
-        lock (samples) samples.Clear();
+        lock (samples)
+        {
+            samples.Clear();
+            if (samples.EnsureCapacity(0) > InitialCapacity)
+            {
+                samples.TrimExcess();
+                samples.EnsureCapacity(InitialCapacity);
+            }
+        }
     }
 
     internal Sample[] Snapshot(long now, int duration = WindowMs)
@@ -37,6 +50,7 @@ internal sealed class TemperatureHistory
     internal static bool Verify()
     {
         var history = new TemperatureHistory();
+        if (history.samples.EnsureCapacity(0) != InitialCapacity) return false;
         history.Record(0, 42, 50, 2000);
         history.Record(2000, null, 60, 2000);
         history.Record(4000, float.NaN, 151, 2000);
@@ -50,7 +64,8 @@ internal sealed class TemperatureHistory
             if (history.Snapshot(3700000, minutes * 60000).Length != minutes * 60 + 1)
                 return false;
         history.Reset();
-        if (history.Snapshot(3700000).Length != 0) return false;
+        if (history.Snapshot(3700000).Length != 0 ||
+            history.samples.EnsureCapacity(0) != InitialCapacity) return false;
         long now = Environment.TickCount64;
         history.Record(now - 4000, 50, 65, 2000);
         history.Record(now - 2000, null, 67, 2000);
