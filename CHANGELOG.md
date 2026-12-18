@@ -1,10 +1,32 @@
 # Changelog
 
-## Unreleased — Start menu transparency (16 December 2026)
+## v0.0.12 beta — Customisation, monitoring and responsiveness (18 December 2026)
 
-- Add configurable whole-window opacity (50–100%, default 100%) under Menu Look for the Start menu and submenus, including the separate user picture.
-- Preserve the selected opacity through menu animations and use the original rendering path in high-contrast mode or when accessibility detection fails.
-- PR #53: build #391 passed Windows CI; the maintainer reported that transparency worked excellently on their Windows 11 desktop. Other menu styles, skins and accessibility combinations have not been independently verified.
+Changes since v0.0.11, including the user-confirmed Start menu transparency improvement from build #391 and temperature history fix from build #434.
+
+### Highlights
+
+- **Live CPU and GPU temperature history** — open a dedicated graph from either sensor tray icon using the right-click menu or middle-click. Select 5, 15, 30 or 60 minutes, see current/minimum/maximum/average temperatures, copy readings and reset history. Graph colours follow the sensor configuration. Fixed native-window visibility and elevated-helper startup so the graph can reopen reliably.
+- **Optional Everything file search** — integrate the running Everything app for fast file and folder name searches. The integration is disabled by default and falls back to Windows Search if Everything is unavailable.
+- **Dynamic Windows 11 taskbar transparency** — independent desktop, maximised-window, hover and Start-menu profiles for each monitor, with adjustable opacity and tint. Static taskbar opacity, tint and image controls remain available.
+- **Configurable Start menu transparency** — 50–100% opacity across the Start menu, submenus and user picture, with high-contrast fallback.
+- **Refreshed LegionShell appearance** — modern dark Settings and System Information layouts, a themed Start-button context menu, configurable accent colours, updated Aero and Classic Start buttons, and revised English Help.
+
+### Startup, performance and reliability
+
+- Non-blocking Explorer attachment, shorter sign-in retries and improved recovery after Explorer restarts.
+- Fewer redundant shortcut scans, icon-cache lookups, repaints, registry reads and taskbar geometry queries. New shortcuts can still be discovered.
+- Reduced avoidable search allocations, oversized temporary buffer retention and idle sensor work.
+- Continued Windows 11 taskbar, mixed-DPI and multi-monitor improvements, with high-contrast fallbacks.
+
+### Installation and validation
+
+- Windows x64 installer; Windows 11 is the primary target and Windows 10 is the minimum supported OS.
+- User-confirmed temperature history fix in development build #434 on a multi-monitor Windows 11 desktop. The merged master build #435 passed automated Windows compilation, graph-window recovery, installer and upgrade checks. This release is rebuilt and published only after CI succeeds.
+- Performance changes reduce unnecessary work in the source code; no numerical speedup or memory reduction is claimed without matched benchmarks. Broader hardware and live desktop compatibility still require testing.
+- Existing settings are retained during supported upgrades. The installer is not Authenticode-signed; SHA256SUMS.txt is supplied to verify the download.
+
+LegionShell is an independent fork of Classic Shell and Open-Shell, with original attribution and licensing preserved.
 
 ## v0.0.11 beta hotfix — prepared 15 December 2026
 

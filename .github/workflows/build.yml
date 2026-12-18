@@ -124,6 +124,14 @@ jobs:
             $releaseBaseline = 11
             Write-Host "Preparing LegionShell v0.0.11: updater baseline is 11"
           }
+          # Maintainer-approved feature beta; do not offer the installed release again.
+          $featureBetaRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.12]') }}"
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              $featureBetaRequest -eq "true") {
+            $releaseBaseline = 12
+            Write-Host "Preparing LegionShell v0.0.12 beta: updater baseline is 12"
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -165,7 +173,7 @@ jobs:
           } else {
             $finalVersion = $baseVersion
           }
-          
+
           # Export
           "NEW_VERSION=$finalVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Building version: $finalVersion"
@@ -1314,6 +1322,85 @@ jobs:
             LegionShell preserves original Classic Shell and Open-Shell attribution and licensing.
           files: |
             release/LegionShell-v0.0.11-Windows-x64.exe
+            release/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Publish v0.0.12 only for its explicitly approved master merge.
+  publish-legionshell-v012:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.12]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.12-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.12-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish LegionShell v0.0.12 beta
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v0.0.12
+          target_commitish: ${{ github.sha }}
+          name: 'LegionShell v0.0.12 — Customisation, monitoring and responsiveness'
+          draft: false
+          prerelease: true
+          generate_release_notes: false
+          body: |
+            ## LegionShell v0.0.12 — Customisation, monitoring and responsiveness
+
+            This Windows 11-first beta brings together the latest merged LegionShell improvements since v0.0.11.
+
+            ### Highlights
+
+            - **Live CPU and GPU temperature history** — open a dedicated graph from either sensor tray icon using the right-click menu or middle-click. Select 5, 15, 30 or 60 minutes, see current/minimum/maximum/average temperatures, copy readings and reset history. Graph colours follow the sensor configuration. Fixed native-window visibility and elevated-helper startup so the graph can reopen reliably.
+            - **Optional Everything file search** — integrate the running Everything app for fast file and folder name searches. The integration is disabled by default and falls back to Windows Search if Everything is unavailable.
+            - **Dynamic Windows 11 taskbar transparency** — independent desktop, maximised-window, hover and Start-menu profiles for each monitor, with adjustable opacity and tint. Static taskbar opacity, tint and image controls remain available.
+            - **Configurable Start menu transparency** — 50–100% opacity across the Start menu, submenus and user picture, with high-contrast fallback.
+            - **Refreshed LegionShell appearance** — modern dark Settings and System Information layouts, a themed Start-button context menu, configurable accent colours, updated Aero and Classic Start buttons, and revised English Help.
+
+            ### Startup, performance and reliability
+
+            - Non-blocking Explorer attachment, shorter sign-in retries and improved recovery after Explorer restarts.
+            - Fewer redundant shortcut scans, icon-cache lookups, repaints, registry reads and taskbar geometry queries. New shortcuts can still be discovered.
+            - Reduced avoidable search allocations, oversized temporary buffer retention and idle sensor work.
+            - Continued Windows 11 taskbar, mixed-DPI and multi-monitor improvements, with high-contrast fallbacks.
+
+            ### Installation and validation
+
+            - Windows x64 installer; Windows 11 is the primary target and Windows 10 is the minimum supported OS.
+            - User-confirmed temperature history fix in development build #434 on a multi-monitor Windows 11 desktop. The merged master build #435 passed automated Windows compilation, graph-window recovery, installer and upgrade checks. This release is rebuilt and published only after CI succeeds.
+            - Performance changes reduce unnecessary work in the source code; no numerical speedup or memory reduction is claimed without matched benchmarks. Broader hardware and live desktop compatibility still require testing.
+            - Existing settings are retained during supported upgrades. The installer is not Authenticode-signed; SHA256SUMS.txt is supplied to verify the download.
+
+            LegionShell is an independent fork of Classic Shell and Open-Shell, with original attribution and licensing preserved.
+          files: |
+            release/LegionShell-v0.0.12-Windows-x64.exe
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
