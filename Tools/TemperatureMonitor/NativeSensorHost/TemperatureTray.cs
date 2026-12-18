@@ -501,6 +501,46 @@ internal sealed class TemperatureTray : ApplicationContext
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr handle, int command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter,
+        int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowStyle(IntPtr handle, int index);
+
+    private const int SwHide = 0, SwShowNormal = 1, SwShow = 5;
+    private const uint SwpShowWithoutMove = 0x0040 | 0x0001 | 0x0002 | 0x0004 | 0x0010;
+
+    private static bool EnsureHistoryNativeVisible(Form viewer)
+    {
+        // On a hidden-start sensor host, WinForms.Visible can be true while
+        // WS_VISIBLE is still clear. ShowWindow can also consume the process's
+        // initial STARTUPINFO show command on its first call. Explicitly
+        // show the actual HWND, even when WinForms thinks it is already shown.
+        if (IsWindowVisible(viewer.Handle)) return true;
+        LogHistoryWindow(viewer, "native visibility mismatch; restoring");
+        ShowWindow(viewer.Handle, SwShowNormal);
+        if (!IsWindowVisible(viewer.Handle))
+            ShowWindow(viewer.Handle, SwShow);
+        if (!IsWindowVisible(viewer.Handle))
+            SetWindowPos(viewer.Handle, IntPtr.Zero, 0, 0, 0, 0, SwpShowWithoutMove);
+        if (!IsWindowVisible(viewer.Handle))
+        {
+            // Resynchronise WinForms' visible state as a final fallback.
+            viewer.Hide();
+            viewer.Show();
+            ShowWindow(viewer.Handle, SwShow);
+        }
+        bool visible = IsWindowVisible(viewer.Handle);
+        LogHistoryWindow(viewer, visible ? "native visibility restored" : "native visibility restore failed");
+        return visible;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr handle, out HistoryWindowRect rect);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -527,7 +567,8 @@ internal sealed class TemperatureTray : ApplicationContext
         IntPtr hwnd = viewer.Handle;
         bool knownBounds = GetWindowRect(hwnd, out var nativeBounds);
         TemperatureDiagnostics.Log($"Temperature History {action}: hwnd={hwnd}, " +
-            $"visible={IsWindowVisible(hwnd)}, foreground={GetForegroundWindow() == hwnd}, " +
+            $"visible={IsWindowVisible(hwnd)}, managedVisible={viewer.Visible}, " +
+            $"style=0x{GetWindowStyle(hwnd, -16):X8}, foreground={GetForegroundWindow() == hwnd}, " +
             $"cloaked={HistoryCloakState(viewer)}, nativeBounds={(knownBounds ? nativeBounds.ToString() : "unknown")}, " +
             $"managedBounds={viewer.Bounds}, state={viewer.WindowState}");
     }
@@ -542,6 +583,14 @@ internal sealed class TemperatureTray : ApplicationContext
             // Do not pull back a window that the user closed or minimized.
             if (!exiting && viewer.Visible && viewer.WindowState == FormWindowState.Normal)
             {
+                if (!EnsureHistoryNativeVisible(viewer))
+                {
+                    TemperatureDiagnostics.Log("Temperature History is still hidden after native show.");
+                    if (!verifyMenuOnly)
+                        MessageBox.Show("Windows did not make the Temperature History window visible.",
+                            "LegionShell", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
                 viewer.BringToFront();
                 if (GetForegroundWindow() != viewer.Handle)
                     SetForegroundWindow(viewer.Handle);
@@ -604,6 +653,9 @@ internal sealed class TemperatureTray : ApplicationContext
             var primaryArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
             viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
             if (!viewer.Visible) viewer.Show();
+            viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
+            if (!EnsureHistoryNativeVisible(viewer))
+                throw new InvalidOperationException("Windows did not make the Temperature History window visible.");
             viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
             viewer.UpdateOptions(settings);
             viewer.TopMost = true;
@@ -750,6 +802,13 @@ internal sealed class TemperatureTray : ApplicationContext
             PumpHistoryMessages(150);
             history.PerformClick();
             if (!HistoryIsReady("return to primary") || !ReferenceEquals(opened, historyWindow)) return false;
+            // Reproduce the user's diagnostic: native HWND hidden while the
+            // same WinForms form instance remains alive.
+            ShowWindow(opened.Handle, SwHide);
+            if (IsWindowVisible(opened.Handle)) return false;
+            TemperatureDiagnostics.Log($"Temperature History test native hide: managed={opened.Visible}");
+            history.PerformClick();
+            if (!HistoryIsReady("native hidden recovery") || !ReferenceEquals(opened, historyWindow)) return false;
             opened.WindowState = FormWindowState.Minimized;
             if (!OpenHistory(icon, "restore minimized") || !ReferenceEquals(opened, historyWindow)) return false;
             opened.Close();
@@ -1156,7 +1215,9 @@ internal sealed class TemperatureTray : ApplicationContext
                 WorkingDirectory = AppContext.BaseDirectory,
                 UseShellExecute = true,
                 Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden
+                // This is a WinExe. It creates tray icons without showing a
+                // form at startup; SW_HIDE can suppress later user-opened forms.
+                WindowStyle = ProcessWindowStyle.Normal
             });
             if (replacement == null)
                 throw new InvalidOperationException("Windows did not start the elevated monitor.");
