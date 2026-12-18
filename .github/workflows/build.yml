@@ -1326,7 +1326,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Publish v0.0.12 only for its explicitly approved master merge.
+  # Publish v0.0.12 only on an explicitly approved master merge or replacement.
   publish-legionshell-v012:
     if: >-
       github.event_name == 'push' &&
@@ -1337,6 +1337,29 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out approved replacement source
+        if: contains(github.event.head_commit.message, '[replace:legionshell-v0.0.12]')
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Verify the existing release before replacement
+        if: contains(github.event.head_commit.message, '[replace:legionshell-v0.0.12]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          expected='d4dc23a6893e2e407ccc0623e15b580e67de4367'
+          current="$(git ls-remote --refs --tags origin refs/tags/v0.0.12 | cut -f1)"
+          if [[ "$current" != "$expected" && "$current" != "$GITHUB_SHA" ]]; then
+            echo "Release tag changed unexpectedly; refusing to replace it." >&2
+            exit 1
+          fi
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.0.12" --jq .id)"
+          [[ "$release_id" == '488000497' ]]
+          git push --dry-run --force-with-lease="refs/tags/v0.0.12:$current" origin "$GITHUB_SHA:refs/tags/v0.0.12"
+
       - name: Download beta installer from successful master build
         uses: actions/download-artifact@v8
         with:
@@ -1371,6 +1394,8 @@ jobs:
           draft: false
           prerelease: true
           generate_release_notes: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
           body: |
             ## LegionShell v0.0.12 — Customisation, monitoring and responsiveness
 
@@ -1378,6 +1403,7 @@ jobs:
 
             ### Highlights
 
+            - **Branded taskbar icons** — Temperature History and System Information now display the LegionShell shield instead of a generic Windows window icon.
             - **Live CPU and GPU temperature history** — open a dedicated graph from either sensor tray icon using the right-click menu or middle-click. Select 5, 15, 30 or 60 minutes, see current/minimum/maximum/average temperatures, copy readings and reset history. Graph colours follow the sensor configuration. Fixed native-window visibility and elevated-helper startup so the graph can reopen reliably.
             - **Optional Everything file search** — integrate the running Everything app for fast file and folder name searches. The integration is disabled by default and falls back to Windows Search if Everything is unavailable.
             - **Dynamic Windows 11 taskbar transparency** — independent desktop, maximised-window, hover and Start-menu profiles for each monitor, with adjustable opacity and tint. Static taskbar opacity, tint and image controls remain available.
@@ -1394,7 +1420,7 @@ jobs:
             ### Installation and validation
 
             - Windows x64 installer; Windows 11 is the primary target and Windows 10 is the minimum supported OS.
-            - User-confirmed temperature history fix in development build #434 on a multi-monitor Windows 11 desktop. The merged master build #435 passed automated Windows compilation, graph-window recovery, installer and upgrade checks. This release is rebuilt and published only after CI succeeds.
+            - User-confirmed temperature history fix in development build #434 on a multi-monitor Windows 11 desktop. Development build #438 passed native icon checks for both windows, compilation and installer/upgrade tests. The replacement release is rebuilt from master and published only after CI succeeds.
             - Performance changes reduce unnecessary work in the source code; no numerical speedup or memory reduction is claimed without matched benchmarks. Broader hardware and live desktop compatibility still require testing.
             - Existing settings are retained during supported upgrades. The installer is not Authenticode-signed; SHA256SUMS.txt is supplied to verify the download.
 
@@ -1404,3 +1430,24 @@ jobs:
             release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Retarget the release tag to the tested replacement
+        if: contains(github.event.head_commit.message, '[replace:legionshell-v0.0.12]')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          expected='d4dc23a6893e2e407ccc0623e15b580e67de4367'
+          current="$(git ls-remote --refs --tags origin refs/tags/v0.0.12 | cut -f1)"
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            [[ "$current" == "$expected" ]]
+            git push --force-with-lease="refs/tags/v0.0.12:$expected" origin "$GITHUB_SHA:refs/tags/v0.0.12"
+          fi
+          [[ "$(git ls-remote --refs --tags origin refs/tags/v0.0.12 | cut -f1)" == "$GITHUB_SHA" ]]
+          # Verify the existing public release now serves both replacement assets.
+          for file in LegionShell-v0.0.12-Windows-x64.exe SHA256SUMS.txt; do
+            digest="$(sha256sum "release/$file" | cut -d ' ' -f1)"
+            remote="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.0.12" --jq ".assets[] | select(.name == \"$file\") | .digest")"
+            [[ "$remote" == "sha256:$digest" ]]
+          done
