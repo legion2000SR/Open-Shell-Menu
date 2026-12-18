@@ -96,9 +96,10 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
             "Restore missing CPU icon" => "\uE7A7",
             "Refresh temperature tray icons" => "\uE72C",
             "Set up CPU sensor access (PawnIO)..." or
-            "Run temperature monitor as administrator..." => "\uEA18",
+            "Run as Administrator" => "\uEA18",
             "System Information..." => "\uE946",
-            "Open LegionShell Settings" => "\uE713",
+            "Temperature History..." => "\uE9D9",
+            "LegionShell Settings" => "\uE713",
             _ => "\uE739"
         };
         int margin = Px(item, 30);

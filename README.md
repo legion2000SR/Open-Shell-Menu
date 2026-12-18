@@ -98,7 +98,7 @@ Hardware inventory is read-only, stays local and is not transmitted. The single-
 
 ### Live temperature history
 
-Right-click either CPU or GPU tray icon and choose **Temperature History...**. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
+Right-click either CPU or GPU tray icon and choose **Temperature History...**, or middle-click either icon. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
 
 The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Temperature Monitor**.
 
