@@ -6,6 +6,8 @@ Changes since v0.0.11, including the user-confirmed Start menu transparency impr
 
 ### Highlights
 
+- Both Temperature History and System Information display the branded LegionShell taskbar and title-bar icon. Native icon checks passed in build #438.
+
 - **Live CPU and GPU temperature history** — open a dedicated graph from either sensor tray icon using the right-click menu or middle-click. Select 5, 15, 30 or 60 minutes, see current/minimum/maximum/average temperatures, copy readings and reset history. Graph colours follow the sensor configuration. Fixed native-window visibility and elevated-helper startup so the graph can reopen reliably.
 - **Optional Everything file search** — integrate the running Everything app for fast file and folder name searches. The integration is disabled by default and falls back to Windows Search if Everything is unavailable.
 - **Dynamic Windows 11 taskbar transparency** — independent desktop, maximised-window, hover and Start-menu profiles for each monitor, with adjustable opacity and tint. Static taskbar opacity, tint and image controls remain available.
