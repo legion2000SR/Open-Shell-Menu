@@ -11,6 +11,7 @@ using System.Windows.Forms;
 // threads or in the normal temperature polling loop.
 internal sealed class SystemInformationForm : Form
 {
+    private readonly Icon windowIcon;
     private static SystemInformationForm? current;
     private static System.Windows.Forms.Timer? deferredShow;
     private static readonly string HelperBuild =
@@ -156,7 +157,9 @@ internal sealed class SystemInformationForm : Form
         Size = new Size(740, 420);
         if (dark) ApplyDarkStyle();
 
-        ShowIcon = false;
+        windowIcon = LegionShellWindowIcon.Create();
+        Icon = windowIcon;
+        ShowIcon = true;
         ControlBox = true;
         MinimizeBox = true;
         MaximizeBox = true;
@@ -284,6 +287,12 @@ internal sealed class SystemInformationForm : Form
             if (ReferenceEquals(current, this))
                 current = null;
         };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        try { base.Dispose(disposing); }
+        finally { if (disposing) windowIcon?.Dispose(); }
     }
 
     // Build the lightweight window and baseline rows as the tray starts.

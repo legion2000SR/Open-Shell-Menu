@@ -718,7 +718,7 @@ internal sealed class TemperatureTray : ApplicationContext
     // Exercised in CI on an STA Windows Forms UI thread. The previous test
     // only inspected menu text; it never actually invoked the click handler.
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendHistoryWindowMessage(IntPtr hwnd, uint message, UIntPtr buttons, IntPtr position);
+    private static extern IntPtr SendTestWindowMessage(IntPtr hwnd, uint message, UIntPtr buttons, IntPtr position);
 
     internal bool VerifySystemInformationClick()
     {
@@ -762,7 +762,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 && window.ShowIcon && window.Icon != null
                 // WM_GETICON / ICON_BIG: verify a native window icon is
                 // actually assigned, rather than only a managed property.
-                && SendHistoryWindowMessage(window.Handle, 0x007F, new UIntPtr(1u), IntPtr.Zero) != IntPtr.Zero
+                && SendTestWindowMessage(window.Handle, 0x007F, new UIntPtr(1u), IntPtr.Zero) != IntPtr.Zero
                 && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
                 && SystemInformationForm.IsReadyHidden;
             TemperatureDiagnostics.Log($"Temperature History test {phase}: ready={ready}, " +
@@ -790,9 +790,9 @@ internal sealed class TemperatureTray : ApplicationContext
             var position = new IntPtr(point.X | (point.Y << 16));
             // Send mouse messages only to this test process's own popup.
             var handle = popup.Handle;
-            SendHistoryWindowMessage(handle, 0x0200, UIntPtr.Zero, position); // WM_MOUSEMOVE
-            SendHistoryWindowMessage(handle, 0x0201, new UIntPtr(1u), position); // WM_LBUTTONDOWN
-            SendHistoryWindowMessage(handle, 0x0202, UIntPtr.Zero, position); // WM_LBUTTONUP
+            SendTestWindowMessage(handle, 0x0200, UIntPtr.Zero, position); // WM_MOUSEMOVE
+            SendTestWindowMessage(handle, 0x0201, new UIntPtr(1u), position); // WM_LBUTTONDOWN
+            SendTestWindowMessage(handle, 0x0202, UIntPtr.Zero, position); // WM_LBUTTONUP
             Application.DoEvents();
             return HistoryIsReady(phase);
         }
@@ -848,6 +848,8 @@ internal sealed class TemperatureTray : ApplicationContext
                 viewer.Width < 850 && viewer.Height < 570 &&
                 viewer.Text.Contains("System Information", StringComparison.Ordinal) &&
                 viewer.WindowState != FormWindowState.Minimized &&
+                viewer.ShowIcon && viewer.Icon != null &&
+                SendTestWindowMessage(viewer.Handle, 0x007F, new UIntPtr(1u), IntPtr.Zero) != IntPtr.Zero &&
                 !viewer.TopMost; // Temporary Z-order boost must be removed.
             TemperatureDiagnostics.Log("Single-click " + command +
                 ": opened=" + opened + ", delayMs=" + timer.ElapsedMilliseconds +
