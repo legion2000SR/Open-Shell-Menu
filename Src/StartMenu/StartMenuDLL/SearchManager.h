@@ -127,6 +127,7 @@ private:
 		bool bSearchSettings;
 		bool bSearchKeywords;
 		bool bSearchFiles;
+		bool bEverything;
 		bool bSearchMetadata;
 		bool bSearchTypes;
 		bool bSearchSubWord;

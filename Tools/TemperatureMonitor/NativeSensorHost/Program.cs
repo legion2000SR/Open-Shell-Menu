@@ -84,7 +84,7 @@ if (args.Contains("--verify-system-info-copy", StringComparer.OrdinalIgnoreCase)
     bool passed = false;
     var testThread = new Thread(() =>
     {
-        try { passed = SystemInformationForm.VerifySelectedTabCopy(); }
+        try { passed = SystemInformationForm.VerifySelectedTabCopy() && TemperatureHistory.Verify(); }
         catch (Exception error) { TemperatureDiagnostics.Log("Tab copy regression: " + error); }
     });
     testThread.SetApartmentState(ApartmentState.STA);
@@ -99,6 +99,8 @@ if (args.Contains("--verify-system-info-copy", StringComparer.OrdinalIgnoreCase)
 // UI thread so Windows Forms clipboard operations work correctly.
 if (args.Contains("--system-info", StringComparer.OrdinalIgnoreCase))
 {
+    // The tray owns the live sample buffer, including when elevated.
+    if (TemperatureTray.TryShowExistingViewer()) return;
     var uiThread = new Thread(() =>
     {
         try

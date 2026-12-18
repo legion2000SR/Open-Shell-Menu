@@ -3,6 +3,7 @@
 // Confidential information of Ivo Beltchev. Not for disclosure or distribution without prior written consent from the author
 
 #include "stdafx.h"
+#include <algorithm>
 #include "resource.h"
 #include "StartMenuDLL.h"
 #include "NativeTemperatureTaskbar.h"
@@ -320,6 +321,9 @@ static void PruneDestroyedSecondaryTaskbars( void )
 	}
 }
 
+static const UINT_PTR TIMER_DYNAMIC_TINT=0x534E;
+static void CheckDynamicTint( bool force );
+
 class COwnerWindow: public CWindowImpl<COwnerWindow>
 {
 public:
@@ -387,6 +391,11 @@ protected:
 
 	LRESULT OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 	{
+		if (wParam==TIMER_DYNAMIC_TINT)
+		{
+			CheckDynamicTint(false);
+			return 0;
+		}
 		if (wParam!=TIMER_RESCAN_TASKBARS)
 		{
 			bHandled=FALSE;
@@ -1830,6 +1839,73 @@ static void ApplyTaskbarOpacity( TaskbarInfo &bar, int percent )
 	}
 }
 
+enum TintState { TINT_STATIC, TINT_DESKTOP, TINT_MAXIMISED, TINT_HOVER, TINT_MENU };
+
+static TintState SelectTintState( bool menu, bool hover, bool maximised )
+{
+	if (menu) return TINT_MENU;
+	if (hover) return TINT_HOVER;
+	return maximised?TINT_MAXIMISED:TINT_DESKTOP;
+}
+
+static BOOL CALLBACK FindMaximisedMonitors( HWND window, LPARAM data )
+{
+	if (!IsWindowVisible(window) || IsIconic(window) || !IsZoomed(window) ||
+		(GetWindowLong(window,GWL_EXSTYLE)&WS_EX_TOOLWINDOW) || window==GetShellWindow())
+		return TRUE;
+	DWORD cloaked=0;
+	if (SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) && cloaked)
+		return TRUE;
+	HMONITOR monitor=MonitorFromWindow(window,MONITOR_DEFAULTTONULL);
+	if (monitor) reinterpret_cast<std::vector<HMONITOR>*>(data)->push_back(monitor);
+	return TRUE;
+}
+
+static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear );
+static bool g_DynamicTint=false;
+
+static void CheckDynamicTint( bool force )
+{
+	if (!g_DynamicTint || g_TintClosing || GetCurrentThreadId()!=g_TaskbarThreadId) return;
+
+	// Keep the common pointer check cheap. Rescan on foreground changes or
+	// periodically for background windows, moves and virtual desktop changes.
+	static HWND previous=NULL;
+	static bool zoomed=false;
+	static DWORD lastScan=0;
+	static std::vector<HMONITOR> maximised;
+	HWND active=GetForegroundWindow();
+	bool zoom=active && IsZoomed(active);
+	DWORD now=GetTickCount();
+	if (force || active!=previous || zoom!=zoomed || now-lastScan>=1500)
+	{
+		previous=active;
+		zoomed=zoom;
+		lastScan=now;
+		maximised.clear();
+		EnumWindows(FindMaximisedMonitors,reinterpret_cast<LPARAM>(&maximised));
+	}
+
+	POINT point={};
+	bool cursor=GetCursorPos(&point)!=FALSE;
+	HMONITOR menu=NULL;
+	if (HWND root=CMenuContainer::GetOpenMenuWindow())
+		menu=MonitorFromWindow(root,MONITOR_DEFAULTTONULL);
+	for (auto &entry: g_TaskbarInfos)
+	{
+		TaskbarInfo &bar=entry.second;
+		RECT rect;
+		if (!bar.taskBar || !GetWindowRect(bar.taskBar,&rect)) continue;
+		HMONITOR monitor=MonitorFromWindow(bar.taskBar,MONITOR_DEFAULTTONEAREST);
+		bool hover=cursor && PtInRect(&rect,point) && IsWindowVisible(bar.taskBar);
+		bool full=std::find(maximised.begin(),maximised.end(),monitor)!=maximised.end();
+		TintState state=SelectTintState(menu && menu==monitor,hover,full);
+		if (!force && bar.tintState==state) continue;
+		bar.tintState=state;
+		UpdateTaskbarTint(bar,false);
+	}
+}
+
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 {
 	if (!IsWin11() || !bar.taskBar || GetWindowThreadProcessId(bar.taskBar,NULL)!=GetCurrentThreadId())
@@ -1847,7 +1923,10 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 		RemoveTaskbarTint(bar);
 		return;
 	}
-	ApplyTaskbarOpacity(bar,GetSettingInt(L"TaskbarWindowOpacity"));
+	static const wchar_t *const opacityKeys[]={L"TaskbarWindowOpacity",L"TaskbarTintDesktopOpacity",L"TaskbarTintMaxOpacity",L"TaskbarTintHoverOpacity",L"TaskbarTintMenuOpacity"};
+	static const wchar_t *const colorKeys[]={L"TaskbarTintColor",L"TaskbarTintDesktopColor",L"TaskbarTintMaxColor",L"TaskbarTintHoverColor",L"TaskbarTintMenuColor"};
+	int state=g_DynamicTint?bar.tintState:TINT_STATIC;
+	ApplyTaskbarOpacity(bar,GetSettingInt(opacityKeys[state]));
 	BYTE alpha=TaskbarTintAlpha(GetSettingInt(L"TaskbarTintStrength"));
 	if (!alpha || rc.right<=0 || rc.bottom<=0 || rc.right>32768 || rc.bottom>32768 ||
 		(ULONGLONG)rc.right*rc.bottom>8388608)
@@ -1868,7 +1947,7 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 	bool applied=false;
 	if (old && old!=HGDI_ERROR)
 	{
-		SetDCBrushColor(dc,GetSettingInt(L"TaskbarTintColor")&0xffffff);
+		SetDCBrushColor(dc,GetSettingInt(colorKeys[state])&0xffffff);
 		FillRect(dc,&rc,(HBRUSH)GetStockObject(DC_BRUSH));
 		if (g_TintImage)
 		{
@@ -1923,8 +2002,21 @@ static void RefreshTaskbarTint( bool clear )
 		if (*path && !PathIsRelative(path) && !PathIsUNC(path))
 			g_TintImage=LoadImageResource(NULL,path,false,true);
 	}
-	for (auto &entry : g_TaskbarInfos)
-		UpdateTaskbarTint(entry.second,clear);
+	g_DynamicTint=false;
+	if (g_Owner.m_hWnd)
+	{
+		g_Owner.KillTimer(TIMER_DYNAMIC_TINT);
+		if (!clear && !g_TintClosing && GetSettingBool(L"TaskbarTintEnabled") && GetSettingBool(L"TaskbarTintDynamic"))
+			g_DynamicTint=g_Owner.SetTimer(TIMER_DYNAMIC_TINT,180)!=0;
+	}
+	if (g_DynamicTint)
+		CheckDynamicTint(true);
+	else
+		for (auto &entry : g_TaskbarInfos)
+		{
+			entry.second.tintState=TINT_STATIC;
+			UpdateTaskbarTint(entry.second,clear);
+		}
 }
 
 static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )

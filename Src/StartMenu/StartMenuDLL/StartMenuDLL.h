@@ -64,6 +64,7 @@ struct TaskbarInfo
 	bool bCustomLook;
 	HWND tintWindow=NULL;
 	BYTE tintAlpha=255;
+	int tintState=0;
 	bool bReplaceButton; // replace start button with own one
 	bool bHideButton; // hide old start button (if we have own button)
 	bool bRecreatingButton;

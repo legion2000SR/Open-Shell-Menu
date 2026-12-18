@@ -29,6 +29,9 @@ internal sealed class TemperatureTray : ApplicationContext
     private RegisteredWaitHandle? trayShutdownWait;
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
+    private TemperatureHistoryForm? historyWindow;
+    private readonly System.Windows.Forms.Timer historyActivation = new() { Interval = 400 };
+    private readonly bool verifyMenuOnly;
     private readonly Control systemInfoDispatcher = new();
     // Windows 11's Other system tray icons list remembers the first
     // notification-area tooltip (InitialTooltip), separately for each icon.
@@ -151,6 +154,14 @@ internal sealed class TemperatureTray : ApplicationContext
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseSignalHandle(IntPtr handle);
 
+    internal static bool TryShowExistingViewer()
+    {
+        IntPtr handle = OpenSignalEvent(0x0002, false, SystemInfoShowEvent);
+        if (handle == IntPtr.Zero) return false;
+        try { return SignalEvent(handle); }
+        finally { CloseSignalHandle(handle); }
+    }
+
     private static EventWaitHandle CreateUserSignalEvent(string eventName)
     {
         try
@@ -209,6 +220,8 @@ internal sealed class TemperatureTray : ApplicationContext
 
     internal TemperatureTray(int parentPid, bool verifyMenuOnly = false, bool verifyIconsOnly = false)
     {
+        this.verifyMenuOnly = verifyMenuOnly;
+        historyActivation.Tick += (_, _) => CompleteHistoryActivation();
         this.parentPid = parentPid;
         this.verifyIconsOnly = verifyIconsOnly;
         // Windows 11 may remember an old MSI-rollback (.rbf) copy of this
@@ -236,34 +249,37 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
         pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
-        elevateReaderItem = new ToolStripMenuItem("Run temperature monitor as administrator...");
+        elevateReaderItem = new ToolStripMenuItem("Run as Administrator");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        // Like a conventional tray app, make the information viewer easily
-        // discoverable under "Show Window", while retaining the explicit
-        // System Information action for users familiar with older builds.
-        menu.Items.AddRange(new ToolStripItem[]
+        var tools = new ToolStripMenuItem("Monitor options");
+        tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
-            new ToolStripSeparator(),
-            enabledItem, cpuItem, gpuItem,
-            new ToolStripMenuItem("Restore missing CPU icon", null,
-                (_, _) => RestoreCpuIcon()),
-            new ToolStripMenuItem("Refresh temperature tray icons", null,
-                (_, _) => RefreshTrayIcons()),
-            new ToolStripSeparator(), pawnIoItem, elevateReaderItem,
-            new ToolStripSeparator(),
-            new ToolStripMenuItem("System Information...",
-                null, (_, _) => ShowHardwareWindow()),
-            new ToolStripMenuItem("Open LegionShell Settings",
-                null, (_, _) => OpenSettings())
+            new ToolStripSeparator(), cpuItem, gpuItem,
+            new ToolStripMenuItem("Restore missing CPU icon", null, (_, _) => RestoreCpuIcon()),
+            new ToolStripMenuItem("Refresh temperature tray icons", null, (_, _) => RefreshTrayIcons()),
+            pawnIoItem
+        });
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            new ToolStripMenuItem("LegionShell Settings", null, (_, _) => OpenSettings()),
+            new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
+            new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
+            new ToolStripSeparator(), tools, elevateReaderItem, enabledItem
         });
 
         // Both tray icons use this menu. Update colours on demand, without a timer.
-        menu.Opening += (_, _) => TemperatureMenuRenderer.Apply(menu);
+        menu.Opening += (_, _) =>
+        {
+            TemperatureMenuRenderer.Apply(menu);
+            tools.DropDown.Renderer = menu.Renderer;
+            tools.DropDown.BackColor = menu.BackColor;
+            tools.DropDown.ForeColor = menu.ForeColor;
+        };
 
         cpuIcon = new NotifyIcon
         {
@@ -281,6 +297,8 @@ internal sealed class TemperatureTray : ApplicationContext
         // information window; Settings remains available from the menu.
         cpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
         gpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
+        cpuIcon.MouseClick += OnTemperatureClick;
+        gpuIcon.MouseClick += OnTemperatureClick;
 
         // Preconstruct the lightweight System Information UI while the tray
         // starts. No WMI processes are launched and the viewer stays hidden.
@@ -465,6 +483,208 @@ internal sealed class TemperatureTray : ApplicationContext
         finally { CloseSignalHandle(handle); }
     }
 
+    private void OnTemperatureClick(object? sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Middle) ShowTemperatureHistory();
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr handle, int command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter,
+        int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowStyle(IntPtr handle, int index);
+
+    private const int SwHide = 0, SwShowNormal = 1, SwShow = 5;
+    private const uint SwpShowWithoutMove = 0x0040 | 0x0001 | 0x0002 | 0x0004 | 0x0010;
+
+    private static bool EnsureHistoryNativeVisible(Form viewer)
+    {
+        // On a hidden-start sensor host, WinForms.Visible can be true while
+        // WS_VISIBLE is still clear. ShowWindow can also consume the process's
+        // initial STARTUPINFO show command on its first call. Explicitly
+        // show the actual HWND, even when WinForms thinks it is already shown.
+        if (IsWindowVisible(viewer.Handle)) return true;
+        LogHistoryWindow(viewer, "native visibility mismatch; restoring");
+        ShowWindow(viewer.Handle, SwShowNormal);
+        if (!IsWindowVisible(viewer.Handle))
+            ShowWindow(viewer.Handle, SwShow);
+        if (!IsWindowVisible(viewer.Handle))
+            SetWindowPos(viewer.Handle, IntPtr.Zero, 0, 0, 0, 0, SwpShowWithoutMove);
+        if (!IsWindowVisible(viewer.Handle))
+        {
+            // Resynchronise WinForms' visible state as a final fallback.
+            viewer.Hide();
+            viewer.Show();
+            ShowWindow(viewer.Handle, SwShow);
+        }
+        bool visible = IsWindowVisible(viewer.Handle);
+        LogHistoryWindow(viewer, visible ? "native visibility restored" : "native visibility restore failed");
+        return visible;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr handle, out HistoryWindowRect rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HistoryWindowRect
+    {
+        internal int Left, Top, Right, Bottom;
+        public override string ToString() => $"{Left},{Top},{Right},{Bottom}";
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr handle, int attribute, out int value, int size);
+
+    private static int HistoryCloakState(Form viewer)
+    {
+        // DWMWA_CLOAKED identifies a window composed on another virtual
+        // desktop or otherwise hidden by DWM despite WS_VISIBLE.
+        return viewer.IsHandleCreated &&
+            DwmGetWindowAttribute(viewer.Handle, 14, out int value, sizeof(int)) == 0
+            ? value : -1;
+    }
+
+    private static void LogHistoryWindow(Form viewer, string action)
+    {
+        IntPtr hwnd = viewer.Handle;
+        bool knownBounds = GetWindowRect(hwnd, out var nativeBounds);
+        TemperatureDiagnostics.Log($"Temperature History {action}: hwnd={hwnd}, " +
+            $"visible={IsWindowVisible(hwnd)}, managedVisible={viewer.Visible}, " +
+            $"style=0x{GetWindowStyle(hwnd, -16):X8}, foreground={GetForegroundWindow() == hwnd}, " +
+            $"cloaked={HistoryCloakState(viewer)}, nativeBounds={(knownBounds ? nativeBounds.ToString() : "unknown")}, " +
+            $"managedBounds={viewer.Bounds}, state={viewer.WindowState}");
+    }
+
+    private void CompleteHistoryActivation()
+    {
+        historyActivation.Stop();
+        if (historyWindow is not { IsDisposed: false } viewer) return;
+        try
+        {
+            // Allow the shell's NotifyIcon/ToolStrip activation to settle.
+            // Do not pull back a window that the user closed or minimized.
+            if (!exiting && viewer.Visible && viewer.WindowState == FormWindowState.Normal)
+            {
+                if (!EnsureHistoryNativeVisible(viewer))
+                {
+                    TemperatureDiagnostics.Log("Temperature History is still hidden after native show.");
+                    if (!verifyMenuOnly)
+                        MessageBox.Show("Windows did not make the Temperature History window visible.",
+                            "LegionShell", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                viewer.BringToFront();
+                if (GetForegroundWindow() != viewer.Handle)
+                    SetForegroundWindow(viewer.Handle);
+                LogHistoryWindow(viewer, "after menu dismissal");
+            }
+        }
+        finally { if (!viewer.IsDisposed) viewer.TopMost = false; }
+    }
+
+    internal static Rectangle CenterHistoryBounds(Rectangle area, Size size)
+    {
+        int width = Math.Min(area.Width, size.Width);
+        int height = Math.Min(area.Height, size.Height);
+        return new Rectangle(area.Left + (area.Width - width) / 2,
+            area.Top + (area.Height - height) / 2, width, height);
+    }
+
+    private void ShowTemperatureHistory()
+    {
+        if (exiting) return;
+        try
+        {
+            if (menu.Visible) menu.Close();
+            historyActivation.Stop();
+            // Recreate a viewer Windows has cloaked on another virtual desktop.
+            // The actual sensor history belongs to the tray and remains intact.
+            if (historyWindow is { Visible: true, IsDisposed: false } old &&
+                HistoryCloakState(old) > 0)
+            {
+                LogHistoryWindow(old, "cloaked; recreating");
+                old.Dispose();
+                historyWindow = null;
+            }
+            if (historyWindow == null || historyWindow.IsDisposed)
+            {
+                historyWindow = new TemperatureHistoryForm(TemperatureHistory.Live);
+                // Keep the chart and selected period across user closes. The
+                // display tick skips hidden windows. ExitThreadCore disposes it.
+                historyWindow.FormClosing += (sender, e) =>
+                {
+                    if (!exiting && e.CloseReason == CloseReason.UserClosing &&
+                        sender is TemperatureHistoryForm form)
+                    {
+                        e.Cancel = true;
+                        historyActivation.Stop();
+                        form.TopMost = false;
+                        form.Hide();
+                    }
+                };
+            }
+
+            var viewer = historyWindow;
+            // An existing visible window on a different display used to be
+            // considered "already opened" (including screens above the primary
+            // at negative Y). Each explicit tray request returns it to the primary
+            // work area. Apply bounds again after Show, when its DPI is known.
+            if (viewer.WindowState != FormWindowState.Normal)
+                viewer.WindowState = FormWindowState.Normal;
+            viewer.StartPosition = FormStartPosition.Manual;
+            var primaryArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
+            viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
+            if (!viewer.Visible) viewer.Show();
+            viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
+            if (!EnsureHistoryNativeVisible(viewer))
+                throw new InvalidOperationException("Windows did not make the Temperature History window visible.");
+            viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
+            viewer.UpdateOptions(settings);
+            viewer.TopMost = true;
+            viewer.BringToFront();
+            viewer.Activate();
+            SetForegroundWindow(viewer.Handle);
+            viewer.Refresh();
+            LogHistoryWindow(viewer, "initial activation");
+            historyActivation.Start();
+            TemperatureDiagnostics.Log($"Temperature History requested: visible={viewer.Visible}, " +
+                $"state={viewer.WindowState}, bounds={viewer.Bounds}, primaryArea={primaryArea}, " +
+                $"focused={viewer.ContainsFocus}, foreground={Form.ActiveForm == viewer}");
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Temperature History failed: " + error);
+            historyActivation.Stop();
+            historyWindow?.Dispose();
+            historyWindow = null;
+            if (verifyMenuOnly) throw;
+            MessageBox.Show("Could not open Temperature History.\r\n" + error.Message,
+                "LegionShell", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private IEnumerable<ToolStripMenuItem> MenuCommands =>
+        menu.Items.OfType<ToolStripMenuItem>().SelectMany(item =>
+            item.DropDownItems.OfType<ToolStripMenuItem>().Prepend(item));
+
     private static void ShowHardwareWindow()
     {
         try
@@ -486,7 +706,7 @@ internal sealed class TemperatureTray : ApplicationContext
     internal bool HasShowWindowMenu =>
         ReferenceEquals(cpuIcon.ContextMenuStrip, menu) &&
         ReferenceEquals(gpuIcon.ContextMenuStrip, menu) &&
-        menu.Items.OfType<ToolStripMenuItem>()
+        MenuCommands
             .Any(item => item.Text == "Show Window" && item.Enabled);
 
     internal bool HasSystemInformationMenu =>
@@ -497,6 +717,9 @@ internal sealed class TemperatureTray : ApplicationContext
 
     // Exercised in CI on an STA Windows Forms UI thread. The previous test
     // only inspected menu text; it never actually invoked the click handler.
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMenuMouseMessage(IntPtr hwnd, uint message, UIntPtr buttons, IntPtr position);
+
     internal bool VerifySystemInformationClick()
     {
         if (!HasSystemInformationMenu || !HasShowWindowMenu ||
@@ -509,11 +732,98 @@ internal sealed class TemperatureTray : ApplicationContext
             return false;
         }
 
+        var history = MenuCommands.Single(item => item.Text == "Temperature History...");
+        if (CenterHistoryBounds(new Rectangle(0, 0, 3440, 1400), new Size(776, 479)) !=
+            new Rectangle(1332, 460, 776, 479)) return false;
+        long now = Environment.TickCount64;
+        TemperatureHistory.Live.Record(now - 2000, 43, 60, 2000);
+        TemperatureHistory.Live.Record(now, 47, 63, 2000);
+
+        void PumpHistoryMessages(int milliseconds)
+        {
+            var wait = Stopwatch.StartNew();
+            do
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            } while (wait.ElapsedMilliseconds < milliseconds);
+        }
+
+        bool HistoryIsReady(string phase)
+        {
+            var activationWait = Stopwatch.StartNew();
+            while (historyActivation.Enabled && activationWait.ElapsedMilliseconds < 2000)
+                PumpHistoryMessages(20);
+            var window = historyWindow;
+            bool ready = !historyActivation.Enabled && !menu.Visible && window is
+                { Visible: true, IsDisposed: false, TopMost: false, WindowState: FormWindowState.Normal }
+                && (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea.Contains(window.Bounds)
+                && IsWindowVisible(window.Handle) && HistoryCloakState(window) <= 0
+                && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
+                && SystemInformationForm.IsReadyHidden;
+            TemperatureDiagnostics.Log($"Temperature History test {phase}: ready={ready}, " +
+                $"menu={menu.Visible}, timer={historyActivation.Enabled}, " +
+                $"window={window?.Bounds}, state={window?.WindowState}, topmost={window?.TopMost}, " +
+                $"forms={Application.OpenForms.OfType<TemperatureHistoryForm>().Count()}");
+            return ready;
+        }
+
+        bool OpenHistory(NotifyIcon icon, string phase)
+        {
+            // Give the real message pump a chance to finish a move, minimise,
+            // or prior dismissal before simulating the next tray menu.
+            PumpHistoryMessages(150);
+            var popup = icon.ContextMenuStrip!;
+            popup.Show(new Point(40, 40));
+            Application.DoEvents();
+            var bounds = history.Bounds;
+            var point = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+            if (!popup.Visible || popup.GetItemAt(point) != history)
+            {
+                TemperatureDiagnostics.Log($"Temperature History test {phase}: popup unavailable");
+                return false;
+            }
+            var position = new IntPtr(point.X | (point.Y << 16));
+            // Send mouse messages only to this test process's own popup.
+            var handle = popup.Handle;
+            SendMenuMouseMessage(handle, 0x0200, UIntPtr.Zero, position); // WM_MOUSEMOVE
+            SendMenuMouseMessage(handle, 0x0201, new UIntPtr(1u), position); // WM_LBUTTONDOWN
+            SendMenuMouseMessage(handle, 0x0202, UIntPtr.Zero, position); // WM_LBUTTONUP
+            Application.DoEvents();
+            return HistoryIsReady(phase);
+        }
+
+        foreach (var icon in new[] { cpuIcon, gpuIcon, cpuIcon })
+        {
+            if (!OpenHistory(icon, "open") || historyWindow is not { } opened) return false;
+            // Separately exercise the same click action with a visible form
+            // moved to negative coordinates. The monitor may be virtual in CI.
+            opened.Location = new Point(1332, -944);
+            PumpHistoryMessages(150);
+            history.PerformClick();
+            if (!HistoryIsReady("return to primary") || !ReferenceEquals(opened, historyWindow)) return false;
+            // Reproduce the user's diagnostic: native HWND hidden while the
+            // same WinForms form instance remains alive.
+            ShowWindow(opened.Handle, SwHide);
+            if (IsWindowVisible(opened.Handle)) return false;
+            TemperatureDiagnostics.Log($"Temperature History test native hide: managed={opened.Visible}");
+            history.PerformClick();
+            if (!HistoryIsReady("native hidden recovery") || !ReferenceEquals(opened, historyWindow)) return false;
+            opened.WindowState = FormWindowState.Minimized;
+            if (!OpenHistory(icon, "restore minimized") || !ReferenceEquals(opened, historyWindow)) return false;
+            opened.Close();
+            PumpHistoryMessages(150);
+            if (opened.Visible || opened.IsDisposed) return false;
+        }
+        OnTemperatureClick(gpuIcon, new MouseEventArgs(MouseButtons.Middle, 1, 0, 0, 0));
+        if (!HistoryIsReady("middle click") || historyWindow is not { Visible: true } restored) return false;
+        restored.Close();
+
         // Exercise both visible user actions on the actual tray menus, not
         // only the existence of their labels in source.
         foreach (string command in new[] { "Show Window", "System Information..." })
         {
-            var action = menu.Items.OfType<ToolStripMenuItem>()
+            var action = MenuCommands
                 .First(item => item.Text == command);
             // Simulate exactly ONE click for each command. The real menu
             // is dismissed before the form is shown (via one-shot UI timer).
@@ -905,7 +1215,9 @@ internal sealed class TemperatureTray : ApplicationContext
                 WorkingDirectory = AppContext.BaseDirectory,
                 UseShellExecute = true,
                 Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden
+                // This is a WinExe. It creates tray icons without showing a
+                // form at startup; SW_HIDE can suppress later user-opened forms.
+                WindowStyle = ProcessWindowStyle.Normal
             });
             if (replacement == null)
                 throw new InvalidOperationException("Windows did not start the elevated monitor.");
@@ -1039,6 +1351,10 @@ internal sealed class TemperatureTray : ApplicationContext
                     Volatile.Write(ref missingCpuReadings, 0);
                 }
 
+                TemperatureHistory.Live.Record(Environment.TickCount64,
+                    (requestedMask & 1) != 0 ? next.Cpu : null,
+                    (requestedMask & 2) != 0 ? next.Gpu : null,
+                    Math.Clamp(options.RefreshSeconds, 1, 30) * 1000);
                 Volatile.Write(ref latest, next);
                 int delay = requestedMask == 0 ? Timeout.Infinite
                     : Math.Clamp(options.RefreshSeconds, 1, 30) * 1000;
@@ -1096,9 +1412,9 @@ internal sealed class TemperatureTray : ApplicationContext
             !string.IsNullOrWhiteSpace(cpuState) && !string.IsNullOrWhiteSpace(gpuState);
         if (!BothVisible())
             return false;
-        var command = menu.Items.OfType<ToolStripMenuItem>()
+        var command = MenuCommands
             .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
-        var restore = menu.Items.OfType<ToolStripMenuItem>()
+        var restore = MenuCommands
             .FirstOrDefault(item => item.Text == "Restore missing CPU icon");
         if (command == null || restore == null)
             return false;
@@ -1128,7 +1444,7 @@ internal sealed class TemperatureTray : ApplicationContext
         if (previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
             previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds)
             settingsChanged.Set();
-        enabledItem.Checked = settings.Enabled;
+        enabledItem.Text = settings.Enabled ? "Disable Temperature Monitor" : "Enable Temperature Monitor";
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
         cpuItem.Enabled = settings.Enabled;
@@ -1137,6 +1453,7 @@ internal sealed class TemperatureTray : ApplicationContext
         elevateReaderItem.Visible = !isElevated;
         elevateReaderItem.Enabled = !elevationPromptOpen;
 
+        historyWindow?.UpdateOptions(settings);
         var reading = Volatile.Read(ref latest);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
@@ -1302,6 +1619,10 @@ internal sealed class TemperatureTray : ApplicationContext
             trayShutdownWait?.Unregister(null);
             trayShutdownEvent?.Dispose();
             systemInfoDispatcher.Dispose();
+            historyActivation.Stop();
+            historyActivation.Dispose();
+            historyWindow?.Dispose();
+            historyWindow = null;
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;

@@ -250,10 +250,12 @@ internal sealed class SystemInformationForm : Form
             }
             tab.Click += (_, _) => SelectSection(index);
             navigationButtons.Add(tab);
-            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, section == "Motherboard" ? 16f : 12f));
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, TextRenderer.MeasureText(section, tab.Font).Width + 12));
             navigation.Controls.Add(tab, index, 0);
         }
         navigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        int minWidth = navigation.ColumnStyles.Cast<ColumnStyle>().Sum(style => (int)style.Width);
+        MinimumSize = new Size(Math.Max(MinimumSize.Width, minWidth + Width - ClientSize.Width), MinimumSize.Height);
         SelectSection(0);
         // First-show activation must happen AFTER the context menu closes.
         // Merely posting BeginInvoke can run before the shell/notify menu has
@@ -613,9 +615,8 @@ internal sealed class SystemInformationForm : Form
         var displayed = BuildDisplayedEntries(entries);
         foreach (Panel page in sections)
         {
-            if (page.Controls.Count == 0)
+            if (page.Controls.Count == 0 || page.Controls[0] is not ListView list)
                 continue;
-            var list = (ListView)page.Controls[0];
             list.BeginUpdate();
             try
             {

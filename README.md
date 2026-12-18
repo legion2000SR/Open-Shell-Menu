@@ -78,7 +78,7 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
 - **Windows 11 Taskbar Settings labels:** the two separate icons now register under the stable names **CPU Temp** and **GPU Temp** before live hover tooltips update. Windows can retain older `.rbf` rollback-file entries from previous upgrades; see the [monitoring guide](Tools/TemperatureMonitor/README.md#cpu-temp-and-gpu-temp-names-in-windows-11-taskbar-settings).
 - Toggle both icons from the LegionShell Start-button context menu using **Show CPU/GPU temperatures**.
-- Right-click either temperature icon for monitoring controls, **Restore missing CPU icon**, **Refresh temperature tray icons**, **System Information...** and **Open LegionShell Settings**. **Double-click a temperature icon to open System Information**; Settings is available via the right-click command.
+- Right-click either temperature icon for **LegionShell Settings**, **System Information...**, **Temperature History...**, **Monitor options**, administrator access when running unelevated, and **Disable Temperature Monitor**. Monitor options includes sensor controls, CPU icon recovery and tray icon refresh. Double-click either icon for System Information.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
@@ -87,7 +87,7 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 
 The v0.0.11 hotfix adds bounded first-open activation retries, displays each graphics adapter with its driver version without redundant processor rows, and makes **Copy tab** copy only the selected pane.
 
-Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
+Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Monitor options → Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
 
 - **Single-click opening:** the tray process prepares a hidden, lightweight window at startup and opens it after the context menu releases focus. The Start-button command reuses that window when available, including when the sensor helper is elevated, with a standalone fallback. First-click opening was confirmed on a real Windows 11 desktop using development installer **0.0.290**.
 - **Compact window:** starts at approximately **610 × 390 pixels**, fits column widths and selected-tab content within sensible limits, allows user resizing, and shows complete long values in tooltips. The **Close** button or window close control exits the viewer without stopping temperature monitoring.
@@ -95,6 +95,26 @@ Open **System Information...** from the Start-button right-click menu, either te
 - **Low-overhead startup:** only the UI and baseline information are preloaded. Expensive WMI hardware queries start **when the viewer is first opened or refreshed**. These run in isolated worker processes with a four-second per-query deadline and at most three simultaneous queries; failures can show *Unavailable* or *Timed out* instead of freezing the tray.
 
 Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Temperature Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
+
+### Live temperature history
+
+Right-click either CPU or GPU tray icon and choose **Temperature History...**, or middle-click either icon. Each open request returns the window to the primary display so that it remains easy to find, even with multiple monitors. You can move it to any other display after opening it. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
+
+The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Temperature Monitor**.
+
+## Dynamic taskbar transparency
+
+On Windows 11, enable **Settings → Taskbar → Windows 11 taskbar effects → Dynamic taskbar transparency**. Each monitor selects its own state using the same four profiles. The open LegionShell menu takes priority over pointer hover, then a visible maximised window, then the desktop.
+
+Each profile has its own opacity (50–100%) and tint colour. Opacity affects the entire bar, including icons. Tint strength is shared, and a tint image takes precedence over colours. Windows may prevent opacity changes on some taskbar hosts. High contrast overrides effects. Disable dynamic mode to return to your original static settings.
+
+## Optional Everything search
+
+Install and run [Everything by voidtools](https://www.voidtools.com/) in your Windows session. The indexing service alone is insufficient. In LegionShell Settings, enable **Show all settings → Search Box → Search files → Prefer Everything for file and folder names**. This option is off by default.
+
+When enabled, LegionShell sends Start menu search text to the running local Everything app using Windows IPC. It requests up to 32 matches and shows accessible files and folders on fixed local drives under **Everything**. The normal menu result limits still apply. UNC paths and paths of 260 or more characters are skipped. Program search, settings and path completion remain separate.
+
+If Everything is closed, unresponsive or has no usable matches, LegionShell uses its usual Windows Search file results. Content search and category grouping apply to that fallback. **See more results** still uses Windows Search. Turning the option off restores the usual search immediately after applying settings.
 
 ## Install and download
 

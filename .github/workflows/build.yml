@@ -255,7 +255,7 @@ jobs:
           # Verify the actual menus attached to both NotifyIcons. This must
           # fail if the System Information action is missing from the helper,
           # even if the viewer's source file exists in the repository.
-          $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -Wait -PassThru
+          $menuCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-menu' -WindowStyle Hidden -Wait -PassThru
           if ($menuCheck.ExitCode -ne 0) {
             $localLog = Join-Path $env:LOCALAPPDATA 'OpenShell\TemperatureMonitor.log'
             if (Test-Path -LiteralPath $localLog) {
