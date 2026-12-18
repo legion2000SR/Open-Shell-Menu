@@ -20,11 +20,19 @@ internal sealed class SystemInformationForm : Form
     // Use ordinary managed panels and buttons instead of a native tab HWND.
     // Native tab chrome remains light even with owner-drawn tab labels.
     private readonly Panel pages = new() { Dock = DockStyle.Fill };
-    private readonly TableLayoutPanel navigation = new() { Dock = DockStyle.Top, Height = 34, RowCount = 1, ColumnCount = 8, Margin = Padding.Empty, Padding = Padding.Empty };
+    private readonly TableLayoutPanel navigation = new() { Dock = DockStyle.Top, Height = 34, RowCount = 1, ColumnCount = 9, Margin = Padding.Empty, Padding = Padding.Empty };
     private readonly List<Panel> sections = new();
     private readonly List<Button> navigationButtons = new();
     private readonly Dictionary<ListView, Panel> darkHeaders = new();
     private Panel? selectedPage;
+    private readonly TemperatureGraphs graphs = new(TemperatureHistory.Live);
+
+    // Called by the existing UI tick. No chart timer or second sensor reader.
+    internal static void UpdateHistory(MonitorOptions settings)
+    {
+        if (current is { IsDisposed: false } viewer)
+            viewer.graphs.UpdateOptions(settings);
+    }
     private static readonly Color Canvas = Color.FromArgb(18, 18, 20);
     private static readonly Color Surface = Color.FromArgb(29, 29, 32);
     private static readonly Color Ink = Color.FromArgb(235, 235, 239);
@@ -190,39 +198,47 @@ internal sealed class SystemInformationForm : Form
         foreach (string section in new[]
         {
             "Overview", "Processor", "Graphics", "Memory", "Motherboard",
-            "Storage", "Windows", "Network"
+            "Storage", "Windows", "Network", "History"
         })
         {
             var page = new Panel { Text = section, Dock = DockStyle.Fill, Visible = false, Padding = new Padding(8) };
-            var list = new ListView
+            if (section == "History")
             {
-                Dock = DockStyle.Fill,
-                View = View.Details,
-                FullRowSelect = true,
-                GridLines = true,
-                HideSelection = false,
-                ShowItemToolTips = true
-            };
-            if (dark) { page.BackColor = Surface; page.ForeColor = Ink; StyleList(list); }
-            list.Columns.Add("Property", 175);
-            list.Columns.Add("Value", 350);
-            page.Controls.Add(list);
-            if (dark)
+                page.BackColor = graphs.BackColor;
+                page.Controls.Add(graphs);
+            }
+            else
             {
-                var header = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Canvas };
-                header.Paint += (_, e) =>
+                var list = new ListView
                 {
-                    int split = list.Columns[0].Width;
-                    TextRenderer.DrawText(e.Graphics, "Property", list.Font,
-                        new Rectangle(6, 0, Math.Max(0, split - 12), header.Height), Muted,
-                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                    TextRenderer.DrawText(e.Graphics, "Value", list.Font,
-                        new Rectangle(split + 6, 0, Math.Max(0, header.Width - split - 12), header.Height), Muted,
-                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    Dock = DockStyle.Fill,
+                    View = View.Details,
+                    FullRowSelect = true,
+                    GridLines = true,
+                    HideSelection = false,
+                    ShowItemToolTips = true
                 };
-                page.Controls.Add(header);
-                darkHeaders.Add(list, header);
-                list.SizeChanged += (_, _) => FillValueColumn(list);
+                if (dark) { page.BackColor = Surface; page.ForeColor = Ink; StyleList(list); }
+                list.Columns.Add("Property", 175);
+                list.Columns.Add("Value", 350);
+                page.Controls.Add(list);
+                if (dark)
+                {
+                    var header = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Canvas };
+                    header.Paint += (_, e) =>
+                    {
+                        int split = list.Columns[0].Width;
+                        TextRenderer.DrawText(e.Graphics, "Property", list.Font,
+                            new Rectangle(6, 0, Math.Max(0, split - 12), header.Height), Muted,
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                        TextRenderer.DrawText(e.Graphics, "Value", list.Font,
+                            new Rectangle(split + 6, 0, Math.Max(0, header.Width - split - 12), header.Height), Muted,
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                    };
+                    page.Controls.Add(header);
+                    darkHeaders.Add(list, header);
+                    list.SizeChanged += (_, _) => FillValueColumn(list);
+                }
             }
             int index = sections.Count;
             sections.Add(page);
@@ -250,10 +266,12 @@ internal sealed class SystemInformationForm : Form
             }
             tab.Click += (_, _) => SelectSection(index);
             navigationButtons.Add(tab);
-            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, section == "Motherboard" ? 16f : 12f));
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, TextRenderer.MeasureText(section, tab.Font).Width + 12));
             navigation.Controls.Add(tab, index, 0);
         }
         navigation.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        int minWidth = navigation.ColumnStyles.Cast<ColumnStyle>().Sum(style => (int)style.Width);
+        MinimumSize = new Size(Math.Max(MinimumSize.Width, minWidth + Width - ClientSize.Width), MinimumSize.Height);
         SelectSection(0);
         // First-show activation must happen AFTER the context menu closes.
         // Merely posting BeginInvoke can run before the shell/notify menu has
@@ -613,9 +631,8 @@ internal sealed class SystemInformationForm : Form
         var displayed = BuildDisplayedEntries(entries);
         foreach (Panel page in sections)
         {
-            if (page.Controls.Count == 0)
+            if (page.Controls.Count == 0 || page.Controls[0] is not ListView list)
                 continue;
-            var list = (ListView)page.Controls[0];
             list.BeginUpdate();
             try
             {
@@ -777,7 +794,9 @@ internal sealed class SystemInformationForm : Form
     private static string FormatTab(Panel page)
     {
         var lines = new List<string> { "LegionShell - System Information", "[" + page.Text + "]" };
-        if (page.Controls.Count > 0 && page.Controls[0] is ListView list)
+        if (page.Controls.Count > 0 && page.Controls[0] is TemperatureGraphs chart)
+            lines.Add(chart.CopyText());
+        else if (page.Controls.Count > 0 && page.Controls[0] is ListView list)
             foreach (ListViewItem item in list.Items)
                 if (item.SubItems.Count > 1)
                     lines.Add(item.Text + ": " + item.SubItems[1].Text);
@@ -812,6 +831,19 @@ internal sealed class SystemInformationForm : Form
         });
         viewer.SelectSection(viewer.sections.FindIndex(p => p.Text == "Graphics"));
         string copied = FormatTab(viewer.selectedPage!);
+        viewer.SelectSection(viewer.sections.FindIndex(p => p.Text == "History"));
+        if (!TemperatureHistory.Verify() || !FormatTab(viewer.selectedPage!).Contains("Seconds ago"))
+            return false;
+        var test = new TemperatureHistory();
+        long now = Environment.TickCount64;
+        test.Record(now - 4000, 50, 65, 2000);
+        test.Record(now - 2000, null, 67, 2000);
+        test.Record(now, 53, 63, 2000);
+        using var chart = new TemperatureGraphs(test) { Size = new Size(680, 250) };
+        using var bitmap = new Bitmap(680, 250);
+        chart.DrawToBitmap(bitmap, chart.ClientRectangle);
+        if (!chart.CopyText().Contains("N/A\t67") || !chart.CopyText().Contains("53\t63"))
+            return false;
         return copied.Contains("[Graphics]") &&
             copied.Contains("Graphics adapter: Test GPU") &&
             copied.Contains("Driver version: 1.2.3") &&

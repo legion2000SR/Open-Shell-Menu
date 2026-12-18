@@ -151,6 +151,14 @@ internal sealed class TemperatureTray : ApplicationContext
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseSignalHandle(IntPtr handle);
 
+    internal static bool TryShowExistingViewer()
+    {
+        IntPtr handle = OpenSignalEvent(0x0002, false, SystemInfoShowEvent);
+        if (handle == IntPtr.Zero) return false;
+        try { return SignalEvent(handle); }
+        finally { CloseSignalHandle(handle); }
+    }
+
     private static EventWaitHandle CreateUserSignalEvent(string eventName)
     {
         try
@@ -1039,6 +1047,10 @@ internal sealed class TemperatureTray : ApplicationContext
                     Volatile.Write(ref missingCpuReadings, 0);
                 }
 
+                TemperatureHistory.Live.Record(Environment.TickCount64,
+                    (requestedMask & 1) != 0 ? next.Cpu : null,
+                    (requestedMask & 2) != 0 ? next.Gpu : null,
+                    Math.Clamp(options.RefreshSeconds, 1, 30) * 1000);
                 Volatile.Write(ref latest, next);
                 int delay = requestedMask == 0 ? Timeout.Infinite
                     : Math.Clamp(options.RefreshSeconds, 1, 30) * 1000;
@@ -1137,6 +1149,7 @@ internal sealed class TemperatureTray : ApplicationContext
         elevateReaderItem.Visible = !isElevated;
         elevateReaderItem.Enabled = !elevationPromptOpen;
 
+        SystemInformationForm.UpdateHistory(settings);
         var reading = Volatile.Read(ref latest);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.

@@ -96,6 +96,12 @@ Open **System Information...** from the Start-button right-click menu, either te
 
 Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Temperature Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
 
+### Live temperature history
+
+Open **System Information → History** from either temperature tray icon, the Start-button menu or the installed shortcut. The graphs show the last five minutes of CPU and GPU temperatures, with current, minimum and maximum values in °C. **Copy tab** copies the time series as tab-separated text.
+
+The tray keeps up to 320 samples in memory using its existing refresh interval. Closing the viewer keeps the history. Restarting the monitor clears it. Missing readings and long pauses leave gaps. The charts follow the sensor colours in **Settings → Temperature Monitor**. Enable the monitor and the individual sensors there to collect readings. A standalone viewer without a running monitor can still display hardware information.
+
 ## Dynamic taskbar transparency
 
 On Windows 11, enable **Settings → Taskbar → Windows 11 taskbar effects → Dynamic taskbar transparency**. Each monitor selects its own state using the same four profiles. The open LegionShell menu takes priority over pointer hover, then a visible maximised window, then the desktop.
