@@ -195,6 +195,7 @@ internal sealed class TemperatureGraphs : Control
 internal sealed class TemperatureHistoryForm : Form
 {
     private readonly TemperatureGraphs chart;
+    private readonly Icon windowIcon;
     private readonly FlowLayoutPanel toolbar = new()
     {
         Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6)
@@ -219,7 +220,14 @@ internal sealed class TemperatureHistoryForm : Form
         Text = "Temperature History - LegionShell";
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = true;
-        ShowIcon = false;
+        // Provide both title-bar and taskbar icon handles. The helper's own
+        // executable has the same branded icon for shell fallback/grouping.
+        using (var stream = typeof(TemperatureHistoryForm).Assembly.GetManifestResourceStream("LegionShell.AppIcon.ico")
+            ?? throw new InvalidOperationException("LegionShell window icon is missing."))
+        using (var icon = new Icon(stream))
+            windowIcon = (Icon)icon.Clone();
+        Icon = windowIcon;
+        ShowIcon = true;
         MinimumSize = new Size(640, 360);
         ClientSize = new Size(760, 440);
         chart = new TemperatureGraphs(history);
@@ -264,6 +272,12 @@ internal sealed class TemperatureHistoryForm : Form
         });
         Activated += (_, _) => StyleButtons();
         StyleButtons();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        try { base.Dispose(disposing); }
+        finally { if (disposing) windowIcon?.Dispose(); }
     }
 
     private void StyleButtons()

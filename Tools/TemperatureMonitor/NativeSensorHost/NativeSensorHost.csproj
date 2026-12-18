@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../../Src/Setup/OpenShell.ico</ApplicationIcon>
     <TargetFramework>net8.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -17,6 +18,9 @@
     <Company>LegionShell</Company>
     <Description>CPU Temp and GPU Temp notification monitors</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../Src/Setup/OpenShell.ico" LogicalName="LegionShell.AppIcon.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Management" Version="10.0.2" />
