@@ -30,6 +30,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private TemperatureHistoryForm? historyWindow;
+    private readonly System.Windows.Forms.Timer historyActivation = new() { Interval = 400 };
     private readonly bool verifyMenuOnly;
     private readonly Control systemInfoDispatcher = new();
     // Windows 11's Other system tray icons list remembers the first
@@ -220,6 +221,7 @@ internal sealed class TemperatureTray : ApplicationContext
     internal TemperatureTray(int parentPid, bool verifyMenuOnly = false, bool verifyIconsOnly = false)
     {
         this.verifyMenuOnly = verifyMenuOnly;
+        historyActivation.Tick += (_, _) => CompleteHistoryActivation();
         this.parentPid = parentPid;
         this.verifyIconsOnly = verifyIconsOnly;
         // Windows 11 may remember an old MSI-rollback (.rbf) copy of this
@@ -486,6 +488,69 @@ internal sealed class TemperatureTray : ApplicationContext
         if (e.Button == MouseButtons.Middle) ShowTemperatureHistory();
     }
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr handle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr handle, out HistoryWindowRect rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HistoryWindowRect
+    {
+        internal int Left, Top, Right, Bottom;
+        public override string ToString() => $"{Left},{Top},{Right},{Bottom}";
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr handle, int attribute, out int value, int size);
+
+    private static int HistoryCloakState(Form viewer)
+    {
+        // DWMWA_CLOAKED identifies a window composed on another virtual
+        // desktop or otherwise hidden by DWM despite WS_VISIBLE.
+        return viewer.IsHandleCreated &&
+            DwmGetWindowAttribute(viewer.Handle, 14, out int value, sizeof(int)) == 0
+            ? value : -1;
+    }
+
+    private static void LogHistoryWindow(Form viewer, string action)
+    {
+        IntPtr hwnd = viewer.Handle;
+        bool knownBounds = GetWindowRect(hwnd, out var nativeBounds);
+        TemperatureDiagnostics.Log($"Temperature History {action}: hwnd={hwnd}, " +
+            $"visible={IsWindowVisible(hwnd)}, foreground={GetForegroundWindow() == hwnd}, " +
+            $"cloaked={HistoryCloakState(viewer)}, nativeBounds={(knownBounds ? nativeBounds.ToString() : "unknown")}, " +
+            $"managedBounds={viewer.Bounds}, state={viewer.WindowState}");
+    }
+
+    private void CompleteHistoryActivation()
+    {
+        historyActivation.Stop();
+        if (historyWindow is not { IsDisposed: false } viewer) return;
+        try
+        {
+            // Allow the shell's NotifyIcon/ToolStrip activation to settle.
+            // Do not pull back a window that the user closed or minimized.
+            if (!exiting && viewer.Visible && viewer.WindowState == FormWindowState.Normal)
+            {
+                viewer.BringToFront();
+                if (GetForegroundWindow() != viewer.Handle)
+                    SetForegroundWindow(viewer.Handle);
+                LogHistoryWindow(viewer, "after menu dismissal");
+            }
+        }
+        finally { if (!viewer.IsDisposed) viewer.TopMost = false; }
+    }
+
     internal static Rectangle CenterHistoryBounds(Rectangle area, Size size)
     {
         int width = Math.Min(area.Width, size.Width);
@@ -500,6 +565,16 @@ internal sealed class TemperatureTray : ApplicationContext
         try
         {
             if (menu.Visible) menu.Close();
+            historyActivation.Stop();
+            // Recreate a viewer Windows has cloaked on another virtual desktop.
+            // The actual sensor history belongs to the tray and remains intact.
+            if (historyWindow is { Visible: true, IsDisposed: false } old &&
+                HistoryCloakState(old) > 0)
+            {
+                LogHistoryWindow(old, "cloaked; recreating");
+                old.Dispose();
+                historyWindow = null;
+            }
             if (historyWindow == null || historyWindow.IsDisposed)
             {
                 historyWindow = new TemperatureHistoryForm(TemperatureHistory.Live);
@@ -511,6 +586,8 @@ internal sealed class TemperatureTray : ApplicationContext
                         sender is TemperatureHistoryForm form)
                     {
                         e.Cancel = true;
+                        historyActivation.Stop();
+                        form.TopMost = false;
                         form.Hide();
                     }
                 };
@@ -530,13 +607,12 @@ internal sealed class TemperatureTray : ApplicationContext
             viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
             viewer.UpdateOptions(settings);
             viewer.TopMost = true;
-            try
-            {
-                viewer.BringToFront();
-                viewer.Activate();
-            }
-            finally { if (!viewer.IsDisposed) viewer.TopMost = false; }
+            viewer.BringToFront();
+            viewer.Activate();
+            SetForegroundWindow(viewer.Handle);
             viewer.Refresh();
+            LogHistoryWindow(viewer, "initial activation");
+            historyActivation.Start();
             TemperatureDiagnostics.Log($"Temperature History requested: visible={viewer.Visible}, " +
                 $"state={viewer.WindowState}, bounds={viewer.Bounds}, primaryArea={primaryArea}, " +
                 $"focused={viewer.ContainsFocus}, foreground={Form.ActiveForm == viewer}");
@@ -544,6 +620,7 @@ internal sealed class TemperatureTray : ApplicationContext
         catch (Exception error)
         {
             TemperatureDiagnostics.Log("Temperature History failed: " + error);
+            historyActivation.Stop();
             historyWindow?.Dispose();
             historyWindow = null;
             if (verifyMenuOnly) throw;
@@ -626,7 +703,13 @@ internal sealed class TemperatureTray : ApplicationContext
             SendMenuMouseMessage(handle, 0x0201, new UIntPtr(1u), position); // WM_LBUTTONDOWN
             SendMenuMouseMessage(handle, 0x0202, UIntPtr.Zero, position); // WM_LBUTTONUP
             Application.DoEvents();
-            return !popup.Visible && historyWindow is
+            var activationWait = Stopwatch.StartNew();
+            while (historyActivation.Enabled && activationWait.ElapsedMilliseconds < 2000)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+            return !historyActivation.Enabled && !popup.Visible && historyWindow is
                 { Visible: true, IsDisposed: false, TopMost: false, WindowState: FormWindowState.Normal } window
                 && (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea.Contains(window.Bounds)
                 && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
@@ -1449,6 +1532,8 @@ internal sealed class TemperatureTray : ApplicationContext
             trayShutdownWait?.Unregister(null);
             trayShutdownEvent?.Dispose();
             systemInfoDispatcher.Dispose();
+            historyActivation.Stop();
+            historyActivation.Dispose();
             historyWindow?.Dispose();
             historyWindow = null;
             SystemInformationForm.CloseWithTray();
