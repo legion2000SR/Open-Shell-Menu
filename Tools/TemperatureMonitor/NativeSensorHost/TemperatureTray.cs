@@ -259,7 +259,7 @@ internal sealed class TemperatureTray : ApplicationContext
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        var tools = new ToolStripMenuItem("Monitor options");
+        var tools = new ToolStripMenuItem("Monitor Options");
         tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),

@@ -143,7 +143,10 @@ if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
-                    bool valid = tray.VerifySystemInformationClick();
+                    bool glyphsValid = TemperatureMenuRenderer.VerifyCommandGlyphs();
+                    TemperatureDiagnostics.Log("Temperature tray command glyph checks: " +
+                        (glyphsValid ? "passed" : "FAILED"));
+                    bool valid = glyphsValid && tray.VerifySystemInformationClick();
                     TemperatureDiagnostics.Log("System Information tray click self-check: " +
                         (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
                     verificationExitCode = valid ? 0 : 1;

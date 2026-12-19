@@ -2,6 +2,8 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Replace the temperature tray menu's checkbox-style Monitor Options and Enable/Disable commands with DPI-scaled slider and green/red power icons. Actual CPU/GPU checkboxes and Windows high-contrast handling are unchanged.
+
 - Temperature tray settings now use registry change notifications, with an automatic polling fallback; unchanged readings avoid formatting new icon and tooltip strings.
 - Temperature history starts with a small buffer and grows on demand to the existing one-hour limit; resetting history releases the unused allocation.
 - Dynamic taskbar tint skips repeated monitor geometry checks when the cursor, menu and taskbar positions remain unchanged; foreground and periodic maximised-window scans remain active.
