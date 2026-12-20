@@ -757,6 +757,7 @@ jobs:
           $iconCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-icon-optimisation' -Wait -PassThru
           if ($iconCheck.ExitCode -ne 0) { throw "Native icon cache/queue regression failed" }
           Write-Host "NATIVE ICON CACHE, RETIRED BITMAP CLEANUP AND QUEUE VERIFIED"
+          Write-Host "ADAPTIVE ICON EVICTION AND RELOAD VERIFIED"
           $dependencyCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-optional-dependencies' -Wait -PassThru
           if ($dependencyCheck.ExitCode -ne 0) { throw "Installed optional Windows API regression failed" }
           Write-Host "OPTIONAL SYSTEM DLL RESOLUTION VERIFIED (offline, no audio or session change)"

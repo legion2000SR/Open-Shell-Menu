@@ -754,6 +754,101 @@ CItemManager::LoadIconData &CItemManager::GetLoadIconData( void )
 	return m_LoadIconData[0];
 }
 
+// Trim on the menu thread only after the last menu releases its drawing
+// resources. Do not wait for shell extraction, cache serialization or locks.
+void CItemManager::TrimIdleIcons( void )
+{
+	if (!m_bInitialized || m_LoadingStage!=LOAD_LOADING || GetCurrentThreadId()!=m_MainThreadId ||
+		m_ActiveIconLoads.load() || (m_SaveCacheThread && WaitForSingleObject(m_SaveCacheThread,0)!=WAIT_OBJECT_0))
+		return;
+
+	struct TryWrite
+	{
+		SRWLOCK *lock;
+		explicit TryWrite(SRWLOCK *p):lock(TryAcquireSRWLockExclusive(p)?p:NULL) {}
+		~TryWrite() { if (lock) ReleaseSRWLockExclusive(lock); }
+	};
+	TryWrite items(&m_RWLocks[RWLOCK_ITEMS]);
+	if (!items.lock || m_ActiveIconLoads.load()) return;
+	TryWrite icons(&m_RWLocks[RWLOCK_ICONS]);
+	if (!icons.lock) return;
+	// Once we hold both locks a new refresh cannot take a snapshot.
+	// Default graphics are excluded. The normal temporary-icon pass is
+	// responsible for temporary entries and their associated items.
+	MEMORYSTATUSEX memory={sizeof(memory)};
+	bool pressure=GlobalMemoryStatusEx(&memory) && memory.dwMemoryLoad>=85;
+	TrimIconsLocked(pressure?512:1024,pressure?4ULL*1024*1024:8ULL*1024*1024);
+}
+
+void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
+{
+	// A 32-bit pixel estimate based on the configured size avoids a GDI
+	// query per icon. Count also bounds the number of retained GDI objects.
+	auto cost=[this](const IconInfo &icon)->ULONGLONG
+	{
+		ULONGLONG size=GetIconSize(icon.sizeType);
+		return size*size*4;
+	};
+	auto eligible=[](const auto &entry)
+	{
+		return entry.first!=0 && !entry.second.bTemp && entry.second.bitmap;
+	};
+	unsigned count=0;
+	ULONGLONG bytes=0;
+	for (const auto &entry:m_IconInfos)
+		if (eligible(entry))
+		{
+			++count;
+			bytes+=cost(entry.second);
+		}
+	if (count<=maxCount && bytes<=maxBytes) return;
+
+	// Leave 25% headroom so the next few icons do not trigger another sort.
+	using Iterator=decltype(m_IconInfos)::iterator;
+	std::vector<Iterator> oldest;
+	oldest.reserve(count);
+	for (auto it=m_IconInfos.begin();it!=m_IconInfos.end();++it)
+		if (eligible(*it)) oldest.push_back(it);
+	std::sort(oldest.begin(),oldest.end(),[&](Iterator a,Iterator b)
+	{
+		if (a->second.lastPaint!=b->second.lastPaint)
+			return a->second.lastPaint<b->second.lastPaint;
+		return cost(a->second)>cost(b->second);
+	});
+	size_t victims=0;
+	while (victims<oldest.size() && (count>maxCount*3/4 || bytes>maxBytes*3/4))
+	{
+		IconInfo &icon=oldest[victims++]->second;
+		icon.evict=true;
+		bytes-=cost(icon);
+		--count;
+	}
+
+	// Several shortcuts can share one bitmap. Detach every reference
+	// before erasing any node, preserving all non-icon metadata.
+	for (auto &entry:m_ItemInfos)
+	{
+		ItemInfo &item=entry.second;
+		auto reset=[&](const IconInfo *&icon,const IconInfo *fallback,int flag)
+		{
+			if (icon && icon->evict)
+			{
+				icon=fallback;
+				item.validFlags&=~flag;
+			}
+		};
+		reset(item.smallIcon,m_DefaultSmallIcon,INFO_SMALL_ICON);
+		reset(item.largeIcon,m_DefaultLargeIcon,INFO_LARGE_ICON);
+		reset(item.extraLargeIcon,m_DefaultExtraLargeIcon,INFO_EXTRA_LARGE_ICON);
+	}
+	for (size_t i=0;i<victims;i++)
+	{
+		auto it=oldest[i];
+		if (DeleteObject(it->second.bitmap)) m_IconInfos.erase(it);
+		else it->second.evict=false;
+	}
+}
+
 void CItemManager::ResetTempIcons( void )
 {
 	Assert(GetCurrentThreadId()==m_MainThreadId);
@@ -1853,6 +1948,14 @@ CString GetPropertyStoreString( IPropertyStore *pStore, REFPROPERTYKEY key )
 // doesn't require the lock to be held
 void CItemManager::RefreshItemInfo( ItemInfo *pInfo, int refreshFlags, IShellItem *pItem0, bool bHasWriteLock )
 {
+	// A refresh can hold local IconInfo pointers between the read and
+	// publication locks, including while a shell extension is running.
+	struct LoadGuard
+	{
+		std::atomic<unsigned> &count;
+		explicit LoadGuard(std::atomic<unsigned> &value):count(value) { ++count; }
+		~LoadGuard() { --count; }
+	} loading(m_ActiveIconLoads);
 	ItemInfo newInfo;
 
 	{
@@ -3262,8 +3365,71 @@ static bool SkipCacheBitmap( HANDLE file, DWORD bytes )
 		position.QuadPart<=length.QuadPart;
 }
 
+bool CItemManager::VerifyIdleEviction( void )
+{
+	// Use real GDI handles and shared shortcut references in an isolated
+	// cache. No shell calls, changes to user settings, or disk cache writes.
+	CItemManager manager;
+	InitializeSRWLock(&manager.m_RWLocks[RWLOCK_ICONS]);
+	auto add=[&](unsigned key,bool temp)->IconInfo*
+	{
+		IconInfo &icon=manager.m_IconInfos.emplace(key,IconInfo())->second;
+		icon.sizeType=ICON_SIZE_TYPE_EXTRA_LARGE;
+		icon.bTemp=temp;
+		icon.bMetro=false;
+		icon.lastPaint=key;
+		icon.bitmap=CreateBitmap(2,2,1,1,NULL);
+		return &icon;
+	};
+	auto check=[&]()->bool
+	{
+		IconInfo *fallback=add(0,false),*temporary=add(6,true);
+		manager.m_DefaultExtraLargeIcon=fallback;
+		for (unsigned i=1;i<=5;i++) add(i,false);
+		for (const auto &entry:manager.m_IconInfos)
+			if (!entry.second.bitmap) return false;
+		auto &cold=manager.m_IconInfos.find(1)->second;
+		auto &hot=manager.m_IconInfos.find(5)->second;
+		HBITMAP old=cold.bitmap;
+		for (unsigned i=1;i<=2;i++)
+		{
+			ItemInfo &item=manager.m_ItemInfos.emplace(i,ItemInfo())->second;
+			item.extraLargeIcon=&cold;
+			item.validFlags=INFO_LINK|INFO_EXTRA_LARGE_ICON;
+		}
+		manager.TrimIconsLocked(5,~0ULL);
+		if (manager.m_IconInfos.size()!=7) return false;
+		manager.TrimIconsLocked(4,~0ULL);
+		BITMAP removed={};
+		if (manager.m_IconInfos.size()!=5 || manager.m_IconInfos.count(1) ||
+			manager.m_IconInfos.count(2) || !manager.m_IconInfos.count(5) ||
+			!manager.m_IconInfos.count(0) || !manager.m_IconInfos.count(6) ||
+			!temporary->bitmap || !hot.bitmap || GetObject(old,sizeof(removed),&removed)) return false;
+		for (const auto &entry:manager.m_ItemInfos)
+			if (entry.second.extraLargeIcon!=fallback || entry.second.validFlags!=INFO_LINK) return false;
+
+		// Reload the missing size using the production cache insert/lookup.
+		const IconInfo *small=NULL,*large=NULL,*extra=NULL;
+		HBITMAP fresh=CreateBitmap(2,2,1,1,NULL);
+		if (!fresh) return false;
+		manager.StoreInCache(1,NULL,NULL,NULL,fresh,INFO_EXTRA_LARGE_ICON,small,large,extra,false,false);
+		extra=NULL;
+		int flags=INFO_EXTRA_LARGE_ICON;
+		manager.FindInCache(1,flags,small,large,extra);
+		if (flags || !extra || extra->bitmap!=fresh) return false;
+		const ULONGLONG side=manager.GetIconSize(ICON_SIZE_TYPE_EXTRA_LARGE);
+		manager.TrimIconsLocked(100,side*side*4*3);
+		return side && manager.m_IconInfos.size()==4 && manager.m_IconInfos.count(5)==1;
+	};
+	bool ok=check();
+	for (auto &entry:manager.m_IconInfos)
+		if (entry.second.bitmap) DeleteObject(entry.second.bitmap);
+	return ok;
+}
+
 bool CItemManager::VerifyIconOptimisation( void )
 {
+	if (!VerifyIdleEviction()) return false;
 	// Cache limits must not accept corrupt/oversized dimensions or wrap.
 	if (CacheBitmapBytes(16,16)!=1024 || CacheBitmapBytes(0,16) ||
 		CacheBitmapBytes(-1,16) || CacheBitmapBytes(513,16) ||

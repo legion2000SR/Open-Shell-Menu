@@ -33,6 +33,7 @@ public:
 	void Init( void );
 	void Close( void );
 	void ResetTempIcons( void );
+	void TrimIdleIcons( void );
 	void LoadCacheFile( void );
 	void SaveCacheFile( void );
 	void ClearCache( void );
@@ -63,6 +64,11 @@ public:
 		FILETIME timestamp;
 		HBITMAP bitmap; // bitmaps are guaranteed to be valid on the main thread (if the handle is read atomically)
 
+		// Only the menu thread records paint recency. The cache file format
+		// deliberately excludes these process-local fields.
+		mutable ULONGLONG lastPaint=0;
+		void MarkPainted() const { lastPaint=GetTickCount64(); }
+		bool evict=false;
 		void SetPath( const wchar_t *path );
 		const CString &GetPath( void ) const { Assert(RWLock::ThreadHasReadLock(RWLOCK_ICONS)); return PATH; }
 
@@ -355,6 +361,9 @@ private:
 	// bitmaps that were replaced but may still be used by the main thread
 	std::vector<HBITMAP> m_OldBitmaps;
 	void ReleaseRetiredBitmaps( void );
+	std::atomic<unsigned> m_ActiveIconLoads{0};
+	void TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes );
+	static bool VerifyIdleEviction( void );
 
 	const IconInfo *m_DefaultSmallIcon;
 	const IconInfo *m_DefaultLargeIcon;

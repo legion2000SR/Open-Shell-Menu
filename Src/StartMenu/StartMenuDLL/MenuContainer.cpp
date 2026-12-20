@@ -789,6 +789,8 @@ CMenuContainer::~CMenuContainer( void )
 	if (m_SearchIcons)
 		DeleteObject(m_SearchIcons);
 	if (m_pProgramsTree) m_pProgramsTree->Release();
+	// WM_DESTROY can run during drag/drop with other menus still alive.
+	if (s_Menus.empty()) g_ItemManager.TrimIdleIcons();
 }
 
 void CMenuContainer::AddFirstFolder( IShellItem *pFolder, std::vector<MenuItem> &items, int options )
@@ -4746,7 +4748,11 @@ void CMenuContainer::UpdateUserPicture( void )
 		HBITMAP bmp=NULL;
 		int bmpIndex=m_HotItem>=0?m_HotItem:(m_ContextItem>=0?m_ContextItem:m_Submenu);
 		if (bmpIndex>=0 && bmpIndex<m_OriginalCount && bmpIndex<(int)m_Items.size() && m_Items[bmpIndex].column==1 && m_Items[bmpIndex].pItemInfo && m_Items[bmpIndex].pItemInfo->extraLargeIcon)
-			bmp=m_Items[bmpIndex].pItemInfo->extraLargeIcon->bitmap;
+		{
+			const auto *icon=m_Items[bmpIndex].pItemInfo->extraLargeIcon;
+			icon->MarkPainted();
+			bmp=icon->bitmap;
+		}
 		s_UserPicture.StartImageTimer(bmp);
 	}
 }

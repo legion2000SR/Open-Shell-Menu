@@ -2,6 +2,9 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Trim persistent icon bitmaps after the last menu closes, prioritising recently painted icons. Normal thresholds are 1,024 icons or 8 MiB of estimated pixels, reduced to 512 or 4 MiB when Windows reports at least 85% physical memory load. Evict to 75% of the thresholds on overflow. Skip busy caches and retain shortcut metadata, default icons and the existing temporary-icon lifecycle.
+- Remove the unused clean.cmd wrapper, retired Classic IE projects and policy inputs, orphaned English IE help page and unbuilt Windows 7 Classic Copy handler files. Keep translated help still referenced by help projects and legacy uninstall support. Update the standalone policy script to use the current build output paths.
+
 - Pace menu fade and slide animations using a per-animation timer and skip unchanged slide positions. Preserve the configured duration and final frame. Avoid copying the entire menu background on partial left-to-right repaints and use the buffered paint pixels directly for simulated glass.
 - Long, ordered scrolling submenus locate visible rows with binary searches. Retain the original scan for unordered layouts and paint fixed controls separately. Limit search wheel invalidation to the content area. Installed regression checks compare clipped ranges with a full scan of 4,096 rows. Interactive smoothness and latency remain to be measured.
 

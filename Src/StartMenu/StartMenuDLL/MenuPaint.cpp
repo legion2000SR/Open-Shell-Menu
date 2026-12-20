@@ -2308,6 +2308,7 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 			const CItemManager::IconInfo *pIcon=(settings.iconSize==MenuSkin::ICON_SIZE_LARGE)?item.pItemInfo->largeIcon:item.pItemInfo->smallIcon;
 			if (pIcon && pIcon->bitmap)
 			{
+				pIcon->MarkPainted();
 				HBITMAP temp = ColorizeMonochromeImage(pIcon->bitmap, color);
 				HBITMAP bitmap = temp ? temp : pIcon->bitmap;
 
@@ -2896,7 +2897,9 @@ void CProgramsTree::DrawTreeItem( HDC hdc, HDC hsrc, HTREEITEM hItem, const RECT
 
 	if (pItem->pItemInfo1 && pItem->pItemInfo1->smallIcon)
 	{
-		HGDIOBJ bmp0=SelectObject(hsrc,pItem->pItemInfo1->smallIcon->bitmap);
+		const auto *treeIcon=pItem->pItemInfo1->smallIcon;
+		treeIcon->MarkPainted();
+		HGDIOBJ bmp0=SelectObject(hsrc,treeIcon->bitmap);
 		BLENDFUNCTION func={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
 		AlphaBlend(hdc,x,y,iconSize,iconSize,hsrc,0,0,iconSize,iconSize,func);
 		SelectObject(hsrc,bmp0);
