@@ -731,6 +731,9 @@ jobs:
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
           Write-Host "NATIVE SEARCH MATCHING VERIFIED"
+          $iconCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-icon-optimisation' -Wait -PassThru
+          if ($iconCheck.ExitCode -ne 0) { throw "Native icon cache/queue regression failed" }
+          Write-Host "NATIVE ICON CACHE AND QUEUE VERIFIED"
 
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread

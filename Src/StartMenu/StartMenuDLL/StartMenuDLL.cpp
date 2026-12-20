@@ -4824,6 +4824,11 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 	CloseSkinManager(bNohook);
 }
 
+STARTMENUAPI bool DllVerifyIconOptimisation( void )
+{
+	return CItemManager::VerifyIconOptimisation();
+}
+
 STARTMENUAPI bool DllVerifySearchMatching( void )
 {
 	return CSearchManager::VerifySearchMatching();

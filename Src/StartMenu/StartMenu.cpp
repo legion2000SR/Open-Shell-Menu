@@ -608,6 +608,8 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		return VerifyExplorerRecoveryIdentity()?0:1;
 	if (wcscmp(lpstrCmdLine,L"--verify-search-optimisation")==0)
 		return DllVerifySearchMatching()?0:1;
+	if (wcscmp(lpstrCmdLine,L"--verify-icon-optimisation")==0)
+		return DllVerifyIconOptimisation()?0:1;
 /*	CoInitialize(NULL);
 	{
 		CComPtr<IWpnPlatform> pWpnPlatform;

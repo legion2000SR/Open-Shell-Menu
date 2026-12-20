@@ -816,6 +816,10 @@ void CMenuContainer::AddFirstFolder( IShellItem *pFolder, std::vector<MenuItem> 
 		refreshFlags|=CItemManager::INFO_LINK|CItemManager::INFO_METRO;
 	if (options&CONTAINER_NOPATH)
 		refreshFlags|=CItemManager::INFO_NO_PATH;
+	// Keep synchronous icon mode unchanged. For delayed mode collect metadata now;
+	// the paint pass requests only the visible icon sizes.
+	const int deferredIconFlags=GetSettingBool(L"DelayIcons")?(refreshFlags&CItemManager::INFO_ICON):0;
+	refreshFlags&=~deferredIconFlags;
 	while (enumerator.GetNext(pChild,childPidl))
 	{
 		SFGAOF flags=0;
@@ -832,6 +836,7 @@ void CMenuContainer::AddFirstFolder( IShellItem *pFolder, std::vector<MenuItem> 
 			if (ignore && ILIsEqual(childPidl,ignore))
 				continue;
 			item.pItemInfo=g_ItemManager.GetItemInfo(pChild,childPidl,refreshFlags);
+			item.deferredIconFlags=deferredIconFlags;
 			bool bLibrary=_wcsicmp(PathFindExtension(pName),L".library-ms")==0;
 			bool bStartScreen=(
 #ifndef STARTSCREEN_WIN7
@@ -926,6 +931,10 @@ void CMenuContainer::AddSecondFolder( IShellItem *pFolder, std::vector<MenuItem>
 	}
 	if (options&CONTAINER_PROGRAMS)
 		refreshFlags|=CItemManager::INFO_LINK|CItemManager::INFO_METRO;
+	// Keep synchronous icon mode unchanged. For delayed mode collect metadata now;
+	// the paint pass requests only the visible icon sizes.
+	const int deferredIconFlags=GetSettingBool(L"DelayIcons")?(refreshFlags&CItemManager::INFO_ICON):0;
+	refreshFlags&=~deferredIconFlags;
 	while (enumerator.GetNext(pChild,childPidl))
 	{
 		SFGAOF flags=0;
@@ -994,6 +1003,7 @@ void CMenuContainer::AddSecondFolder( IShellItem *pFolder, std::vector<MenuItem>
 				if (!bStartScreen)
 				{
 					item.pItemInfo=g_ItemManager.GetItemInfo(pChild,childPidl,refreshFlags);
+					item.deferredIconFlags=deferredIconFlags;
 
 					if (bLibrary) flags&=~SFGAO_STREAM;
 					item.bLink=(flags&SFGAO_LINK)!=0;

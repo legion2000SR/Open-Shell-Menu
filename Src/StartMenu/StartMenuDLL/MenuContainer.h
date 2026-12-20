@@ -454,6 +454,7 @@ private:
 			pStdItem=NULL;
 			nameHash=0;
 			pItemInfo=NULL;
+			deferredIconFlags=0;
 			drawType=MenuSkin::COLUMN1_ITEM;
 			column=row=0;
 			memset(&itemRect,0,sizeof(itemRect));
@@ -475,6 +476,7 @@ private:
 		CString name;
 		unsigned int nameHash;
 		const CItemManager::ItemInfo *pItemInfo;
+		mutable int deferredIconFlags; // consumed only when the row first enters the paint clip
 		MenuSkin::TItemDrawType drawType;
 		int column;
 		int row;

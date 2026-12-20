@@ -482,17 +482,26 @@ void CItemManager::LoadIconData::Init( void )
 	m_IconSizes[4]=LARGE_ICON_SIZE-2;
 	m_IconSizes[5]=EXTRA_LARGE_ICON_SIZE-2;
 
+	// Only allocate the image-list sizes and WIC factory that a thread uses.
 	for (int i=0;i<_countof(m_TempLists);i++)
-	{
-		m_TempLists[i]=ImageList_Create(m_IconSizes[i],m_IconSizes[i],ILC_COLOR32,0,1);
-		if (m_TempLists[i])
-		{
-			ImageList_SetImageCount(m_TempLists[i],1);
-			HIMAGELIST_QueryInterface(m_TempLists[i],IID_IImageList2,(void**)&m_pTempLists[i]);
-		}
-	}
-	if (FAILED(m_pFactory.CoCreateInstance(CLSID_WICImagingFactory)))
+		m_TempLists[i]=NULL;
+}
+
+void CItemManager::LoadIconData::EnsureFactory( void )
+{
+	if (!m_pFactory && FAILED(m_pFactory.CoCreateInstance(CLSID_WICImagingFactory)))
 		m_pFactory.CoCreateInstance(CLSID_WICImagingFactory1);
+}
+
+void CItemManager::LoadIconData::EnsureTempList( int index )
+{
+	if (m_TempLists[index]) return;
+	m_TempLists[index]=ImageList_Create(m_IconSizes[index],m_IconSizes[index],ILC_COLOR32,0,1);
+	if (m_TempLists[index])
+	{
+		ImageList_SetImageCount(m_TempLists[index],1);
+		HIMAGELIST_QueryInterface(m_TempLists[index],IID_IImageList2,(void**)&m_pTempLists[index]);
+	}
 }
 
 void CItemManager::LoadIconData::Close( void )
@@ -502,6 +511,7 @@ void CItemManager::LoadIconData::Close( void )
 		m_pTempLists[i]=NULL;
 		if (m_TempLists[i])
 			ImageList_Destroy(m_TempLists[i]);
+		m_TempLists[i]=NULL;
 	}
 	m_pFactory=NULL;
 }
@@ -765,18 +775,17 @@ void CItemManager::ResetTempIcons( void )
 		}
 	}
 	{
-		// remove temp items from the queue
-		std::list<ItemInfo*>::iterator it=m_ItemQueue.begin();
-		while (it!=m_ItemQueue.end())
-		{
-			std::list<ItemInfo*>::iterator next=it; ++next;
-			if ((*it)->bTemp)
+		// Both queues can contain an item that is about to be discarded.
+		for (auto queue:{&m_ItemQueue,&m_ItemQueueLow})
+			for (auto it=queue->begin();it!=queue->end();)
 			{
-				Assert(!(*it)->largeIcon && !(*it)->extraLargeIcon && ((*it)->smallIcon==m_DefaultSmallIcon || (*it)->smallIcon->bTemp));
-				m_ItemQueue.erase(it);
+				if ((*it)->bTemp)
+				{
+					(*it)->queuedPriority=0;
+					it=queue->erase(it);
+				}
+				else ++it;
 			}
-			it=next;
-		}
 	}
 
 	int metroFlags=bResetMetro?INFO_METRO:0;
@@ -1245,19 +1254,30 @@ void CItemManager::QueueItemInfo( ItemInfo *pInfo, int refreshFlags )
 	DWORD thread=GetCurrentThreadId();
 	Assert(thread!=m_RefreshInfoThreadId);
 	pInfo->refreshFlags|=refreshFlags&~pInfo->validFlags&(INFO_DATA|INFO_ICON);
-	if (pInfo->refreshFlags)
+	if (!pInfo->refreshFlags) return;
+	const bool interactive=thread!=m_PreloadItemsThreadId;
+	if (interactive) SetEvent(m_StartEvent);
+	if (pInfo->queuedPriority)
 	{
-		std::list<ItemInfo*> &queue=(thread==m_PreloadItemsThreadId)?m_ItemQueueLow:m_ItemQueue;
-		for (std::list<ItemInfo*>::const_iterator it=queue.begin();it!=queue.end();++it)
+		// A visible row must not wait behind the background pre-cache pass.
+		if (interactive && pInfo->queuedPriority==1)
 		{
-			if (*it==pInfo)
-				return;
+			auto it=std::find(m_ItemQueueLow.begin(),m_ItemQueueLow.end(),pInfo);
+			Assert(it!=m_ItemQueueLow.end());
+			if (it!=m_ItemQueueLow.end())
+			{
+				m_ItemQueue.splice(m_ItemQueue.end(),m_ItemQueueLow,it);
+				pInfo->queuedPriority=2;
+			}
 		}
-		queue.push_back(pInfo);
-		SetEvent(m_WorkEvent);
-		if (thread!=m_PreloadItemsThreadId)
-			SetEvent(m_StartEvent);
+		return;
 	}
+	const bool wake=m_ItemQueue.empty() && m_ItemQueueLow.empty();
+	auto &queue=interactive?m_ItemQueue:m_ItemQueueLow;
+	queue.push_back(pInfo);
+	pInfo->queuedPriority=interactive?2:1;
+	// The worker drains both queues before waiting again.
+	if (wake) SetEvent(m_WorkEvent);
 }
 
 void CItemManager::WaitForShortcuts( const POINT &balloonPos )
@@ -2143,6 +2163,7 @@ HBITMAP CItemManager::BitmapFromIcon( HICON hIcon, int iconSize, bool bDestroyIc
 {
 	if (!hIcon) return NULL;
 	LoadIconData &data=GetLoadIconData();
+	data.EnsureFactory();
 	if (!data.m_pFactory)
 	{
 		if (bDestroyIcon)
@@ -2208,6 +2229,7 @@ HICON CItemManager::LoadShellIcon( int index, int iconSize )
 		}
 	}
 	if (sizeIndex==-1) return NULL;
+	data.EnsureTempList(sizeIndex);
 	int listType=0;
 	for (std::vector<std::pair<int,int>>::const_iterator it=m_ListSizes.begin();it!=m_ListSizes.end();++it)
 	{
@@ -2955,12 +2977,38 @@ void CItemManager::PreloadItemsThread( void )
 		if (wait<WAIT_OBJECT_0 || wait>WAIT_OBJECT_0+dirCount-1)
 			break;
 
-		int dir=wait-WAIT_OBJECT_0;
-		dirMask=dirMasks[dir];
-
-		if (!FindNextChangeNotification(handles[dir]))
-			ResetEvent(handles[dir]); // so we don't wake on this event again
-		Sleep(1000); // hopefully whatever file operation is in progress will finish in a second
+		// Collect all changed folders in one bounded debounce window. Keep
+		// the exit event in the wait set so shutdown never waits out a sleep.
+		dirMask=0;
+		auto collect=[&](int dir)
+		{
+			dirMask|=dirMasks[dir];
+			if (!FindNextChangeNotification(handles[dir]))
+			{
+				FindCloseChangeNotification(handles[dir]);
+				--dirCount;
+				handles[dir]=handles[dirCount];
+				dirMasks[dir]=dirMasks[dirCount];
+				handles[dirCount]=m_ExitEvent;
+			}
+		};
+		collect(wait-WAIT_OBJECT_0);
+		const ULONGLONG deadline=GetTickCount64()+1000;
+		bool stop=false;
+		while (dirCount)
+		{
+			const ULONGLONG now=GetTickCount64();
+			if (now>=deadline) break;
+			wait=WaitForMultipleObjects(dirCount+1,handles,FALSE,(DWORD)(deadline-now));
+			if (wait==WAIT_TIMEOUT) break;
+			if (wait<WAIT_OBJECT_0 || wait>=WAIT_OBJECT_0+dirCount)
+			{
+				stop=true;
+				break;
+			}
+			collect(wait-WAIT_OBJECT_0);
+		}
+		if (stop || WaitForSingleObject(m_ExitEvent,0)==WAIT_OBJECT_0) break;
 	}
 	for (int i=0;i<dirCount;i++)
 		FindCloseChangeNotification(handles[i]);
@@ -2984,7 +3032,9 @@ DWORD CALLBACK CItemManager::StaticPreloadItemsThread( void *param )
 
 void CItemManager::RefreshInfoThread( void )
 {
-	WaitForSingleObject(m_StartEvent,REFRESH_DELAY);
+	HANDLE startHandles[]={m_ExitEvent,m_StartEvent};
+	DWORD started=WaitForMultipleObjects(_countof(startHandles),startHandles,FALSE,REFRESH_DELAY);
+	if (started==WAIT_OBJECT_0 || started==WAIT_FAILED) return;
 	bool bRefresh=false;
 	while (1)
 	{
@@ -3016,7 +3066,9 @@ void CItemManager::RefreshInfoThread( void )
 					}
 					else
 						break;
-					refreshFlags=pItemInfo->refreshFlags;
+					pItemInfo->queuedPriority=0;
+					refreshFlags=pItemInfo->refreshFlags&~pItemInfo->validFlags;
+					pItemInfo->refreshFlags=refreshFlags;
 				}
 				if (refreshFlags && pItemInfo->bTemp)
 				{
@@ -3156,26 +3208,134 @@ static bool ReadCacheFile( HANDLE file, CString &data, int len )
 	return true;
 }
 
+// Bounds apply only to persisted bitmap payloads, not shortcut metadata.
+// A cache generated by a larger DPI or a corrupt file must not allocate
+// arbitrary memory or exhaust Explorer's GDI handle quota at startup.
+static const DWORD MAX_CACHE_BITMAP_BYTES=8*1024*1024;
+static const unsigned int MAX_CACHE_BITMAP_COUNT=1024;
+
+static DWORD CacheBitmapBytes( int width, int height )
+{
+	if (width<=0 || height<=0 || width>512 || height>512) return 0;
+	return (DWORD)width*height*4;
+}
+
+static bool FitsIconBudget( DWORD bytes, DWORD resident, unsigned int count )
+{
+	return bytes>0 && resident<=MAX_CACHE_BITMAP_BYTES && bytes<=MAX_CACHE_BITMAP_BYTES-resident && count<MAX_CACHE_BITMAP_COUNT;
+}
+
 static bool ReadCacheFile( HANDLE file, HDC hdc, HBITMAP &data, int width, int height )
 {
-	std::vector<DWORD> bits(width*height);
-	if (bits.empty()) return false;
+	const DWORD size=CacheBitmapBytes(width,height);
+	if (!size) return false;
 	BITMAPINFO bi={0};
 	bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
 	bi.bmiHeader.biWidth=width;
 	bi.bmiHeader.biHeight=height;
 	bi.bmiHeader.biPlanes=1;
 	bi.bmiHeader.biBitCount=32;
-	DWORD q;
-	int size=width*height*4;
-	if (!ReadFile(file,&bits[0],size,&q,NULL) || q!=size)
+	void *bits=NULL;
+	data=CreateDIBSection(hdc,&bi,DIB_RGB_COLORS,&bits,NULL,0);
+	if (!data) return false;
+	DWORD read=0;
+	if (!ReadFile(file,bits,size,&read,NULL) || read!=size)
+	{
+		DeleteObject(data);
+		data=NULL;
 		return false;
-	unsigned int *pBits;
-	data=CreateDIBSection(hdc,&bi,DIB_RGB_COLORS,(void**)&pBits,NULL,0);
-	if (!data)
-		return false;
-	memcpy(pBits,&bits[0],size);
+	}
 	return true;
+}
+
+// Skip cold pixels without reserving storage. Validate the new file offset.
+static bool SkipCacheBitmap( HANDLE file, DWORD bytes )
+{
+	LARGE_INTEGER distance={},position={},length={};
+	distance.QuadPart=bytes;
+	return GetFileSizeEx(file,&length) &&
+		SetFilePointerEx(file,distance,&position,FILE_CURRENT) &&
+		position.QuadPart<=length.QuadPart;
+}
+
+bool CItemManager::VerifyIconOptimisation( void )
+{
+	// Cache limits must not accept corrupt/oversized dimensions or wrap.
+	if (CacheBitmapBytes(16,16)!=1024 || CacheBitmapBytes(0,16) ||
+		CacheBitmapBytes(-1,16) || CacheBitmapBytes(513,16) ||
+		!FitsIconBudget(1024,MAX_CACHE_BITMAP_BYTES-1024,MAX_CACHE_BITMAP_COUNT-1) ||
+		FitsIconBudget(1024,MAX_CACHE_BITMAP_BYTES-1,0) ||
+		FitsIconBudget(1024,0,MAX_CACHE_BITMAP_COUNT) ||
+		FitsIconBudget(1024,MAX_CACHE_BITMAP_BYTES+1,0))
+		return false;
+
+	// Read actual DIB pixels directly and reject a truncated cached image.
+	wchar_t tempDir[MAX_PATH],path[MAX_PATH];
+	const DWORD dirLen=GetTempPath(_countof(tempDir),tempDir);
+	if (!dirLen || dirLen>=_countof(tempDir) || !GetTempFileName(tempDir,L"L2K",0,path)) return false;
+	HANDLE file=CreateFile(path,GENERIC_READ|GENERIC_WRITE,0,NULL,CREATE_ALWAYS,
+		FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,NULL);
+	if (file==INVALID_HANDLE_VALUE) { DeleteFile(path); return false; }
+	DWORD pixels[]={0xff102030,0xff405060,0xff708090,0xffa0b0c0};
+	DWORD written=0;
+	LARGE_INTEGER zero={};
+	HBITMAP bitmap=NULL;
+	bool ok=WriteFile(file,pixels,sizeof(pixels),&written,NULL) && written==sizeof(pixels) &&
+		SetFilePointerEx(file,zero,NULL,FILE_BEGIN) && ReadCacheFile(file,NULL,bitmap,2,2);
+	if (ok)
+	{
+		DIBSECTION dib={};
+		ok=GetObject(bitmap,sizeof(dib),&dib)==sizeof(dib) &&
+			dib.dsBm.bmBits && memcmp(dib.dsBm.bmBits,pixels,sizeof(pixels))==0;
+	}
+	if (bitmap) DeleteObject(bitmap);
+	bitmap=NULL;
+	ok=ok && SetFilePointerEx(file,zero,NULL,FILE_BEGIN) &&
+		!ReadCacheFile(file,NULL,bitmap,3,3) && !bitmap &&
+		SetFilePointerEx(file,zero,NULL,FILE_BEGIN) && SkipCacheBitmap(file,sizeof(pixels)) &&
+		!SkipCacheBitmap(file,1);
+	if (bitmap) DeleteObject(bitmap);
+	CloseHandle(file);
+	if (!ok) return false;
+
+	// Exercise the real queue with no worker or hardware access.
+	CItemManager manager;
+	InitializeSRWLock(&manager.m_RWLocks[RWLOCK_ITEMS]);
+	manager.m_StartEvent=CreateEvent(NULL,TRUE,FALSE,NULL);
+	manager.m_WorkEvent=CreateEvent(NULL,FALSE,FALSE,NULL);
+	if (!manager.m_StartEvent || !manager.m_WorkEvent)
+	{
+		if (manager.m_StartEvent) CloseHandle(manager.m_StartEvent);
+		if (manager.m_WorkEvent) CloseHandle(manager.m_WorkEvent);
+		return false;
+	}
+	ItemInfo a,b,c;
+	{
+		RWLock lock(&manager,true,RWLOCK_ITEMS);
+		manager.m_PreloadItemsThreadId=GetCurrentThreadId();
+		manager.QueueItemInfo(&a,INFO_SMALL_ICON);
+		manager.QueueItemInfo(&a,INFO_LARGE_ICON);
+		ok=manager.m_ItemQueueLow.size()==1 && a.queuedPriority==1 &&
+			a.refreshFlags==(INFO_SMALL_ICON|INFO_LARGE_ICON) &&
+			WaitForSingleObject(manager.m_WorkEvent,0)==WAIT_OBJECT_0 &&
+			WaitForSingleObject(manager.m_WorkEvent,0)==WAIT_TIMEOUT;
+		manager.QueueItemInfo(&b,INFO_SMALL_ICON);
+		ok=ok && manager.m_ItemQueueLow.size()==2 &&
+			WaitForSingleObject(manager.m_WorkEvent,0)==WAIT_TIMEOUT;
+		manager.m_PreloadItemsThreadId=0;
+		manager.QueueItemInfo(&a,INFO_SMALL_ICON);
+		ok=ok && manager.m_ItemQueueLow.size()==1 && manager.m_ItemQueue.size()==1 &&
+			manager.m_ItemQueue.front()==&a && a.queuedPriority==2 &&
+			WaitForSingleObject(manager.m_StartEvent,0)==WAIT_OBJECT_0;
+		manager.QueueItemInfo(&a,INFO_SMALL_ICON);
+		ok=ok && manager.m_ItemQueue.size()==1;
+		c.validFlags=INFO_SMALL_ICON;
+		manager.QueueItemInfo(&c,INFO_SMALL_ICON);
+		ok=ok && c.queuedPriority==0;
+	}
+	CloseHandle(manager.m_StartEvent);
+	CloseHandle(manager.m_WorkEvent);
+	return ok;
 }
 
 static void WriteCacheFile( HANDLE file, DWORD data )
@@ -3286,6 +3446,8 @@ void CItemManager::LoadCacheFile( void )
 			bError=false;
 			tag=ReadCacheFile(file);
 			HDC hdc=CreateCompatibleDC(NULL);
+			DWORD residentBytes=0;
+			unsigned int residentCount=0;
 			while (tag=='ICON')
 			{
 				IconData data;
@@ -3304,7 +3466,11 @@ void CItemManager::LoadCacheFile( void )
 					bError=true;
 					break;
 				}
-				if (size1==SMALL_ICON_SIZE && size2==LARGE_ICON_SIZE && size3==EXTRA_LARGE_ICON_SIZE && CompareModuleTimeStamp(info.PATH,info.timestamp,modules))
+				const DWORD bytes=CacheBitmapBytes(data.bitmapW,data.bitmapH);
+				if (!bytes) { bError=true; break; }
+				if (size1==SMALL_ICON_SIZE && size2==LARGE_ICON_SIZE && size3==EXTRA_LARGE_ICON_SIZE &&
+					FitsIconBudget(bytes,residentBytes,residentCount) &&
+					CompareModuleTimeStamp(info.PATH,info.timestamp,modules))
 				{
 					if (!ReadCacheFile(file,hdc,info.bitmap,data.bitmapW,data.bitmapH))
 					{
@@ -3312,11 +3478,13 @@ void CItemManager::LoadCacheFile( void )
 						break;
 					}
 					remapIcons.push_back(&m_IconInfos.emplace(data.key,info)->second);
+					residentBytes+=bytes;
+					++residentCount;
 				}
 				else
 				{
-					int size=data.bitmapW*data.bitmapH*4;
-					SetFilePointer(file,size,NULL,FILE_CURRENT);
+					if (!SkipCacheBitmap(file,bytes)) { bError=true; break; }
+					// Item metadata remains available; missing icon flags are cleared below.
 					remapIcons.push_back(NULL);
 				}
 				tag=ReadCacheFile(file);
@@ -3606,6 +3774,8 @@ void CItemManager::ClearCache( void )
 	DeleteFile(path);
 
 	m_BlackListInfos10.clear();
+	m_ItemQueue.clear();
+	m_ItemQueueLow.clear();
 	m_ItemInfos.clear();
 	for (std::multimap<unsigned int,IconInfo>::const_iterator it=m_IconInfos.begin();it!=m_IconInfos.end();++it)
 	{

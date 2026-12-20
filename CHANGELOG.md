@@ -2,6 +2,12 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- In delayed-icon mode, ordinary folder menus request icons only when a row enters the paint clip; off-screen entries do not compete with visible ones. Synchronous icon loading remains available, and shortcut metadata discovery is unchanged. Full background icon pre-caching is now opt-in by default (existing explicit settings are respected).
+- Native icon loading allocates per-thread WIC factories and scratch image lists only when used. The existing disk cache retains shortcut metadata but eagerly restores no more than 1,024 bitmaps or 8 MiB of pixel data; remaining icons are loaded on demand. Read bitmap data directly into the DIB and reject malformed/oversized payloads. This is a startup budget, not a hard lifetime cap.
+- Icon refresh requests coalesce per item, promote visible requests ahead of preloading, signal only when work transitions from empty, and skip already resolved flags. Directory changes are coalesced within a bounded one-second event wait that exits promptly on shutdown.
+- Temperature tray refreshes promptly on sensor and registry notifications; parent exit and elevation handoff use registered notifications, with a five-second fallback heartbeat for missed notifications and display changes.
+- Added native DIB/budget/queue and real registry notification regression checks. Interactive icon appearance, cold/warm launch and idle resource measurements remain to be tested on real Windows systems.
+
 - Adaptive temperature polling (enabled by default, optional in settings and tray Monitor Options): retain the configured normal interval whenever readings change, are missing, approach the warning threshold or history is visible; gradually extend cool, stable polling to twice and then three times that interval, capped at ten seconds without shortening longer configured intervals. Changes are detected at the next scheduled sample.
 - Temperature history stores the actual scheduled interval, handles cadence changes when drawing gaps, and estimates average temperatures using interval-weighted readings. The graph remains inactive while closed.
 - Native Start menu search tokenises each query once per result pass, avoids matching settings twice, and indexes exact names for broad result sets rather than scanning all previously accepted program matches. Existing locale-sensitive matching, ranking and application identity checks remain in place.

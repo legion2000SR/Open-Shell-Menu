@@ -105,20 +105,26 @@ internal sealed class MonitorOptions
 }
 
 
-// The UI polls a single event instead of reopening Settings and allocating a
-// complete options snapshot every second. Watch the parent so a settings
-// import/deletion is also observed. Poll normally if the watch cannot arm.
+// Watch the parent so settings imports/deletion are observed. A one-shot
+// registered wait posts an immediate UI update; bounded polling remains as
+// a safety net when registry notifications cannot be armed.
 internal sealed class MonitorSettingsWatcher : IDisposable
 {
     private const string ParentKey = @"Software\OpenShell\StartMenu";
     private const long RetryMs = 30_000;
     private readonly string path;
-    private readonly AutoResetEvent changed = new(false);
+    private readonly ManualResetEvent changed = new(false);
+    private readonly Action? notify;
+    private RegisteredWaitHandle? notificationWait;
     private RegistryKey? key;
     private long nextAttempt;
     private long nextRefresh;
 
-    internal MonitorSettingsWatcher(string path = ParentKey) => this.path = path;
+    internal MonitorSettingsWatcher(string path = ParentKey, Action? notify = null)
+    {
+        this.path = path;
+        this.notify = notify;
+    }
 
     [DllImport("advapi32.dll", ExactSpelling = true)]
     private static extern int RegNotifyChangeKeyValue(SafeRegistryHandle hKey,
@@ -129,15 +135,27 @@ internal sealed class MonitorSettingsWatcher : IDisposable
     {
         try
         {
+            // The manual-reset event is consumed only by the STA. A
+            // one-shot callback is a wakeup hint, never a registry reader.
+            notificationWait?.Unregister(null);
+            notificationWait = null;
+            changed.Reset();
             // REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET.
-            return key != null && RegNotifyChangeKeyValue(key.Handle, true, 5,
-                changed.SafeWaitHandle, true) == 0;
+            if (key == null || RegNotifyChangeKeyValue(key.Handle, true, 5,
+                changed.SafeWaitHandle, true) != 0) return false;
+            if (notify != null)
+                notificationWait = ThreadPool.RegisterWaitForSingleObject(changed,
+                    (_, timedOut) => { if (!timedOut) notify(); },
+                    null, Timeout.Infinite, executeOnlyOnce: true);
+            return true;
         }
         catch (Exception) { return false; }
     }
 
     private void StopWatching()
     {
+        notificationWait?.Unregister(null);
+        notificationWait = null;
         key?.Dispose();
         key = null;
         changed.Reset();
@@ -198,7 +216,15 @@ internal sealed class MonitorSettingsWatcher : IDisposable
             if (!SpinWait.SpinUntil(() => watch.NeedsReload(), 2000)) return false;
             parent.DeleteSubKey("Settings");
             if (!SpinWait.SpinUntil(() => watch.NeedsReload(), 2000)) return false;
-            return watch.NeedsReload(force: true);
+            if (!watch.NeedsReload(force: true)) return false;
+            // Verify the non-polling wakeup path against a real registry key.
+            using var childForEvent = parent.CreateSubKey("Settings");
+            using var notified = new ManualResetEventSlim(false);
+            using var eventWatch = new MonitorSettingsWatcher(path, () => notified.Set());
+            if (!eventWatch.NeedsReload() || eventWatch.key == null) return false;
+            childForEvent.SetValue("TempAdaptivePolling", 0, RegistryValueKind.DWord);
+            return notified.Wait(2000) && eventWatch.NeedsReload() &&
+                !eventWatch.NeedsReload();
         }
         finally { Registry.CurrentUser.DeleteSubKeyTree(path, false); }
     }

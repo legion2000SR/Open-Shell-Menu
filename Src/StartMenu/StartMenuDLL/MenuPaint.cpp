@@ -1800,6 +1800,14 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 			if (!IntersectRect(&q,&drawRect,&itemRect))
 				continue;
 		}
+		// Off-screen rows never queue extraction work. The worker will
+		// repaint visible placeholders when their icons arrive.
+		if (item.pItemInfo && item.deferredIconFlags)
+		{
+			const int flags=item.deferredIconFlags;
+			item.deferredIconFlags=0;
+			g_ItemManager.UpdateItemInfo(item.pItemInfo,flags);
+		}
 
 		bool bHot=(index==m_HotItem || index==m_SubJumpItem || (m_HotItem==-1 && (index==m_Submenu || index==m_ContextItem)));
 		bool bSplit=false;

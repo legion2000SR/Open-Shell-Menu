@@ -26,6 +26,7 @@ STARTMENUAPI void CloseManagers( bool bNohook );
 STARTMENUAPI void WaitDllInitThread( void );
 
 STARTMENUAPI bool DllVerifySearchMatching( void );
+STARTMENUAPI bool DllVerifyIconOptimisation( void );
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name );
 STARTMENUAPI int DllGetSettingInt( const wchar_t *name );
 STARTMENUAPI void DllUpdateSettings( void );
