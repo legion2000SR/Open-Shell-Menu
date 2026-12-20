@@ -306,10 +306,9 @@ internal sealed class TemperatureTray : ApplicationContext
             Text = GpuTrayName,
             ContextMenuStrip = menu
         };
-        // The tray temperature numbers are direct entry points to the
-        // information window; Settings remains available from the menu.
-        cpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
-        gpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
+        // Reserve right-click for the menu, including System Information.
+        cpuIcon.MouseDoubleClick += OnTemperatureDoubleClick;
+        gpuIcon.MouseDoubleClick += OnTemperatureDoubleClick;
         cpuIcon.MouseClick += OnTemperatureClick;
         gpuIcon.MouseClick += OnTemperatureClick;
 
@@ -560,6 +559,11 @@ internal sealed class TemperatureTray : ApplicationContext
         }
         try { return SignalEvent(handle); }
         finally { CloseSignalHandle(handle); }
+    }
+
+    private void OnTemperatureDoubleClick(object? sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) ShowTemperatureHistory();
     }
 
     private void OnTemperatureClick(object? sender, MouseEventArgs e)
@@ -913,6 +917,17 @@ internal sealed class TemperatureTray : ApplicationContext
             opened.Close();
             PumpHistoryMessages(150);
             if (opened.Visible || opened.IsDisposed) return false;
+        }
+        foreach (var icon in new[] { cpuIcon, gpuIcon })
+        {
+            OnTemperatureDoubleClick(icon, new MouseEventArgs(MouseButtons.Right, 2, 0, 0, 0));
+            if (historyWindow?.Visible == true) return false;
+            OnTemperatureDoubleClick(icon, new MouseEventArgs(MouseButtons.Left, 2, 0, 0, 0));
+            if (!HistoryIsReady(icon == cpuIcon ? "CPU double-click" : "GPU double-click") ||
+                historyWindow is not { Visible: true } chart) return false;
+            chart.Close();
+            PumpHistoryMessages(150);
+            if (chart.Visible || chart.IsDisposed) return false;
         }
         OnTemperatureClick(gpuIcon, new MouseEventArgs(MouseButtons.Middle, 1, 0, 0, 0));
         if (!HistoryIsReady("middle click") || historyWindow is not { Visible: true } restored) return false;

@@ -78,7 +78,7 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
 - **Windows 11 Taskbar Settings labels:** the two separate icons now register under the stable names **CPU Temp** and **GPU Temp** before live hover tooltips update. Windows can retain older `.rbf` rollback-file entries from previous upgrades; see the [monitoring guide](Tools/TemperatureMonitor/README.md#cpu-temp-and-gpu-temp-names-in-windows-11-taskbar-settings).
 - Toggle both icons from the LegionShell Start-button context menu using **Show CPU/GPU temperatures**.
-- Right-click either temperature icon for **LegionShell Settings**, **System Information...**, **Temperature History...**, **Monitor options**, administrator access when running unelevated, and **Disable Temperature Monitor**. Monitor options includes sensor controls, CPU icon recovery and tray icon refresh. Double-click either icon for System Information.
+- Right-click either temperature icon for **LegionShell Settings**, **System Information...**, **Temperature History...**, **Monitor options**, administrator access when running unelevated, and **Disable Temperature Monitor**. Monitor options includes sensor controls, CPU icon recovery and tray icon refresh.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
@@ -87,7 +87,7 @@ LegionShell adds **two actual Windows notification-area (system-tray) icons**, o
 
 The v0.0.11 hotfix adds bounded first-open activation retries, displays each graphics adapter with its driver version without redundant processor rows, and makes **Copy tab** copy only the selected pane.
 
-Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Monitor options → Show Window** and double-click. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
+Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Monitor options → Show Window**. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
 
 - **Single-click opening:** the tray process prepares a hidden, lightweight window at startup and opens it after the context menu releases focus. The Start-button command reuses that window when available, including when the sensor helper is elevated, with a standalone fallback. First-click opening was confirmed on a real Windows 11 desktop using development installer **0.0.290**.
 - **Compact window:** starts at approximately **610 × 390 pixels**, fits column widths and selected-tab content within sensible limits, allows user resizing, and shows complete long values in tooltips. The **Close** button or window close control exits the viewer without stopping temperature monitoring.
@@ -98,7 +98,7 @@ Hardware inventory is read-only, stays local and is not transmitted. The single-
 
 ### Live temperature history
 
-Right-click either CPU or GPU tray icon and choose **Temperature History...**, or middle-click either icon. Each open request returns the window to the primary display so that it remains easy to find, even with multiple monitors. You can move it to any other display after opening it. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
+Double-click either CPU or GPU tray icon to open **Temperature History**. You can also middle-click either icon or choose **Temperature History...** from its right-click menu. Each open request returns the window to the primary display so that it remains easy to find, even with multiple monitors. You can move it to any other display after opening it. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
 
 The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Temperature Monitor**.
 

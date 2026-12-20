@@ -2,6 +2,8 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Double-clicking either CPU or GPU tray icon now opens Temperature History. System Information remains available from the right-click menu.
+
 - Adaptive Windows 11 taskbar tint rendering: check at 120 ms during menu/hover/activity, 250 ms after 1.5 seconds of quiet, and 500 ms after five seconds of quiet. Foreground changes, taskbar notifications, menu transitions and the existing thread-local mouse hook wake the scheduler; a bounded timer and periodic maximised-window scan remain as fallbacks.
 - Reuse matching uploaded taskbar tint pixels instead of allocating and uploading an identical bitmap. Track dimensions, colour, strength and image generation; preserve opacity ownership checks, high-contrast handling and child-layer recovery. No persistent extra taskbar-sized DIB. Add an installed deterministic cadence/identity/priority regression; visual and measured resource regressions require interactive Windows testing.
 

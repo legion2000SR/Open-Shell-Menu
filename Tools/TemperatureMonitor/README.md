@@ -54,7 +54,7 @@ The hardware viewer now displays **L2K helper build** and **Running executable**
 **WMI regression test:** `NativeSensorHost.exe --verify-system-info-timeout` creates a deliberately unresponsive worker process and verifies that it is stopped at the deadline. GitHub Actions checks both the staged helper and the helper installed by the x64 MSI. This is a functional reliability test rather than a hardware-compatibility guarantee.
 
 
-**TrayTemps-style access:** Right-click either L2K temperature notification icon and choose **Show Window** (the first option), or **double-click either icon**. Both routes restore and activate our own standalone read-only hardware-information window. The existing **System Information...** command is still supported. Settings remains available from the right-click menu. Unlike TrayTemps, our view currently uses information tabs rather than its separate component-detail popups.
+**Tray shortcuts** — Double-click or middle-click either temperature icon to open **Temperature History**. Right-click either icon and choose **System Information...** or **Monitor Options → Show Window** to open the hardware viewer.
 
 **Updated access (newer builds):** In Windows Start, search for **System Information (LegionShell)** or open **All apps → LegionShell → System Information (LegionShell)**. The installer creates this dedicated shortcut so hardware information is accessible even when a tray-menu entry is not visible. It launches the bundled helper with `--system-info` without starting temperature polling. The shortcut is installed when the **Start Menu folder** installer option is enabled.
 
@@ -95,7 +95,7 @@ size, and the existing warning-colour threshold still applies.
   the temperature exceeds its configured threshold.
 - Right-click a temperature icon to toggle the CPU/GPU readings, enable or
   disable monitoring, or open LegionShell Settings.
-- Double-click a temperature icon to open System Information. Open LegionShell Settings from its right-click menu.
+- Double-click a temperature icon to open Temperature History. Open LegionShell Settings from its right-click menu.
 - On Windows 11, new system-tray icons may first be in the hidden-icons
   overflow menu. Expand the up-arrow and move both temperature icons into
   the visible tray, or use the taskbar's system-tray icon settings.
