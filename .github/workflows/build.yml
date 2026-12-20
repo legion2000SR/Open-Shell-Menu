@@ -290,6 +290,12 @@ jobs:
           # Never wipe HKCU\Control Panel\NotifyIconSettings. Test exact
           # .rbf matching and real backup/delete of a throwaway HKCU fixture;
           # the runner's actual Windows notification history is untouched.
+          $adaptive = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-adaptive-polling' -Wait -PassThru
+          if ($adaptive.ExitCode -ne 0) { throw "Adaptive temperature polling regression failed" }
+          Write-Host "ADAPTIVE TEMPERATURE POLLING VERIFIED"
+
+          $settingsWatch = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-monitor-settings-watch' -Wait -PassThru
+          if ($settingsWatch.ExitCode -ne 0) { throw "Sensor settings notification regression check failed" }
           $historyCheck = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-tray-history' -Wait -PassThru
           if ($historyCheck.ExitCode -ne 0) { throw "LegionShell .rbf taskbar history cleanup did not preserve other apps or live icons" }
           Write-Host "WINDOWS 11 TRAY HISTORY VERIFIED: only stale LegionShell rollback records selected"
@@ -716,6 +722,15 @@ jobs:
             if ($item.Length -le 0) { throw "Installed $candidate is empty" }
             Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
           }
+
+          # Exercise real HWND identities and rejected stale acknowledgements
+          # in a private message-only fixture, without stopping Explorer.
+          $recoveryCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-explorer-recovery' -Wait -PassThru
+          if ($recoveryCheck.ExitCode -ne 0) { throw "Installed Explorer taskbar identity/recovery regression failed" }
+          Write-Host "EXPLORER RECOVERY IDENTITY VERIFIED"
+          $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
+          if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
+          Write-Host "NATIVE SEARCH MATCHING VERIFIED"
 
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread

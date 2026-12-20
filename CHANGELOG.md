@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — additional idle and menu-opening optimisation
+
+- Adaptive temperature polling (enabled by default, optional in settings and tray Monitor Options): retain the configured normal interval whenever readings change, are missing, approach the warning threshold or history is visible; gradually extend cool, stable polling to twice and then three times that interval, capped at ten seconds without shortening longer configured intervals. Changes are detected at the next scheduled sample.
+- Temperature history stores the actual scheduled interval, handles cadence changes when drawing gaps, and estimates average temperatures using interval-weighted readings. The graph remains inactive while closed.
+- Native Start menu search tokenises each query once per result pass, avoids matching settings twice, and indexes exact names for broad result sets rather than scanning all previously accepted program matches. Existing locale-sensitive matching, ranking and application identity checks remain in place.
+- Add automated adaptive-cadence, variable-interval history and native search matching regression checks; real-device power/CPU and search latency measurements remain to be performed.
+
+- Windows 11 Explorer recovery: require a matching, fully attached taskbar HWND/process/thread acknowledgement, ignore stale acknowledgements, and defer explicit menu requests during a shell outage. Reattach a recreated primary taskbar on the existing Explorer GUI thread without duplicating managers or process hooks.
+- Handle delayed secondary taskbars with bounded rescans following display/work-area/taskbar-creation notifications. Discard destroyed tray button handles, close menus anchored to removed taskbars, and fall back to live window geometry if appbar metadata is unavailable.
+- Add an isolated installed-program regression check for taskbar identity and late acknowledgements. Actual Explorer restart, same-process taskbar recreation, and mixed-DPI hot-plug require interactive Windows testing; this check does not restart Explorer.
+
+- Replace the temperature tray menu's checkbox-style Monitor Options and Enable/Disable commands with DPI-scaled slider and green/red power icons. Actual CPU/GPU checkboxes and Windows high-contrast handling are unchanged.
+
+- Temperature tray settings now use registry change notifications, with an automatic polling fallback; unchanged readings avoid formatting new icon and tooltip strings.
+- Temperature history starts with a small buffer and grows on demand to the existing one-hour limit; resetting history releases the unused allocation.
+- Dynamic taskbar tint skips repeated monitor geometry checks when the cursor, menu and taskbar positions remain unchanged; foreground and periodic maximised-window scans remain active.
+- Start menu opening reuses session-stable clipboard format IDs, a per-open Start Menu folder path and a 15-second advisory Windows Update indicator. Actual shutdown actions, policy checks and shortcut discovery are unchanged.
+- Automated regression checks cover settings notifications and history buffer reset. Matched interactive Windows benchmarks remain necessary before claiming numerical improvements.
+
 ## v0.0.12 beta — Customisation, monitoring and responsiveness (18 December 2026)
 
 Changes since v0.0.11, including the user-confirmed Start menu transparency improvement from build #391 and temperature history fix from build #434.

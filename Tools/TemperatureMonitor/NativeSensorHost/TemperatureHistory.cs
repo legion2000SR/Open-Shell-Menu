@@ -9,7 +9,8 @@ internal sealed class TemperatureHistory
     private const int Capacity = 3601; // Both endpoints at the fastest (1 s) poll rate.
     internal readonly record struct Sample(long Time, float? Cpu, float? Gpu, int Interval);
     internal static readonly TemperatureHistory Live = new();
-    private readonly Queue<Sample> samples = new(Capacity);
+    private const int InitialCapacity = 64;
+    private readonly Queue<Sample> samples = new(InitialCapacity);
 
     private static float? Valid(float? value) => value is >= 0 and <= 150 ? value : null;
 
@@ -19,13 +20,25 @@ internal sealed class TemperatureHistory
         {
             while (samples.Count >= Capacity || (samples.Count > 0 && now - samples.Peek().Time > WindowMs))
                 samples.Dequeue();
+            // Grow only as readings arrive. At the logical limit, release
+            // the excess from Queue's geometric growth (once, not per poll).
             samples.Enqueue(new(now, Valid(cpu), Valid(gpu), interval));
+            if (samples.Count == Capacity && samples.EnsureCapacity(0) > Capacity)
+                samples.TrimExcess();
         }
     }
 
     internal void Reset()
     {
-        lock (samples) samples.Clear();
+        lock (samples)
+        {
+            samples.Clear();
+            if (samples.EnsureCapacity(0) > InitialCapacity)
+            {
+                samples.TrimExcess();
+                samples.EnsureCapacity(InitialCapacity);
+            }
+        }
     }
 
     internal Sample[] Snapshot(long now, int duration = WindowMs)
@@ -34,9 +47,32 @@ internal sealed class TemperatureHistory
             return samples.Where(s => now - s.Time <= duration).ToArray();
     }
 
+    // Weight each reading by its scheduled observation interval, bounded by
+    // the next actual reading. Do not extend it across missing-poll gaps.
+    internal static (float? Min, float? Max, float? Average) Statistics(Sample[] data, bool cpu)
+    {
+        float min = float.PositiveInfinity, max = float.NegativeInfinity;
+        double sum = 0;
+        long total = 0;
+        for (int i = 0; i < data.Length; i++)
+        {
+            var sample = data[i];
+            if ((cpu ? sample.Cpu : sample.Gpu) is not float value) continue;
+            long weight = Math.Max(1, i + 1 < data.Length
+                ? Math.Min(sample.Interval, data[i + 1].Time - sample.Time)
+                : sample.Interval);
+            min = Math.Min(min, value);
+            max = Math.Max(max, value);
+            sum += (double)value * weight;
+            total += weight;
+        }
+        return total == 0 ? (null, null, null) : (min, max, (float)(sum / total));
+    }
+
     internal static bool Verify()
     {
         var history = new TemperatureHistory();
+        if (history.samples.EnsureCapacity(0) != InitialCapacity) return false;
         history.Record(0, 42, 50, 2000);
         history.Record(2000, null, 60, 2000);
         history.Record(4000, float.NaN, 151, 2000);
@@ -50,7 +86,10 @@ internal sealed class TemperatureHistory
             if (history.Snapshot(3700000, minutes * 60000).Length != minutes * 60 + 1)
                 return false;
         history.Reset();
-        if (history.Snapshot(3700000).Length != 0) return false;
+        if (history.Snapshot(3700000).Length != 0 ||
+            history.samples.EnsureCapacity(0) != InitialCapacity) return false;
+        var weighted = Statistics(new Sample[] { new(0, 40, null, 6000), new(6000, 60, null, 2000) }, true);
+        if (weighted.Min != 40 || weighted.Max != 60 || weighted.Average != 45) return false;
         long now = Environment.TickCount64;
         history.Record(now - 4000, 50, 65, 2000);
         history.Record(now - 2000, null, 67, 2000);
@@ -138,9 +177,9 @@ internal sealed class TemperatureGraphs : Control
             int top = y + line + 5, bottom = y + height - 6;
             float? current = enabled && data.Length > 0 && !Stale(now - data[^1].Time, data[^1].Interval)
                 ? Reading(data[^1], cpu) : null;
-            var values = data.Select(s => Reading(s, cpu)).Where(v => v.HasValue).ToArray();
+            var stats = TemperatureHistory.Statistics(data, cpu);
             string heading = name + "   " + (enabled ? Degrees(current) : "Off");
-            string range = values.Length == 0 ? "" : $"Min  {Degrees(values.Min())}    Max  {Degrees(values.Max())}    Avg  {Degrees(values.Average())}";
+            string range = !stats.Average.HasValue ? "" : $"Min  {Degrees(stats.Min)}    Max  {Degrees(stats.Max)}    Avg  {Degrees(stats.Average)}";
             descriptions.Add(heading + " " + range);
             Label(heading, 8, y, Width / 3, color, true);
             Label(range, Width / 3, y, right - Width / 3, muted, false, TextFormatFlags.Right);
@@ -160,7 +199,7 @@ internal sealed class TemperatureGraphs : Control
                     Label(i == 5 ? "Now" : $"{Minutes * (5 - i) / 5} min", Math.Clamp(px - tickWidth / 2, 0, Math.Max(0, Width - tickWidth)),
                         bottom + 6, tickWidth, muted, false, TextFormatFlags.HorizontalCenter);
             }
-            if (values.Length == 0)
+            if (!stats.Average.HasValue)
             {
                 Label(!enabled ? "Enable this sensor in Temperature Monitor settings" :
                     "Waiting for readings from the temperature monitor", left, (top + bottom - line) / 2,
@@ -172,18 +211,20 @@ internal sealed class TemperatureGraphs : Control
             using var dot = new SolidBrush(color);
             PointF? previous = null;
             long last = 0;
+            int lastInterval = 0;
             foreach (var sample in data)
             {
                 if (Reading(sample, cpu) is not float value) { previous = null; continue; }
                 float x = right - (right - left) * ((now - sample.Time) / (float)Duration);
                 float py = bottom - (bottom - top) * value / ceiling;
                 var point = new PointF(x, py);
-                if (previous is PointF start && !Stale(sample.Time - last, sample.Interval))
+                if (previous is PointF start && !Stale(sample.Time - last, lastInterval))
                     g.DrawLine(pen, start, point);
                 else
                     g.FillEllipse(dot, x - 2 * scale, py - 2 * scale, 4 * scale, 4 * scale);
                 previous = point;
                 last = sample.Time;
+                lastInterval = sample.Interval;
             }
             if (previous is PointF end && current.HasValue)
                 g.FillEllipse(dot, end.X - 3 * scale, end.Y - 3 * scale, 6 * scale, 6 * scale);

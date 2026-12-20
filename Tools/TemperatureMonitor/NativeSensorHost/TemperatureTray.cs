@@ -30,6 +30,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private TemperatureHistoryForm? historyWindow;
+    private volatile bool historyPollingDemand;
     private readonly System.Windows.Forms.Timer historyActivation = new() { Interval = 400 };
     private readonly bool verifyMenuOnly;
     private readonly Control systemInfoDispatcher = new();
@@ -46,6 +47,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem enabledItem;
     private readonly ToolStripMenuItem cpuItem;
     private readonly ToolStripMenuItem gpuItem;
+    private readonly ToolStripMenuItem adaptiveItem;
     private readonly ToolStripMenuItem pawnIoItem;
     private readonly ToolStripMenuItem elevateReaderItem;
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
@@ -56,7 +58,11 @@ internal sealed class TemperatureTray : ApplicationContext
     private SensorSnapshot latest = SensorSnapshot.Unavailable;
     private volatile MonitorOptions settings = MonitorOptions.Load();
     private Icon? ownedCpuIcon, ownedGpuIcon;
-    private string cpuState = "", gpuState = "";
+    private readonly record struct TrayIconState(int Degrees, int Argb, int PixelSize);
+    private readonly record struct TrayTooltipState(int Degrees, bool ShowTooltip, string SensorName);
+    private TrayIconState? cpuState, gpuState;
+    private TrayTooltipState? cpuTooltip, gpuTooltip;
+    private MonitorSettingsWatcher? optionsWatcher;
     private bool exiting;
     internal bool InstallerShutdownReceived { get; private set; }
     private bool driverSetupRunning;
@@ -248,18 +254,20 @@ internal sealed class TemperatureTray : ApplicationContext
         enabledItem = new ToolStripMenuItem("Enable temperature monitor");
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
+        adaptiveItem = new ToolStripMenuItem("Adaptive temperature polling");
         pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
         elevateReaderItem = new ToolStripMenuItem("Run as Administrator");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
+        adaptiveItem.Click += (_, _) => SaveSetting("TempAdaptivePolling", !settings.AdaptivePolling);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        var tools = new ToolStripMenuItem("Monitor options");
+        var tools = new ToolStripMenuItem("Monitor Options");
         tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
-            new ToolStripSeparator(), cpuItem, gpuItem,
+            new ToolStripSeparator(), cpuItem, gpuItem, adaptiveItem,
             new ToolStripMenuItem("Restore missing CPU icon", null, (_, _) => RestoreCpuIcon()),
             new ToolStripMenuItem("Refresh temperature tray icons", null, (_, _) => RefreshTrayIcons()),
             pawnIoItem
@@ -430,7 +438,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 ExitThread();
                 return;
             }
-            UpdateDisplay();
+            UpdateDisplay(forceSettings: false);
             if (!startupConfigurationInProgress &&
                 settings.ElevatedStartupEnabled != settings.ElevatedStartupConfigured)
             {
@@ -608,6 +616,17 @@ internal sealed class TemperatureTray : ApplicationContext
             area.Top + (area.Height - height) / 2, width, height);
     }
 
+    // Only the UI thread reads Windows Forms state; the worker reads a
+    // published flag instead of touching controls owned by another thread.
+    private void UpdateHistoryPollingDemand()
+    {
+        bool active = !exiting && historyWindow is { Visible: true, IsDisposed: false } form &&
+            form.WindowState != FormWindowState.Minimized;
+        if (active == historyPollingDemand) return;
+        historyPollingDemand = active;
+        settingsChanged.Set(); // interrupt even the longest adaptive wait
+    }
+
     private void ShowTemperatureHistory()
     {
         if (exiting) return;
@@ -627,6 +646,9 @@ internal sealed class TemperatureTray : ApplicationContext
             if (historyWindow == null || historyWindow.IsDisposed)
             {
                 historyWindow = new TemperatureHistoryForm(TemperatureHistory.Live);
+                historyWindow.VisibleChanged += (_, _) => UpdateHistoryPollingDemand();
+                historyWindow.SizeChanged += (_, _) => UpdateHistoryPollingDemand();
+                historyWindow.FormClosed += (_, _) => UpdateHistoryPollingDemand();
                 // Keep the chart and selected period across user closes. The
                 // display tick skips hidden windows. ExitThreadCore disposes it.
                 historyWindow.FormClosing += (sender, e) =>
@@ -658,6 +680,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 throw new InvalidOperationException("Windows did not make the Temperature History window visible.");
             viewer.Bounds = CenterHistoryBounds(primaryArea, viewer.Size);
             viewer.UpdateOptions(settings);
+            UpdateHistoryPollingDemand();
             viewer.TopMost = true;
             viewer.BringToFront();
             viewer.Activate();
@@ -675,6 +698,7 @@ internal sealed class TemperatureTray : ApplicationContext
             historyActivation.Stop();
             historyWindow?.Dispose();
             historyWindow = null;
+            UpdateHistoryPollingDemand();
             if (verifyMenuOnly) throw;
             MessageBox.Show("Could not open Temperature History.\r\n" + error.Message,
                 "LegionShell", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -1262,6 +1286,7 @@ internal sealed class TemperatureTray : ApplicationContext
         long nextCpuDiagnostic = 0;
         long nextGpuDiagnostic = 0;
         int cpuNoReadingCount = 0;
+        var polling = new AdaptiveTemperaturePolling();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -1275,6 +1300,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     computer = null;
                     activeMask = 0;
                     retryAfter = 0;
+                    polling.Reset();
                 }
                 int requestedMask = options.Enabled
                     ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0)
@@ -1357,15 +1383,18 @@ internal sealed class TemperatureTray : ApplicationContext
                     Volatile.Write(ref missingCpuReadings, 0);
                 }
 
-                TemperatureHistory.Live.Record(Environment.TickCount64,
+                long now = Environment.TickCount64;
+                int delay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
+                    historyPollingDemand, requestedMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
+                TemperatureHistory.Live.Record(now,
                     (requestedMask & 1) != 0 ? next.Cpu : null,
                     (requestedMask & 2) != 0 ? next.Gpu : null,
-                    Math.Clamp(options.RefreshSeconds, 1, 30) * 1000);
+                    delay == Timeout.Infinite ? Math.Clamp(options.RefreshSeconds, 1, 30) * 1000 : delay);
                 Volatile.Write(ref latest, next);
-                int delay = requestedMask == 0 ? Timeout.Infinite
-                    : Math.Clamp(options.RefreshSeconds, 1, 30) * 1000;
-                if (WaitHandle.WaitAny(waits, delay) == 0)
-                    break;
+                int wake = WaitHandle.WaitAny(waits, delay);
+                if (wake == 0) break;
+                if (wake == 1) polling.Reset(); // settings, viewer, or driver change
+
             }
         }
         catch (Exception error)
@@ -1401,7 +1430,8 @@ internal sealed class TemperatureTray : ApplicationContext
         if (exiting) return;
         cpuIcon.Visible = false;
         gpuIcon.Visible = false;
-        cpuState = gpuState = "";
+        cpuState = gpuState = null;
+        cpuTooltip = gpuTooltip = null;
         UpdateDisplay();
         TemperatureDiagnostics.Log(
             $"Manual tray refresh: enabled={settings.Enabled}, CPU requested={settings.ShowCpu}, " +
@@ -1415,7 +1445,7 @@ internal sealed class TemperatureTray : ApplicationContext
     internal bool VerifyTrayIconRecovery()
     {
         bool BothVisible() => cpuIcon.Visible && gpuIcon.Visible &&
-            !string.IsNullOrWhiteSpace(cpuState) && !string.IsNullOrWhiteSpace(gpuState);
+            cpuState.HasValue && gpuState.HasValue;
         if (!BothVisible())
             return false;
         var command = MenuCommands
@@ -1440,21 +1470,32 @@ internal sealed class TemperatureTray : ApplicationContext
             gpuIcon.Text.Contains("N/A", StringComparison.Ordinal);
     }
 
-    private void UpdateDisplay()
+    private void UpdateDisplay(bool forceSettings = true)
     {
         if (exiting) return;
         // Publish a complete snapshot before waking the worker, including
         // changes made outside this process while both sensors are disabled.
         var previous = settings;
-        settings = verifyIconsOnly ? new MonitorOptions() : MonitorOptions.Load();
+        if (verifyIconsOnly)
+            settings = new MonitorOptions();
+        else
+        {
+            optionsWatcher ??= new MonitorSettingsWatcher();
+            if (optionsWatcher.NeedsReload(forceSettings))
+                settings = MonitorOptions.Load();
+        }
         if (previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
-            previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds)
+            previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds ||
+            previous.AdaptivePolling != settings.AdaptivePolling || previous.WarningThreshold != settings.WarningThreshold)
             settingsChanged.Set();
         enabledItem.Text = settings.Enabled ? "Disable Temperature Monitor" : "Enable Temperature Monitor";
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
+        adaptiveItem.Checked = settings.AdaptivePolling;
         cpuItem.Enabled = settings.Enabled;
         gpuItem.Enabled = settings.Enabled;
+        adaptiveItem.Enabled = settings.Enabled;
+        UpdateHistoryPollingDemand();
         pawnIoItem.Enabled = !driverSetupRunning;
         elevateReaderItem.Visible = !isElevated;
         elevateReaderItem.Enabled = !elevationPromptOpen;
@@ -1464,13 +1505,14 @@ internal sealed class TemperatureTray : ApplicationContext
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
         int pixelSize = settings.Enabled && (settings.ShowCpu || settings.ShowGpu) ? GetSmallIconSize() : 16;
-        UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState,
+        UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState, ref cpuTooltip,
             "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu, pixelSize);
-        UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState,
+        UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState, ref gpuTooltip,
             "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu, pixelSize);
     }
 
-    private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref string previous,
+    private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref TrayIconState? previous,
+        ref TrayTooltipState? previousTooltip,
         string kind, float? value, string sensorName, bool visible, int pixelSize)
     {
         if (!visible)
@@ -1482,7 +1524,6 @@ internal sealed class TemperatureTray : ApplicationContext
         int degrees = value is float temperature && float.IsFinite(temperature) &&
             temperature >= 0 && temperature <= 150
                 ? (int)Math.Round(temperature) : -1;
-        string digits = degrees < 0 ? "--" : degrees.ToString();
 
         // Per-device colours apply only to the glyphs; the translucent
         // outline and fully transparent icon background stay unchanged.
@@ -1491,13 +1532,13 @@ internal sealed class TemperatureTray : ApplicationContext
             ? settings.CpuNumberColor : settings.GpuNumberColor;
         Color textColor = degrees >= settings.WarningThreshold
             ? settings.WarningColor : baseColor;
-        string state = digits + "/" + textColor.ToArgb() + "/" + pixelSize;
+        var state = new TrayIconState(degrees, textColor.ToArgb(), pixelSize);
         if (state != previous)
         {
             Icon created;
             try
             {
-                created = MakeIcon(digits, textColor, pixelSize);
+                created = MakeIcon(degrees < 0 ? "--" : degrees.ToString(), textColor, pixelSize);
             }
             catch (Exception error)
             {
@@ -1526,10 +1567,14 @@ internal sealed class TemperatureTray : ApplicationContext
             if (kind == "CPU") initialCpuTrayName = icon.Text;
             else initialGpuTrayName = icon.Text;
             icon.Visible = true;
+            previousTooltip = null;
         }
 
         // Only update the hover tooltip AFTER the shell has cached our
         // permanent display names. Keep the name at the start of all tips.
+        var tooltip = new TrayTooltipState(degrees, settings.ShowTooltip, sensorName);
+        if (tooltip == previousTooltip) return;
+        previousTooltip = tooltip;
         var description = degrees < 0 ? "N/A" : degrees + "°C";
         string tip = settings.ShowTooltip
             ? stableName + ": " + description + " (" + sensorName + ")"
@@ -1620,6 +1665,7 @@ internal sealed class TemperatureTray : ApplicationContext
             settingsChanged.Set();
             displayTimer.Stop();
             displayTimer.Dispose();
+            optionsWatcher?.Dispose();
             systemInfoShowWait?.Unregister(null);
             systemInfoShowEvent?.Dispose();
             trayShutdownWait?.Unregister(null);

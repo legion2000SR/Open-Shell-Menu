@@ -143,7 +143,10 @@ if (args.Contains("--verify-tray-menu", StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
-                    bool valid = tray.VerifySystemInformationClick();
+                    bool glyphsValid = TemperatureMenuRenderer.VerifyCommandGlyphs();
+                    TemperatureDiagnostics.Log("Temperature tray command glyph checks: " +
+                        (glyphsValid ? "passed" : "FAILED"));
+                    bool valid = glyphsValid && tray.VerifySystemInformationClick();
                     TemperatureDiagnostics.Log("System Information tray click self-check: " +
                         (valid ? "passed" : "FAILED") + "; binary=" + Environment.ProcessPath);
                     verificationExitCode = valid ? 0 : 1;
@@ -229,6 +232,27 @@ if (args.Contains("--verify-tray-history", StringComparer.OrdinalIgnoreCase))
     Environment.ExitCode = valid ? 0 : 1;
     TemperatureDiagnostics.Log("LegionShell stale notification cleanup matching: " +
         (valid ? "passed" : "FAILED"));
+    return;
+}
+
+// Observe external writes and key creation/deletion without touching actual settings.
+if (args.Contains("--verify-adaptive-polling", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = AdaptiveTemperaturePolling.Verify() ? 0 : 1;
+    return;
+}
+
+if (args.Contains("--verify-monitor-settings-watch", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        Environment.ExitCode = MonitorSettingsWatcher.Verify() ? 0 : 1;
+    }
+    catch (Exception error)
+    {
+        TemperatureDiagnostics.Log("Monitor options notification check failed: " + error);
+        Environment.ExitCode = 1;
+    }
     return;
 }
 

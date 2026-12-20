@@ -70,6 +70,7 @@ public:
 
 	void BeginSearch( const CString &searchText );
 	void GetSearchResults( SearchResults &results );
+	static bool VerifySearchMatching( void );
 	void AddItemRank( unsigned int hash );
 	void CloseMenu( void );
 
@@ -97,15 +98,16 @@ private:
 		const CItemManager::ItemInfo *pInfo;
 		int rank; // ignore the item if rank<0
 		bool bMetroLink;
+		bool queryMatched;
 
-		SearchItem( void ) { category=CATEGORY_INVALID; pInfo=NULL; rank=0; bMetroLink=false; }
+		SearchItem( void ) { category=CATEGORY_INVALID; pInfo=NULL; rank=0; bMetroLink=false; queryMatched=false; }
 
-		// 0 - no match, 1 - match name, 2 - match keywords
-		int MatchText( const wchar_t *search, bool bSearchSubWord ) const { return MatchTextInt(search,name,bSearchSubWord)?2:(MatchTextInt(search,keywords,bSearchSubWord)?1:0); }
+		// 0 - no match, 1 - match keywords, 2 - match name
+		int MatchText( const std::vector<CString> &tokens, bool bSearchSubWord ) const { return MatchTextInt(tokens,name,bSearchSubWord)?2:(MatchTextInt(tokens,keywords,bSearchSubWord)?1:0); }
 		bool operator<( const SearchItem &item ) const { return rank>item.rank || (rank==item.rank && wcscmp(name,item.name)<0); }
 
 	private:
-		static bool MatchTextInt( const wchar_t *search, const CString &text, bool bSearchSubWord );
+		static bool MatchTextInt( const std::vector<CString> &tokens, const CString &text, bool bSearchSubWord );
 	};
 
 	bool m_bInitialized;

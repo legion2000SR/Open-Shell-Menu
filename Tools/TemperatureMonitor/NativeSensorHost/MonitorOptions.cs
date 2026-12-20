@@ -1,5 +1,8 @@
 using System.Drawing;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+using System.Runtime.InteropServices;
+using System.Threading;
 
 internal sealed class MonitorOptions
 {
@@ -14,6 +17,7 @@ internal sealed class MonitorOptions
     public bool ElevatedStartupEnabled { get; private set; }
     public bool ElevatedStartupConfigured { get; private set; }
     public int RefreshSeconds { get; private set; } = 2;
+    public bool AdaptivePolling { get; private set; } = true;
     public int WarningThreshold { get; private set; } = 85;
     public Color TextColor { get; private set; } = Color.White;
     public Color CpuNumberColor { get; private set; } = Color.FromArgb(0x3B, 0x82, 0xF6);
@@ -35,6 +39,7 @@ internal sealed class MonitorOptions
             result.ElevatedStartupEnabled = Value(key, "TempElevatedStartup", 0) != 0;
             result.ElevatedStartupConfigured = Value(key, "TempElevatedStartupConfigured", 0) != 0;
             result.RefreshSeconds = Math.Clamp(Value(key, "TempRefreshSeconds", 2), 1, 30);
+            result.AdaptivePolling = Value(key, "TempAdaptivePolling", 1) != 0;
             result.WarningThreshold = Math.Clamp(Value(key, "TempWarningThreshold", 85), 30, 115);
             result.TextColor = FromColorRef(Value(key, "TempTextColor", 0xFFFFFF));
 
@@ -97,4 +102,104 @@ internal sealed class MonitorOptions
 
     private static Color FromColorRef(int value) => Color.FromArgb(
         value & 255, (value >> 8) & 255, (value >> 16) & 255);
+}
+
+
+// The UI polls a single event instead of reopening Settings and allocating a
+// complete options snapshot every second. Watch the parent so a settings
+// import/deletion is also observed. Poll normally if the watch cannot arm.
+internal sealed class MonitorSettingsWatcher : IDisposable
+{
+    private const string ParentKey = @"Software\OpenShell\StartMenu";
+    private const long RetryMs = 30_000;
+    private readonly string path;
+    private readonly AutoResetEvent changed = new(false);
+    private RegistryKey? key;
+    private long nextAttempt;
+    private long nextRefresh;
+
+    internal MonitorSettingsWatcher(string path = ParentKey) => this.path = path;
+
+    [DllImport("advapi32.dll", ExactSpelling = true)]
+    private static extern int RegNotifyChangeKeyValue(SafeRegistryHandle hKey,
+        [MarshalAs(UnmanagedType.Bool)] bool watchSubtree, uint notifyFilter,
+        SafeWaitHandle hEvent, [MarshalAs(UnmanagedType.Bool)] bool asynchronous);
+
+    private bool Arm()
+    {
+        try
+        {
+            // REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET.
+            return key != null && RegNotifyChangeKeyValue(key.Handle, true, 5,
+                changed.SafeWaitHandle, true) == 0;
+        }
+        catch (Exception) { return false; }
+    }
+
+    private void StopWatching()
+    {
+        key?.Dispose();
+        key = null;
+        changed.Reset();
+    }
+
+    // Called only from the tray's STA thread. Rearm before reading options
+    // so writes during the snapshot trigger another refresh.
+    internal bool NeedsReload(bool force = false)
+    {
+        long now = Environment.TickCount64;
+        if (key == null && now >= nextAttempt)
+        {
+            nextAttempt = now + RetryMs;
+            try { key = Registry.CurrentUser.OpenSubKey(path); }
+            catch (Exception) { key = null; }
+            if (!Arm()) StopWatching();
+            else
+            {
+                nextRefresh = now + RetryMs;
+                return true;
+            }
+        }
+        if (key == null) return true;
+        if (changed.WaitOne(0))
+        {
+            if (!Arm()) { StopWatching(); nextAttempt = now; }
+            nextRefresh = now + RetryMs;
+            return true;
+        }
+        // A bounded refresh also protects against a lost notification.
+        if (force || now >= nextRefresh)
+        {
+            nextRefresh = now + RetryMs;
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose()
+    {
+        StopWatching();
+        changed.Dispose();
+    }
+
+    internal static bool Verify()
+    {
+        string path = @"Software\OpenShell\MonitorWatcherTest-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var parent = Registry.CurrentUser.CreateSubKey(path);
+            using var watch = new MonitorSettingsWatcher(path);
+            if (!watch.NeedsReload() || watch.key == null || watch.NeedsReload()) return false;
+            using (var child = parent.CreateSubKey("Settings"))
+                child.SetValue("TempShowCpu", 0, RegistryValueKind.DWord);
+            if (!SpinWait.SpinUntil(() => watch.NeedsReload(), 2000)) return false;
+            using (var child = parent.OpenSubKey("Settings", true))
+                child!.SetValue("TempShowCpu", 1, RegistryValueKind.DWord);
+            if (!SpinWait.SpinUntil(() => watch.NeedsReload(), 2000)) return false;
+            parent.DeleteSubKey("Settings");
+            if (!SpinWait.SpinUntil(() => watch.NeedsReload(), 2000)) return false;
+            return watch.NeedsReload(force: true);
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(path, false); }
+    }
 }

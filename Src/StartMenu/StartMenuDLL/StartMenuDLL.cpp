@@ -40,13 +40,15 @@ const int MAIN_TASK_BAR=0;
 typedef std::map<size_t,TaskbarInfo> id_taskbar_map;
 id_taskbar_map g_TaskbarInfos;
 static int g_LastTaskbar=MAIN_TASK_BAR;
-static int g_NextTaskbar=0;
+static int g_NextTaskbar=1; // reserve MAIN_TASK_BAR across in-process taskbar recreation
 HWND g_TaskBar, g_OwnerWindow;
 HWND g_TopWin7Menu, g_AllPrograms, g_ProgramsButton, g_UserPic; // from the Windows menu
 HWND g_ProgWin;
 HMONITOR g_WSMHMonitor;
 static HWND g_WinStartButton;
-static UINT g_StartMenuMsg;
+static UINT g_StartMenuMsg, g_TaskbarCreatedMsg;
+static const WPARAM EXPLORER_ATTACH_PING='CLSH';
+static bool g_IntegrationReady=false;
 static HWND g_Tooltip;
 static TOOLINFO g_StartButtonTool;
 static bool g_bHotkeyShift;
@@ -293,6 +295,24 @@ static bool CreateImmersiveShell( CComPtr<IUnknown> &ptr )
 // stuff can be created long after InvokeCommand returns and the menu may be deleted by then.
 static BOOL CALLBACK HookAllTaskbarsEnum( HWND hwnd, LPARAM lParam );
 
+static bool IsOwnedTaskbar( HWND hwnd, bool primary )
+{
+	if (!hwnd || GetWindowThreadProcessId(hwnd,NULL)!=g_TaskbarThreadId) return false;
+	wchar_t name[64]={};
+	return GetClassName(hwnd,name,_countof(name)) &&
+		_wcsicmp(name,primary?L"Shell_TrayWnd":L"Shell_SecondaryTrayWnd")==0;
+}
+
+static void CloseMenuForRemovedTaskbar( const TaskbarInfo &bar )
+{
+	if (g_CurrentCSMTaskbar==bar.taskbarId)
+	{
+		if (HWND menu=CMenuContainer::GetOpenMenuWindow())
+			PostMessage(menu,WM_CLOSE,0,0);
+	}
+	if (g_CurrentWSMTaskbar==bar.taskbarId) g_CurrentWSMTaskbar=-1;
+}
+
 // A disconnected monitor may leave a secondary taskbar record behind if
 // Explorer has already destroyed its window before the display rescan.
 static void PruneDestroyedSecondaryTaskbars( void )
@@ -305,16 +325,13 @@ static void PruneDestroyedSecondaryTaskbars( void )
 			++it;
 			continue;
 		}
-		wchar_t className[64]={0};
-		bool valid=IsWindow(taskBar.taskBar) &&
-			GetWindowThreadProcessId(taskBar.taskBar,NULL)==GetCurrentThreadId() &&
-			GetClassName(taskBar.taskBar,className,_countof(className)) &&
-			_wcsicmp(className,L"Shell_SecondaryTrayWnd")==0;
+		bool valid=IsOwnedTaskbar(taskBar.taskBar,false);
 		if (valid)
 		{
 			++it;
 			continue;
 		}
+		CloseMenuForRemovedTaskbar(taskBar);
 		if (taskBar.bReplaceButton)
 			DestroyStartButton(taskBar.taskbarId);
 		it=g_TaskbarInfos.erase(it);
@@ -335,6 +352,7 @@ public:
 		MESSAGE_HANDLER( WM_SYSCOLORCHANGE, OnColorChange )
 		MESSAGE_HANDLER( WM_SETTINGCHANGE, OnSettingChange )
 		MESSAGE_HANDLER( WM_DISPLAYCHANGE, OnDisplayChange )
+		MESSAGE_HANDLER( g_TaskbarCreatedMsg, OnDisplayChange )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
 	END_MSG_MAP()
 
@@ -374,18 +392,26 @@ protected:
 		{
 			if (!CMenuContainer::s_Menus.empty())
 				CMenuContainer::s_Menus[0]->NotifyDisplayChange();
+			ScheduleTaskbarRescan();
 		}
 		return 0;
 	}
 
 
-	// Wait for Explorer to finish recreating secondary taskbars after hot-plug.
+	// Explorer may create secondary taskbars well after the first display
+	// notification. Use a bounded burst of rescans, not an idle timer.
 	static const UINT_PTR TIMER_RESCAN_TASKBARS=0x534D;
+	unsigned int m_RescanPass=0;
+	void ScheduleTaskbarRescan()
+	{
+		m_RescanPass=0;
+		SetTimer(TIMER_RESCAN_TASKBARS,250);
+	}
 	LRESULT OnDisplayChange( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 	{
 		if (!CMenuContainer::s_Menus.empty())
 			CMenuContainer::s_Menus[0]->NotifyDisplayChange();
-		SetTimer(TIMER_RESCAN_TASKBARS,250);
+		ScheduleTaskbarRescan();
 		return 0;
 	}
 
@@ -408,13 +434,15 @@ protected:
 		for (id_taskbar_map::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 		{
 			const TaskbarInfo &taskBar=it->second;
-			if (::IsWindow(taskBar.taskBar))
+			if (IsOwnedTaskbar(taskBar.taskBar,taskBar.taskbarId==MAIN_TASK_BAR))
 			{
 				RECT rc;
 				if (::GetWindowRect(taskBar.taskBar,&rc))
 					::PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rc.right-rc.left,rc.bottom-rc.top));
 			}
 		}
+		if (++m_RescanPass<3)
+			SetTimer(TIMER_RESCAN_TASKBARS,m_RescanPass==1?750:1750);
 		return 0;
 	}
 };
@@ -433,21 +461,33 @@ bool TaskbarInfo::HasPart( HWND part ) const
 
 static const TaskbarInfo *GetDefaultTaskbarInfo( void )
 {
+	// A taskbar can disappear between input and its queued dispatch.
+	// Prefer the cursor's live monitor, then the last live bar, then primary.
 	if (GetSettingBool(L"AllTaskbars"))
 	{
 		HMONITOR monitor=MonitorFromPoint(CPoint(GetMessagePos()),MONITOR_DEFAULTTONEAREST);
-		for (std::map<size_t,TaskbarInfo>::const_iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
+		for (const auto &entry: g_TaskbarInfos)
 		{
-			// Only monitor identity is required here, not work-area geometry.
-			HWND bar=it->second.taskBar;
-			if (IsWindow(bar) && MonitorFromWindow(bar,MONITOR_DEFAULTTONULL)==monitor)
-				return &it->second;
+			const TaskbarInfo &bar=entry.second;
+			if (IsOwnedTaskbar(bar.taskBar,bar.taskbarId==MAIN_TASK_BAR) &&
+				MonitorFromWindow(bar.taskBar,MONITOR_DEFAULTTONULL)==monitor)
+				return &bar;
 		}
-		id_taskbar_map::const_iterator it=g_TaskbarInfos.find(g_LastTaskbar);
-		if (it!=g_TaskbarInfos.end())
+		auto it=g_TaskbarInfos.find(g_LastTaskbar);
+		if (it!=g_TaskbarInfos.end() && IsOwnedTaskbar(it->second.taskBar,it->second.taskbarId==MAIN_TASK_BAR))
 			return &it->second;
 	}
-	return &g_TaskbarInfos.begin()->second;
+	auto primary=g_TaskbarInfos.find(MAIN_TASK_BAR);
+	if (primary!=g_TaskbarInfos.end() && IsOwnedTaskbar(primary->second.taskBar,true))
+		return &primary->second;
+	// No primary during Explorer recreation. Secondary bars are usable only
+	// when enabled; otherwise allow the input to fail safely, not dereference
+	// an empty map.
+	if (GetSettingBool(L"AllTaskbars"))
+		for (const auto &entry: g_TaskbarInfos)
+			if (IsOwnedTaskbar(entry.second.taskBar,false))
+				return &entry.second;
+	return NULL;
 }
 
 TaskbarInfo *GetTaskbarInfo( size_t taskbarId )
@@ -458,6 +498,7 @@ TaskbarInfo *GetTaskbarInfo( size_t taskbarId )
 
 static TaskbarInfo *FindTaskBarInfoButton( HWND button )
 {
+	if (!button) return NULL;
 	for (id_taskbar_map::iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 		if (it->second.startButton==button || it->second.oldButton==button)
 			return &it->second;
@@ -466,6 +507,7 @@ static TaskbarInfo *FindTaskBarInfoButton( HWND button )
 
 static TaskbarInfo *FindTaskBarInfoBar( HWND bar )
 {
+	if (!bar) return NULL;
 	for (id_taskbar_map::iterator it=g_TaskbarInfos.begin();it!=g_TaskbarInfos.end();++it)
 		if (it->second.taskBar==bar)
 			return &it->second;
@@ -550,7 +592,8 @@ STARTMENUAPI HWND FindTaskBar( DWORD process )
 					SendMessage(g_Tooltip,TTM_GETTOOLINFO,0,(LPARAM)&g_StartButtonTool);
 				}
 			}
-			g_OwnerWindow=g_Owner.Create(NULL,0,0,WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_TOPMOST);
+			if (!g_Owner.m_hWnd)
+				g_OwnerWindow=g_Owner.Create(NULL,0,0,WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_TOPMOST);
 		}
 	}
 	return g_TaskBar;
@@ -617,6 +660,7 @@ static void FindTaskBar( void )
 	if (!g_TaskBar)
 	{
 		g_StartMenuMsg=RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg");
+		g_TaskbarCreatedMsg=RegisterWindowMessage(L"TaskbarCreated");
 		FindTaskBar(GetCurrentProcessId());
 		if (g_TaskBar)
 		{
@@ -674,21 +718,23 @@ STARTMENUAPI HWND ToggleStartMenu( int taskbarId, bool bKeyboard )
 
 UINT GetTaskbarPosition( HWND taskBar, MONITORINFO *pInfo, HMONITOR *pMonitor, RECT *pRc )
 {
-	if (!IsWindow(taskBar))
-		return 0xFFFFFFFF;
-	if (taskBar==g_TaskBar)
+	if (pRc) SetRectEmpty(pRc);
+	if (!IsWindow(taskBar)) return 0xFFFFFFFF;
+	APPBARDATA appbar={sizeof(appbar),taskBar};
+	// During a taskbar rebuild ABM_GETTASKBARPOS may fail. Zeroed metadata
+	// looks like a left-edge taskbar; use the live window geometry instead.
+	if (taskBar==g_TaskBar && SHAppBarMessage(ABM_GETTASKBARPOS,&appbar) &&
+		!IsRectEmpty(&appbar.rc) && appbar.uEdge<=ABE_BOTTOM)
 	{
-		APPBARDATA appbar={sizeof(appbar),taskBar};
-		SHAppBarMessage(ABM_GETTASKBARPOS,&appbar);
 		if (pRc)
 		{
-			if (RECT rc; GetWindowRgnBox(taskBar,&rc)!=ERROR)
+			if (RECT rc; GetWindowRgnBox(taskBar,&rc)!=ERROR && !IsRectEmpty(&rc))
 			{
 				MapWindowPoints(taskBar,NULL,(POINT*)&rc,2);
 				appbar.rc=rc;
 			}
 			*pRc=appbar.rc;
-			RECT rc;
+			RECT rc=appbar.rc;
 			GetWindowRect(taskBar,&rc);
 			if (appbar.uEdge==ABE_LEFT || appbar.uEdge==ABE_RIGHT)
 			{
@@ -710,14 +756,14 @@ UINT GetTaskbarPosition( HWND taskBar, MONITORINFO *pInfo, HMONITOR *pMonitor, R
 		}
 		return appbar.uEdge;
 	}
-	RECT rc;
-	if (GetWindowRgnBox(taskBar,&rc)!=ERROR)
+	RECT rc={};
+	if (GetWindowRgnBox(taskBar,&rc)!=ERROR && !IsRectEmpty(&rc))
 		MapWindowPoints(taskBar,NULL,(POINT*)&rc,2);
-	else
-		GetWindowRect(taskBar,&rc);
+	else if (!GetWindowRect(taskBar,&rc))
+		return 0xFFFFFFFF;
 	MONITORINFO info={sizeof(info)};
 	HMONITOR monitor=MonitorFromRect(&rc,MONITOR_DEFAULTTONEAREST);
-	GetMonitorInfo(monitor,&info);
+	if (!monitor || !GetMonitorInfo(monitor,&info)) return 0xFFFFFFFF;
 	if (pMonitor) *pMonitor=monitor;
 	int dx=rc.left+rc.right-info.rcWork.left-info.rcWork.right;
 	int dy=rc.top+rc.bottom-info.rcWork.top-info.rcWork.bottom;
@@ -725,7 +771,7 @@ UINT GetTaskbarPosition( HWND taskBar, MONITORINFO *pInfo, HMONITOR *pMonitor, R
 	bool bAutoHide=false;
 	if (pRc)
 	{
-		GetWindowRect(taskBar,pRc);
+		if (!GetWindowRect(taskBar,pRc)) *pRc=rc;
 		APPBARDATA appbar={sizeof(appbar)};
 		bAutoHide=(SHAppBarMessage(ABM_GETSTATE,&appbar)&ABS_AUTOHIDE)!=0;
 	}
@@ -1722,6 +1768,11 @@ static void ShowWinX( void )
 
 static LRESULT CALLBACK SubclassTrayButtonProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )
 {
+	if (uMsg==WM_NCDESTROY)
+	{
+		if (TaskbarInfo *bar=GetTaskbarInfo((int)dwRefData))
+			bar->trayButtons.erase(std::remove(bar->trayButtons.begin(),bar->trayButtons.end(),hWnd),bar->trayButtons.end());
+	}
 	if (uMsg==WM_WINDOWPOSCHANGING)
 	{
 		const TaskbarInfo *taskBar=GetTaskbarInfo((int)dwRefData);
@@ -1863,6 +1914,7 @@ static BOOL CALLBACK FindMaximisedMonitors( HWND window, LPARAM data )
 
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear );
 static bool g_DynamicTint=false;
+static LONG g_TintGeometryDirty=TRUE;
 
 static void CheckDynamicTint( bool force )
 {
@@ -1874,10 +1926,15 @@ static void CheckDynamicTint( bool force )
 	static bool zoomed=false;
 	static DWORD lastScan=0;
 	static std::vector<HMONITOR> maximised;
+	static POINT previousPoint={};
+	static bool previousCursor=false;
+	static HWND previousMenu=NULL;
+	static size_t previousBarCount=0;
 	HWND active=GetForegroundWindow();
 	bool zoom=active && IsZoomed(active);
 	DWORD now=GetTickCount();
-	if (force || active!=previous || zoom!=zoomed || now-lastScan>=1500)
+	bool scan=force || active!=previous || zoom!=zoomed || now-lastScan>=1500;
+	if (scan)
 	{
 		previous=active;
 		zoomed=zoom;
@@ -1888,9 +1945,20 @@ static void CheckDynamicTint( bool force )
 
 	POINT point={};
 	bool cursor=GetCursorPos(&point)!=FALSE;
-	HMONITOR menu=NULL;
-	if (HWND root=CMenuContainer::GetOpenMenuWindow())
-		menu=MonitorFromWindow(root,MONITOR_DEFAULTTONULL);
+	HWND root=CMenuContainer::GetOpenMenuWindow();
+	// A stationary desktop needs no repeated per-monitor geometry checks.
+	// Keep the periodic full scan and invalidate on taskbar position/DPI/
+	// visibility changes, so auto-hide and display changes still work.
+	bool geometryDirty=InterlockedExchange(&g_TintGeometryDirty,FALSE)!=FALSE;
+	if (!scan && !geometryDirty && root==previousMenu &&
+		previousBarCount==g_TaskbarInfos.size() && cursor==previousCursor &&
+		(!cursor || (point.x==previousPoint.x && point.y==previousPoint.y)))
+		return;
+	previousPoint=point;
+	previousCursor=cursor;
+	previousMenu=root;
+	previousBarCount=g_TaskbarInfos.size();
+	HMONITOR menu=root?MonitorFromWindow(root,MONITOR_DEFAULTTONULL):NULL;
 	for (auto &entry: g_TaskbarInfos)
 	{
 		TaskbarInfo &bar=entry.second;
@@ -2021,6 +2089,12 @@ static void RefreshTaskbarTint( bool clear )
 
 static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData )
 {
+	if (uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE ||
+		uMsg==WM_DISPLAYCHANGE || uMsg==WM_SHOWWINDOW || uMsg==WM_NCDESTROY ||
+		(uMsg==WM_WINDOWPOSCHANGED && lParam &&
+		 ((((const WINDOWPOS*)lParam)->flags&(SWP_NOMOVE|SWP_NOSIZE))!=(SWP_NOMOVE|SWP_NOSIZE) ||
+		  (((const WINDOWPOS*)lParam)->flags&(SWP_SHOWWINDOW|SWP_HIDEWINDOW)))))
+		InterlockedExchange(&g_TintGeometryDirty,TRUE);
 	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
 		NativeTemperatureTaskbar::Detach();
 	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_DISPLAYCHANGE || uMsg==WM_DPICHANGED ||
@@ -2242,6 +2316,9 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 	}
 	if (uMsg==WM_DESTROY && taskBar)
 	{
+		CloseMenuForRemovedTaskbar(*taskBar);
+		if (taskBar->taskbarId==MAIN_TASK_BAR)
+			EnableHotkeys(HOTKEYS_CLEAR);
 		if (taskBar->bReplaceButton)
 			DestroyStartButton(taskBar->taskbarId);
 		g_TaskbarInfos.erase(g_TaskbarInfos.find(taskBar->taskbarId));
@@ -2255,7 +2332,7 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 		wchar_t name[100];
 		HWND child=(HWND)lParam;
 		GetClassName(child,name,_countof(name));
-		if (_wcsicmp(name,L"TrayButton")==0 && GetParent(child)==hWnd)
+		if ((_wcsicmp(name,L"TrayButton")==0 || _wcsicmp(name,L"TrayDummySearchControl")==0) && GetParent(child)==hWnd)
 		{
 			bool bFound=false;
 			for (std::vector<HWND>::const_iterator it=taskBar->trayButtons.begin();it!=taskBar->trayButtons.end();++it)
@@ -2473,7 +2550,7 @@ static void HandleTaskbarParts( TaskbarInfo &taskBar, bool bPrimary )
 
 static void HandleSecondaryTaskbar( HWND hwnd )
 {
-	if (!IsWindow(hwnd) || GetWindowThreadProcessId(hwnd,NULL)!=GetCurrentThreadId())
+	if (!IsOwnedTaskbar(hwnd,false) || GetCurrentThreadId()!=g_TaskbarThreadId)
 		return;
 
 	// Display reconfiguration can report the same secondary taskbar more than once.
@@ -2488,6 +2565,11 @@ static void HandleSecondaryTaskbar( HWND hwnd )
 	TaskbarInfo &taskBar=g_TaskbarInfos[taskbarId];
 	taskBar.taskBar=hwnd;
 	taskBar.taskbarId=taskbarId;
+	if (!SetWindowSubclass(hwnd,SubclassTaskBarProc,'CLSH',taskbarId))
+	{
+		g_TaskbarInfos.erase(taskbarId);
+		return;
+	}
 
 	taskBar.rebar=FindWindowEx(hwnd,NULL,L"WorkerW",NULL);
 	if (taskBar.rebar)
@@ -2532,7 +2614,6 @@ static void HandleSecondaryTaskbar( HWND hwnd )
 		}
 	}
 	HandleTaskbarParts(taskBar,false);
-	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
 	UpdateTaskBars(TASKBAR_UPDATE);
 	UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
 }
@@ -3173,6 +3254,116 @@ HMODULE GetModuleHandleByPrefix(const WCHAR* prefix)
 	return result;
 }
 
+// Attach the primary HWND separately from process-wide hooks and managers.
+// The same function can restore a recreated taskbar on the original GUI thread.
+static bool AttachPrimaryTaskbar( HWND hwnd )
+{
+	if (!IsOwnedTaskbar(hwnd,true) || GetCurrentThreadId()!=g_TaskbarThreadId) return false;
+	const int taskbarId=MAIN_TASK_BAR;
+	auto existing=g_TaskbarInfos.find(taskbarId);
+	if (existing!=g_TaskbarInfos.end())
+	{
+		DWORD_PTR data=0;
+		if (existing->second.taskBar==hwnd && GetWindowSubclass(hwnd,SubclassTaskBarProc,'CLSH',&data) && data==taskbarId)
+			return true;
+		// Do not detach a still-live old primary or install duplicate hooks.
+		if (IsOwnedTaskbar(existing->second.taskBar,true)) return false;
+		CloseMenuForRemovedTaskbar(existing->second);
+		if (existing->second.bReplaceButton) DestroyStartButton(taskbarId);
+		g_TaskbarInfos.erase(existing);
+	}
+	TaskbarInfo &taskBar=g_TaskbarInfos[taskbarId];
+	taskBar.taskBar=hwnd;
+	taskBar.taskbarId=taskbarId;
+	if (!SetWindowSubclass(hwnd,SubclassTaskBarProc,'CLSH',taskbarId))
+	{
+		g_TaskbarInfos.erase(taskbarId);
+		return false;
+	}
+	g_TaskBar=hwnd;
+	taskBar.rebar=FindWindowEx(g_TaskBar,NULL,REBARCLASSNAME,NULL);
+	if (taskBar.rebar)
+	{
+		SetWindowSubclass(taskBar.rebar,SubclassRebarProc,'CLSH',taskbarId);
+		// TaskBand window
+		HWND hwnd=FindWindowEx(taskBar.rebar,NULL,L"MSTaskSwWClass",NULL);
+		if (hwnd)
+		{
+			taskBar.taskList=hwnd;
+			// TaskList window
+			// it has to be visible, otherwise it won't receive WM_PAINT that we need to intercept
+			// in such case we will intercept parent instead
+			hwnd=FindWindowEx(hwnd,NULL,L"MSTaskListWClass",NULL);
+			if (hwnd&&IsWindowVisible(hwnd))
+				taskBar.taskList=hwnd;
+		}
+		if (taskBar.taskList)
+			SetWindowSubclass(taskBar.taskList,SubclassTaskListProc,'CLSH',taskbarId);
+	}
+	if (GetWinVersion()>WIN_VER_WIN8)
+	{
+		taskBar.oldButton=FindWindowEx(taskBar.taskBar,NULL,L"Start",NULL);
+		if (taskBar.oldButton)
+		{
+			if (GetWinVersion()>=WIN_VER_WIN10)
+			{
+				taskBar.pOriginalTarget=(IDropTarget*)GetProp(taskBar.oldButton,L"OleDropTargetInterface");
+				if (taskBar.pOriginalTarget)
+					RevokeDragDrop(taskBar.oldButton);
+			}
+
+			CStartMenuTarget *pNewTarget=new CStartMenuTarget(taskBar.taskbarId);
+			RegisterDragDrop(taskBar.oldButton,pNewTarget);
+			pNewTarget->Release();
+			if (GetWinVersion()<WIN_VER_WIN10 && GetTaskbarPosition(taskBar.taskBar,NULL,NULL,NULL)==ABE_BOTTOM)
+				SetWindowPos(taskBar.oldButton,NULL,-1,0,0,0,SWP_NOSIZE|SWP_NOZORDER);
+			SetWindowSubclass(taskBar.oldButton,SubclassWin81StartButton,'CLSH',taskBar.taskbarId);
+		}
+	}
+	if (GetWinVersion()>=WIN_VER_WIN10)
+	{
+		for (HWND button=FindWindowEx(g_TaskBar,NULL,L"TrayButton",NULL);button;button=FindWindowEx(g_TaskBar,button,L"TrayButton",NULL))
+		{
+			taskBar.trayButtons.push_back(button);
+			SetWindowSubclass(button,SubclassTrayButtonProc,'CLSH',taskBar.taskbarId);
+		}
+		HWND search=FindWindowEx(g_TaskBar,NULL,L"TrayDummySearchControl",NULL);
+		if (search)
+		{
+			taskBar.trayButtons.push_back(search);
+			SetWindowSubclass(search,SubclassTrayButtonProc,'CLSH',taskBar.taskbarId);
+		}
+		HWND tray=FindWindowEx(g_TaskBar,NULL,L"TrayNotifyWnd",NULL);
+		if (tray)
+			taskBar.chevron=FindWindowEx(tray,NULL,L"Button",NULL);
+		if (taskBar.chevron)
+			SetWindowSubclass(taskBar.chevron,SubclassTrayChevronProc,'CLSH',taskBar.taskbarId);
+		taskBar.news=FindWindowEx(g_TaskBar,NULL,L"DynamicContent2",NULL);
+		if (taskBar.news)
+			SetWindowSubclass(taskBar.news,SubclassTrayChevronProc,'CLSH',taskBar.taskbarId);
+	}
+
+	HandleTaskbarParts(taskBar,true);
+	// The taskbar temperature display is drawn by a separate process over the
+	// actual taskbar surface. Do not inject an obscured child into Explorer.
+	taskBar.startButton=g_WinStartButton;
+
+#ifdef HOOK_DROPTARGET
+	if (g_WinStartButton)
+	{
+		g_pOriginalTarget=(IDropTarget*)GetProp(g_WinStartButton,L"OleDropTargetInterface");
+		if (g_pOriginalTarget)
+			RevokeDragDrop(g_WinStartButton);
+
+		CStartMenuTarget *pNewTarget=new CStartMenuTarget(taskbarId);
+		RegisterDragDrop(g_WinStartButton,pNewTarget);
+		pNewTarget->Release();
+	}
+#endif
+
+	return true;
+}
+
 static void InitStartMenuDLL( void )
 {
 	static bool initCalled = false;
@@ -3315,7 +3506,6 @@ static void InitStartMenuDLL( void )
 		}
 	}
 
-	HWND hwnd=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
 	// Keep the current module loaded without searching for a DLL by name.
 	// LoadLibrary("StartMenuDLL.dll") performs a DLL search in Explorer's
 	// process context, which is unnecessary and can resolve the wrong file.
@@ -3325,95 +3515,11 @@ static void InitStartMenuDLL( void )
 	if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
 		(LPCWSTR)&HookInject,&retainedModule))
 		LogToFile(STARTUP_LOG,L"StartMenu DLL: failed to retain active module: 0x%08X",GetLastError());
-	if (hwnd) PostMessage(hwnd,WM_CLEAR,0,0); // tell the exe to unhook this hook
 	if (GetWinVersion()>=WIN_VER_WIN8)
 	{
 		SetWindowCompositionAttribute=(tSetWindowCompositionAttribute)GetProcAddress(GetModuleHandle(L"user32.dll"),"SetWindowCompositionAttribute");
 	}
-	int taskbarId=g_NextTaskbar++;
-	TaskbarInfo &taskBar=g_TaskbarInfos[taskbarId];
-	taskBar.taskBar=g_TaskBar;
-	taskBar.taskbarId=taskbarId;
-	taskBar.rebar=FindWindowEx(g_TaskBar,NULL,REBARCLASSNAME,NULL);
-	if (taskBar.rebar)
-	{
-		SetWindowSubclass(taskBar.rebar,SubclassRebarProc,'CLSH',taskbarId);
-		// TaskBand window
-		HWND hwnd=FindWindowEx(taskBar.rebar,NULL,L"MSTaskSwWClass",NULL);
-		if (hwnd)
-		{
-			taskBar.taskList=hwnd;
-			// TaskList window
-			// it has to be visible, otherwise it won't receive WM_PAINT that we need to intercept
-			// in such case we will intercept parent instead
-			hwnd=FindWindowEx(hwnd,NULL,L"MSTaskListWClass",NULL);
-			if (hwnd&&IsWindowVisible(hwnd))
-				taskBar.taskList=hwnd;
-		}
-		if (taskBar.taskList)
-			SetWindowSubclass(taskBar.taskList,SubclassTaskListProc,'CLSH',taskbarId);
-	}
-	if (GetWinVersion()>WIN_VER_WIN8)
-	{
-		taskBar.oldButton=FindWindowEx(taskBar.taskBar,NULL,L"Start",NULL);
-		if (taskBar.oldButton)
-		{
-			if (GetWinVersion()>=WIN_VER_WIN10)
-			{
-				taskBar.pOriginalTarget=(IDropTarget*)GetProp(taskBar.oldButton,L"OleDropTargetInterface");
-				if (taskBar.pOriginalTarget)
-					RevokeDragDrop(taskBar.oldButton);
-			}
-
-			CStartMenuTarget *pNewTarget=new CStartMenuTarget(taskBar.taskbarId);
-			RegisterDragDrop(taskBar.oldButton,pNewTarget);
-			pNewTarget->Release();
-			if (GetWinVersion()<WIN_VER_WIN10 && GetTaskbarPosition(taskBar.taskBar,NULL,NULL,NULL)==ABE_BOTTOM)
-				SetWindowPos(taskBar.oldButton,NULL,-1,0,0,0,SWP_NOSIZE|SWP_NOZORDER);
-			SetWindowSubclass(taskBar.oldButton,SubclassWin81StartButton,'CLSH',taskBar.taskbarId);
-		}
-	}
-	if (GetWinVersion()>=WIN_VER_WIN10)
-	{
-		for (HWND button=FindWindowEx(g_TaskBar,NULL,L"TrayButton",NULL);button;button=FindWindowEx(g_TaskBar,button,L"TrayButton",NULL))
-		{
-			taskBar.trayButtons.push_back(button);
-			SetWindowSubclass(button,SubclassTrayButtonProc,'CLSH',taskBar.taskbarId);
-		}
-		HWND search=FindWindowEx(g_TaskBar,NULL,L"TrayDummySearchControl",NULL);
-		if (search)
-		{
-			taskBar.trayButtons.push_back(search);
-			SetWindowSubclass(search,SubclassTrayButtonProc,'CLSH',taskBar.taskbarId);
-		}
-		HWND tray=FindWindowEx(g_TaskBar,NULL,L"TrayNotifyWnd",NULL);
-		if (tray)
-			taskBar.chevron=FindWindowEx(tray,NULL,L"Button",NULL);
-		if (taskBar.chevron)
-			SetWindowSubclass(taskBar.chevron,SubclassTrayChevronProc,'CLSH',taskBar.taskbarId);
-		taskBar.news=FindWindowEx(g_TaskBar,NULL,L"DynamicContent2",NULL);
-		if (taskBar.news)
-			SetWindowSubclass(taskBar.news,SubclassTrayChevronProc,'CLSH',taskBar.taskbarId);
-	}
-
-	HandleTaskbarParts(taskBar,true);
-	SetWindowSubclass(taskBar.taskBar,SubclassTaskBarProc,'CLSH',taskbarId);
-	// The taskbar temperature display is drawn by a separate process over the
-	// actual taskbar surface. Do not inject an obscured child into Explorer.
-	taskBar.startButton=g_WinStartButton;
-
-#ifdef HOOK_DROPTARGET
-	if (g_WinStartButton)
-	{
-		g_pOriginalTarget=(IDropTarget*)GetProp(g_WinStartButton,L"OleDropTargetInterface");
-		if (g_pOriginalTarget)
-			RevokeDragDrop(g_WinStartButton);
-
-		CStartMenuTarget *pNewTarget=new CStartMenuTarget(taskbarId);
-		RegisterDragDrop(g_WinStartButton,pNewTarget);
-		pNewTarget->Release();
-	}
-#endif
+	AttachPrimaryTaskbar(g_TaskBar);
 
 	if (GetWinVersion()>=WIN_VER_WIN8)
 	{
@@ -3431,6 +3537,7 @@ static void InitStartMenuDLL( void )
 
 	UpdateTaskBars(TASKBAR_RECREATE_BUTTONS);
 	UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
+	g_IntegrationReady=true;
 }
 
 static void RecreateStartButton( size_t taskbarId )
@@ -3466,15 +3573,15 @@ static void RecreateStartButton( size_t taskbarId )
 			taskBar.oldButtonSize.cy=rc.bottom-rc.top;
 		}
 
-		RECT rcTask;
-		GetWindowRect(taskBar.taskBar,&rcTask);
-		PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rcTask.right-rcTask.left,rcTask.bottom-rcTask.top));
+		RECT rcTask={};
+		if (GetWindowRect(taskBar.taskBar,&rcTask))
+			PostMessage(taskBar.taskBar,WM_SIZE,SIZE_RESTORED,MAKELONG(rcTask.right-rcTask.left,rcTask.bottom-rcTask.top));
 		if (taskBar.taskBar==g_TaskBar)
 		{
 			for (auto btn : taskBar.trayButtons)
 			{
 				RECT rc;
-				GetWindowRect(btn,&rc);
+				if (GetParent(btn)!=taskBar.taskBar || !GetWindowRect(btn,&rc)) continue;
 				MapWindowPoints(NULL,taskBar.taskBar,(POINT*)&rc,2); // convert to taskbar coordinates
 				SetWindowPos(btn,HWND_TOP,rc.left,rc.top,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
 			}
@@ -3492,6 +3599,7 @@ static DWORD WINAPI ExitThreadProc( void *param )
 
 static void CleanStartMenuDLL( void )
 {
+	g_IntegrationReady=false;
 	ClearIatHook(g_DwmpBTRHook);
 	g_DwmpBTRHook=NULL;
 	ClearIatHook(g_DwmpTWWRHook);
@@ -3761,7 +3869,8 @@ static LRESULT CALLBACK HookProgManThread( int code, WPARAM wParam, LPARAM lPara
 					else
 					{
 						msg->message=WM_NULL;
-						SetForegroundWindow(GetDefaultTaskbarInfo()->taskBar);
+						if (const TaskbarInfo *taskBar=GetDefaultTaskbarInfo())
+							SetForegroundWindow(taskBar->taskBar);
 					}
 				}
 
@@ -3771,7 +3880,7 @@ static LRESULT CALLBACK HookProgManThread( int code, WPARAM wParam, LPARAM lPara
 					if (g_TopWin7Menu && WindowsMenuOpened())
 					{
 						const TaskbarInfo *taskBar=GetDefaultTaskbarInfo();
-						SetForegroundWindow(taskBar->startButton?taskBar->startButton:taskBar->taskBar);
+						if (taskBar) SetForegroundWindow(taskBar->startButton?taskBar->startButton:taskBar->taskBar);
 						msg->message=WM_NULL;
 					}
 					else if (GetWinVersion()>=WIN_VER_WIN8 && g_TaskbarInfos.size()>1 && GetSettingBool(L"OpenMouseMonitor") && !WindowsMenuOpened())
@@ -3787,6 +3896,8 @@ static LRESULT CALLBACK HookProgManThread( int code, WPARAM wParam, LPARAM lPara
 				}
 				else
 				{
+					if (control==OPEN_CLASSIC && !IsWindow(g_TaskBar))
+						return CallNextHookEx(NULL,code,wParam,lParam);
 					msg->message=WM_NULL;
 					if (control==OPEN_CLASSIC)
 						PostMessage(g_TaskBar,g_StartMenuMsg,MSG_TOGGLE,0);
@@ -3860,7 +3971,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 				if (msg->wParam==MSG_TOGGLE || (msg->wParam==MSG_OPEN && !CMenuContainer::IsMenuOpened()))
 				{
 					const TaskbarInfo *taskBar=GetDefaultTaskbarInfo();
-					ToggleStartMenu(taskBar->taskbarId,true);
+					if (taskBar) ToggleStartMenu(taskBar->taskbarId,true);
 				}
 				else if (msg->wParam==MSG_TOGGLENEW)
 				{
@@ -3882,7 +3993,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 						else
 							control=GetMetroMode(MonitorFromPoint(CPoint(GetMessagePos()),MONITOR_DEFAULTTONEAREST))?OPEN_WINDOWS:OPEN_CLASSIC;
 					}
-					if (control==OPEN_CLASSIC)
+					if (control==OPEN_CLASSIC && taskBar)
 						ToggleStartMenu(taskBar->taskbarId,true);
 					else if (control==OPEN_WINDOWS)
 						PostMessage(g_ProgWin,WM_SYSCOMMAND,SC_TASKLIST,'WSMK');
@@ -3981,10 +4092,12 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 			else if (msg->wParam==g_HotkeyCSMID)
 			{
 				msg->message=WM_NULL;
-				const TaskbarInfo *taskBar=GetDefaultTaskbarInfo();
-				if (taskBar->startButton)
-					SetForegroundWindow(taskBar->startButton);
-				ToggleStartMenu(taskBar->taskbarId,true);
+				if (const TaskbarInfo *taskBar=GetDefaultTaskbarInfo())
+				{
+					if (taskBar->startButton)
+						SetForegroundWindow(taskBar->startButton);
+					ToggleStartMenu(taskBar->taskbarId,true);
+				}
 			}
 			else if (msg->wParam==g_HotkeyWSMID)
 				PostMessage(g_ProgWin,WM_SYSCOMMAND,SC_TASKLIST,'WSMK');
@@ -4654,8 +4767,46 @@ HBITMAP GetStartScreenIcon( int size )
 // WH_GETMESSAGE hook for the explorer's GUI thread. The start menu exe uses this hook to inject code into the explorer process
 STARTMENUAPI LRESULT CALLBACK HookInject( int code, WPARAM wParam, LPARAM lParam )
 {
-	if (code==HC_ACTION && !g_TaskBar)
-		InitStartMenuDLL();
+	if (code==HC_ACTION && wParam==PM_REMOVE && lParam)
+	{
+		const MSG *msg=reinterpret_cast<const MSG*>(lParam);
+		if (msg->message==WM_NULL && msg->wParam==EXPLORER_ATTACH_PING && msg->hwnd)
+		{
+			HWND taskbar=msg->hwnd;
+			DWORD owner=0;
+			wchar_t name[64]={};
+			if (GetWindowThreadProcessId(taskbar,&owner)==GetCurrentThreadId() &&
+				owner==GetCurrentProcessId() && GetClassName(taskbar,name,_countof(name)) &&
+				_wcsicmp(name,L"Shell_TrayWnd")==0)
+			{
+				if (!g_TaskbarThreadId)
+					InitStartMenuDLL();
+				// A new Explorer process initializes normally. A taskbar
+				// rebuilt in the same process/thread reuses existing managers.
+				if (g_IntegrationReady && g_TaskbarThreadId==GetCurrentThreadId())
+				{
+					const TaskbarInfo *primary=GetTaskbarInfo(MAIN_TASK_BAR);
+					bool replacing=!primary || primary->taskBar!=taskbar;
+					if (AttachPrimaryTaskbar(taskbar))
+					{
+						if (replacing)
+						{
+							EnableHotkeys(HOTKEYS_NORMAL);
+							PruneDestroyedSecondaryTaskbars();
+							EnumThreadWindows(GetCurrentThreadId(),HookAllTaskbarsEnum,0);
+							UpdateTaskBars(TASKBAR_RECREATE_BUTTONS);
+							UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
+							ResetHotCorners();
+							LogToFile(STARTUP_LOG,L"StartMenu DLL: recovered primary taskbar in existing Explorer");
+						}
+						if (g_StartHook)
+							if (HWND controller=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow"))
+								PostMessage(controller,WM_CLEAR,(WPARAM)taskbar,(LPARAM)GetCurrentThreadId());
+					}
+				}
+			}
+		}
+	}
 	return CallNextHookEx(NULL,code,wParam,lParam);
 }
 
@@ -4671,6 +4822,11 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 	g_SearchManager.Close();
 	g_ItemManager.Close();
 	CloseSkinManager(bNohook);
+}
+
+STARTMENUAPI bool DllVerifySearchMatching( void )
+{
+	return CSearchManager::VerifySearchMatching();
 }
 
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name )

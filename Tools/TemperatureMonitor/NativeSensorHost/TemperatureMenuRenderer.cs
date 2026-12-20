@@ -1,13 +1,16 @@
 using Microsoft.Win32;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
 {
     private readonly Color canvas, ink, muted, accent, selection, iconAccent, divider;
+    private readonly bool lightTheme;
 
     private TemperatureMenuRenderer(bool light, Color raw)
     {
+        lightTheme = light;
         RoundedEdges = false;
         canvas = light ? Color.FromArgb(249, 249, 250) : Color.FromArgb(29, 29, 32);
         ink = light ? Color.FromArgb(29, 29, 32) : Color.FromArgb(235, 235, 239);
@@ -84,11 +87,120 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         e.Graphics.FillRectangle(marker, x, Px(item, 4), Px(item, 2), item.Height - Px(item, 8));
     }
 
+    private enum CommandGlyph { None, Sliders, DisablePower, EnablePower }
+
+    private static CommandGlyph GlyphFor(string text)
+    {
+        // Match action labels rather than a checked state. Only the actual
+        // CPU/GPU switches should continue using their checkbox glyphs.
+        if (string.Equals(text, "Monitor Options", StringComparison.OrdinalIgnoreCase))
+            return CommandGlyph.Sliders;
+        if (string.Equals(text, "Disable Temperature Monitor", StringComparison.OrdinalIgnoreCase))
+            return CommandGlyph.DisablePower;
+        if (string.Equals(text, "Enable Temperature Monitor", StringComparison.OrdinalIgnoreCase))
+            return CommandGlyph.EnablePower;
+        return CommandGlyph.None;
+    }
+
+    private Color GlyphColor(CommandGlyph glyph, bool enabled, bool selected)
+    {
+        if (!enabled) return muted;
+        return glyph switch
+        {
+            CommandGlyph.DisablePower => lightTheme ? Color.FromArgb(177, 35, 48) : Color.FromArgb(255, 112, 124),
+            CommandGlyph.EnablePower => lightTheme ? Color.FromArgb(18, 114, 57) : Color.FromArgb(98, 217, 151),
+            _ => selected ? iconAccent : ink
+        };
+    }
+
+    private static void DrawCommandGlyph(Graphics graphics, Rectangle bounds, int size,
+        CommandGlyph glyph, Color color)
+    {
+        // Draw vector outlines in a 16-unit coordinate space, centred in
+        // the existing icon margin. No additional GDI bitmaps or fonts.
+        var state = graphics.Save();
+        try
+        {
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.TranslateTransform(bounds.Left + (bounds.Width - size) / 2f,
+                bounds.Top + (bounds.Height - size) / 2f);
+            graphics.ScaleTransform(size / 16f, size / 16f);
+            using var pen = new Pen(color, 1.6f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round
+            };
+            if (glyph == CommandGlyph.Sliders)
+            {
+                void Track(float y, float knob)
+                {
+                    graphics.DrawLine(pen, 1.5f, y, knob - 2.2f, y);
+                    graphics.DrawLine(pen, knob + 2.2f, y, 14.5f, y);
+                    graphics.DrawEllipse(pen, knob - 1.65f, y - 1.65f, 3.3f, 3.3f);
+                }
+                Track(3, 6);
+                Track(8, 10);
+                Track(13, 7);
+            }
+            else if (glyph is CommandGlyph.DisablePower or CommandGlyph.EnablePower)
+            {
+                graphics.DrawArc(pen, 2.1f, 2.1f, 11.8f, 11.8f, -58, 296);
+                graphics.DrawLine(pen, 8, 1, 8, 7.3f);
+            }
+        }
+        finally { graphics.Restore(state); }
+    }
+
+    internal static bool VerifyCommandGlyphs()
+    {
+        if (GlyphFor("Monitor options") != CommandGlyph.Sliders ||
+            GlyphFor("Disable Temperature Monitor") != CommandGlyph.DisablePower ||
+            GlyphFor("Enable Temperature Monitor") != CommandGlyph.EnablePower ||
+            GlyphFor("Show CPU temperature") != CommandGlyph.None ||
+            GlyphFor("Show GPU temperature") != CommandGlyph.None) return false;
+
+        // Exercise both theme palettes and the actual drawing at normal
+        // and doubled DPI without opening a live sensor menu.
+        foreach (bool light in new[] { false, true })
+        {
+            var renderer = new TemperatureMenuRenderer(light, Color.Red);
+            foreach (int size in new[] { 16, 32 })
+            {
+                foreach (var glyph in new[] { CommandGlyph.Sliders, CommandGlyph.DisablePower, CommandGlyph.EnablePower })
+                {
+                    using var bitmap = new Bitmap(size + 8, size + 8);
+                    Color color = renderer.GlyphColor(glyph, true, false);
+                    using (var graphics = Graphics.FromImage(bitmap))
+                        DrawCommandGlyph(graphics, new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                            size, glyph, color);
+                    int pixels = 0;
+                    for (int y = 0; y < bitmap.Height; y++)
+                        for (int x = 0; x < bitmap.Width; x++)
+                            if (bitmap.GetPixel(x, y).A > 100) pixels++;
+                    if (pixels < size ||
+                        (glyph == CommandGlyph.DisablePower && color.R <= color.G) ||
+                        (glyph == CommandGlyph.EnablePower && color.G <= color.R)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         var item = e.Item;
         e.TextColor = item.Enabled ? ink : muted;
         base.OnRenderItemText(e);
+        int margin = Px(item, 30);
+        int left = item.RightToLeft == RightToLeft.Yes ? item.Width - margin : 0;
+        var bounds = new Rectangle(left, 0, margin, item.Height);
+        var commandGlyph = GlyphFor(item.Text ?? string.Empty);
+        if (commandGlyph != CommandGlyph.None)
+        {
+            DrawCommandGlyph(e.Graphics, bounds, Px(item, 16), commandGlyph,
+                GlyphColor(commandGlyph, item.Enabled, item.Selected));
+            return;
+        }
         bool active = item is ToolStripMenuItem { Checked: true };
         string glyph = active ? "\uE73E" : item.Text switch
         {
@@ -102,10 +214,8 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
             "LegionShell Settings" => "\uE713",
             _ => "\uE739"
         };
-        int margin = Px(item, 30);
-        int left = item.RightToLeft == RightToLeft.Yes ? item.Width - margin : 0;
         using var font = new Font("Segoe MDL2 Assets", Px(item, 14), FontStyle.Regular, GraphicsUnit.Pixel);
-        TextRenderer.DrawText(e.Graphics, glyph, font, new Rectangle(left, 0, margin, item.Height),
+        TextRenderer.DrawText(e.Graphics, glyph, font, bounds,
             !item.Enabled ? muted : active || item.Selected ? iconAccent : ink,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
             TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
