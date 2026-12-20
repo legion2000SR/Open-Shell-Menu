@@ -3409,14 +3409,14 @@ bool CItemManager::VerifyIdleEviction( void )
 			if (entry.second.extraLargeIcon!=fallback || entry.second.validFlags!=INFO_LINK) return false;
 
 		// Reload the missing size using the production cache insert/lookup.
-		const IconInfo *small=NULL,*large=NULL,*extra=NULL;
+		const IconInfo *smallIcon=NULL,*largeIcon=NULL,*extraIcon=NULL;
 		HBITMAP fresh=CreateBitmap(2,2,1,1,NULL);
 		if (!fresh) return false;
-		manager.StoreInCache(1,NULL,NULL,NULL,fresh,INFO_EXTRA_LARGE_ICON,small,large,extra,false,false);
-		extra=NULL;
+		manager.StoreInCache(1,NULL,NULL,NULL,fresh,INFO_EXTRA_LARGE_ICON,smallIcon,largeIcon,extraIcon,false,false);
+		extraIcon=NULL;
 		int flags=INFO_EXTRA_LARGE_ICON;
-		manager.FindInCache(1,flags,small,large,extra);
-		if (flags || !extra || extra->bitmap!=fresh) return false;
+		manager.FindInCache(1,flags,smallIcon,largeIcon,extraIcon);
+		if (flags || !extraIcon || extraIcon->bitmap!=fresh) return false;
 		const ULONGLONG side=manager.GetIconSize(ICON_SIZE_TYPE_EXTRA_LARGE);
 		manager.TrimIconsLocked(100,side*side*4*3);
 		return side && manager.m_IconInfos.size()==4 && manager.m_IconInfos.count(5)==1;
