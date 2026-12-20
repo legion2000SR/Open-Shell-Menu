@@ -197,6 +197,29 @@ jobs:
           CS_VERSION: ${{ steps.versioning.outputs.NEW_VERSION }}
         run: Src\Setup\BuildBinaries.bat
 
+      - name: Verify native optional DLL dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $dumpbin = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe') | Select-Object -First 1
+          if (-not $dumpbin -or -not (Test-Path -LiteralPath $dumpbin)) { throw "Cannot locate dumpbin" }
+          foreach ($folder in @('Src/Setup/Output','Src/Setup/Output/x64','Src/Setup/Output/ARM64')) {
+            foreach ($binary in @('StartMenuDLL.dll','StartMenu.exe')) {
+              $path = (Resolve-Path (Join-Path $folder $binary)).Path
+              $lines = @(& $dumpbin /dependents $path)
+              if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $path" }
+              $deps = @($lines | ForEach-Object { if ($_ -match '^\s+([A-Za-z0-9_.-]+\.(dll|ocx))\s*$') { $Matches[1].ToLowerInvariant() } })
+              if ($deps.Count -eq 0) { throw "Empty dependency table for $path" }
+              if ($binary -eq 'StartMenu.exe' -and $deps -notcontains 'startmenudll.dll') { throw "Expected menu import missing in $path" }
+              foreach ($name in @('wininet.dll','winmm.dll','wtsapi32.dll')) {
+                if ($deps -contains $name) { throw "Optional direct import $name found in $path" }
+              }
+              Write-Host "DEPENDENCIES $folder/$binary ($($deps.Count)): $($deps -join ', ')"
+              Write-Host "NATIVE SIZE $folder/$binary $((Get-Item -LiteralPath $path).Length) bytes"
+            }
+          }
+
       - name: Upload binaries
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' # Only manual master builds
         id: upload-binaries
@@ -730,7 +753,19 @@ jobs:
           Write-Host "EXPLORER RECOVERY IDENTITY VERIFIED"
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
-          Write-Host "NATIVE SEARCH MATCHING VERIFIED"
+          Write-Host "NATIVE SEARCH MATCHING AND WORKER LIFETIME VERIFIED"
+          $iconCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-icon-optimisation' -Wait -PassThru
+          if ($iconCheck.ExitCode -ne 0) { throw "Native icon cache/queue regression failed" }
+          Write-Host "NATIVE ICON CACHE, RETIRED BITMAP CLEANUP AND QUEUE VERIFIED"
+          $dependencyCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-optional-dependencies' -Wait -PassThru
+          if ($dependencyCheck.ExitCode -ne 0) { throw "Installed optional Windows API regression failed" }
+          Write-Host "OPTIONAL SYSTEM DLL RESOLUTION VERIFIED (offline, no audio or session change)"
+          $tintCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-adaptive-taskbar' -Wait -PassThru
+          if ($tintCheck.ExitCode -ne 0) { throw "Adaptive taskbar render policy regression failed" }
+          Write-Host "ADAPTIVE TASKBAR RENDER POLICY VERIFIED"
+          $renderCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-menu-rendering' -Wait -PassThru
+          if ($renderCheck.ExitCode -ne 0) { throw "Menu paint range regression failed" }
+          Write-Host "MENU PAINT RANGE VERIFIED"
 
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread

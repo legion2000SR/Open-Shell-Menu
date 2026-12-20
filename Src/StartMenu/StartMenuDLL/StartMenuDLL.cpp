@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "OptionalSystemApis.h"
 #include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
 #include "MenuContainer.h"
@@ -339,6 +340,8 @@ static void PruneDestroyedSecondaryTaskbars( void )
 }
 
 static const UINT_PTR TIMER_DYNAMIC_TINT=0x534E;
+static const UINT WM_TINT_ACTIVITY=WM_APP+0x54E;
+static bool g_TintWakePosted=false;
 static void CheckDynamicTint( bool force );
 
 class COwnerWindow: public CWindowImpl<COwnerWindow>
@@ -354,6 +357,7 @@ public:
 		MESSAGE_HANDLER( WM_DISPLAYCHANGE, OnDisplayChange )
 		MESSAGE_HANDLER( g_TaskbarCreatedMsg, OnDisplayChange )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
+		MESSAGE_HANDLER( WM_TINT_ACTIVITY, OnTintActivity )
 	END_MSG_MAP()
 
 protected:
@@ -412,6 +416,13 @@ protected:
 		if (!CMenuContainer::s_Menus.empty())
 			CMenuContainer::s_Menus[0]->NotifyDisplayChange();
 		ScheduleTaskbarRescan();
+		return 0;
+	}
+
+	LRESULT OnTintActivity( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
+	{
+		g_TintWakePosted=false;
+		CheckDynamicTint(false);
 		return 0;
 	}
 
@@ -1825,6 +1836,7 @@ static void RemoveTaskbarTint( TaskbarInfo &bar )
 {
 	HWND layer=bar.tintWindow;
 	bar.tintWindow=NULL;
+	bar.tintPixels.valid=false;
 	if (layer && IsWindow(layer) && GetParent(layer)==bar.taskBar &&
 		GetProp(layer,L"LegionShell.TintOwner")==bar.taskBar)
 		DestroyWindow(layer);
@@ -1915,6 +1927,51 @@ static BOOL CALLBACK FindMaximisedMonitors( HWND window, LPARAM data )
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear );
 static bool g_DynamicTint=false;
 static LONG g_TintGeometryDirty=TRUE;
+static UINT g_TintInterval=0;
+static DWORD g_TintLastActivity=0;
+static unsigned g_TintImageRevision=0;
+static HWINEVENTHOOK g_TintForegroundHook=NULL;
+
+// Only the taskbar thread owns the scheduler. Coalesce bursts, never render
+// in the WinEvent callback or the menu's show/destroy handlers.
+void NotifyTaskbarTintActivity( void )
+{
+	if (!g_DynamicTint || g_TintClosing || GetCurrentThreadId()!=g_TaskbarThreadId ||
+		!g_Owner.m_hWnd)
+		return;
+	g_TintLastActivity=GetTickCount();
+	if (!g_TintWakePosted)
+		g_TintWakePosted=g_Owner.PostMessage(WM_TINT_ACTIVITY)!=FALSE;
+}
+
+static void CALLBACK TintForegroundChanged( HWINEVENTHOOK hook, DWORD event, HWND window,
+	LONG object, LONG child, DWORD thread, DWORD time )
+{
+	if (hook==g_TintForegroundHook)
+		NotifyTaskbarTintActivity();
+}
+
+static void StopTintScheduling( void )
+{
+	g_DynamicTint=false;
+	if (g_TintForegroundHook)
+	{
+		UnhookWinEvent(g_TintForegroundHook);
+		g_TintForegroundHook=NULL;
+	}
+	if (g_Owner.m_hWnd)
+		g_Owner.KillTimer(TIMER_DYNAMIC_TINT);
+	g_TintInterval=0;
+	g_TintWakePosted=false;
+}
+
+static void UpdateTintCadence( DWORD now, bool interactive )
+{
+	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive);
+	// SetTimer resets an existing timer: only change it on tier transitions.
+	if (wanted!=g_TintInterval && g_Owner.SetTimer(TIMER_DYNAMIC_TINT,wanted))
+		g_TintInterval=wanted;
+}
 
 static void CheckDynamicTint( bool force )
 {
@@ -1930,10 +1987,12 @@ static void CheckDynamicTint( bool force )
 	static bool previousCursor=false;
 	static HWND previousMenu=NULL;
 	static size_t previousBarCount=0;
+	static bool previousInteractive=false;
 	HWND active=GetForegroundWindow();
 	bool zoom=active && IsZoomed(active);
 	DWORD now=GetTickCount();
-	bool scan=force || active!=previous || zoom!=zoomed || now-lastScan>=1500;
+	bool foregroundChanged=active!=previous || zoom!=zoomed;
+	bool scan=force || foregroundChanged || now-lastScan>=1500;
 	if (scan)
 	{
 		previous=active;
@@ -1946,19 +2005,26 @@ static void CheckDynamicTint( bool force )
 	POINT point={};
 	bool cursor=GetCursorPos(&point)!=FALSE;
 	HWND root=CMenuContainer::GetOpenMenuWindow();
+	if (root && !IsWindowVisible(root)) root=NULL;
 	// A stationary desktop needs no repeated per-monitor geometry checks.
 	// Keep the periodic full scan and invalidate on taskbar position/DPI/
 	// visibility changes, so auto-hide and display changes still work.
 	bool geometryDirty=InterlockedExchange(&g_TintGeometryDirty,FALSE)!=FALSE;
-	if (!scan && !geometryDirty && root==previousMenu &&
-		previousBarCount==g_TaskbarInfos.size() && cursor==previousCursor &&
-		(!cursor || (point.x==previousPoint.x && point.y==previousPoint.y)))
+	bool changed=force || foregroundChanged || geometryDirty || root!=previousMenu ||
+		previousBarCount!=g_TaskbarInfos.size() || cursor!=previousCursor ||
+		(cursor && (point.x!=previousPoint.x || point.y!=previousPoint.y));
+	if (changed) g_TintLastActivity=now;
+	if (!scan && !changed)
+	{
+		UpdateTintCadence(now,previousInteractive);
 		return;
+	}
 	previousPoint=point;
 	previousCursor=cursor;
 	previousMenu=root;
 	previousBarCount=g_TaskbarInfos.size();
 	HMONITOR menu=root?MonitorFromWindow(root,MONITOR_DEFAULTTONULL):NULL;
+	bool interactive=root!=NULL;
 	for (auto &entry: g_TaskbarInfos)
 	{
 		TaskbarInfo &bar=entry.second;
@@ -1967,11 +2033,15 @@ static void CheckDynamicTint( bool force )
 		HMONITOR monitor=MonitorFromWindow(bar.taskBar,MONITOR_DEFAULTTONEAREST);
 		bool hover=cursor && PtInRect(&rect,point) && IsWindowVisible(bar.taskBar);
 		bool full=std::find(maximised.begin(),maximised.end(),monitor)!=maximised.end();
+		interactive=interactive || hover;
 		TintState state=SelectTintState(menu && menu==monitor,hover,full);
-		if (!force && bar.tintState==state) continue;
+		if (!force && !geometryDirty && bar.tintState==state &&
+			(!bar.tintPixels.valid || (bar.tintWindow && IsWindow(bar.tintWindow)))) continue;
 		bar.tintState=state;
 		UpdateTaskbarTint(bar,false);
 	}
+	previousInteractive=interactive;
+	UpdateTintCadence(now,interactive);
 }
 
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
@@ -1980,7 +2050,10 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 		return;
 	if (bar.tintWindow && (GetParent(bar.tintWindow)!=bar.taskBar ||
 		GetProp(bar.tintWindow,L"LegionShell.TintOwner")!=bar.taskBar))
+	{
 		bar.tintWindow=NULL;
+		bar.tintPixels.valid=false;
+	}
 	HIGHCONTRAST contrast={sizeof(contrast)};
 	RECT rc={};
 	if (clear || g_TintClosing || !GetSettingBool(L"TaskbarTintEnabled") ||
@@ -2002,6 +2075,30 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 		RemoveTaskbarTint(bar);
 		return;
 	}
+	TaskbarRenderPolicy::PixelKey wanted;
+	wanted.width=rc.right;
+	wanted.height=rc.bottom;
+	wanted.color=GetSettingInt(colorKeys[state])&0xffffff;
+	wanted.alpha=alpha;
+	wanted.imageRevision=g_TintImageRevision;
+	wanted.valid=true;
+	RECT childRect={};
+	if (bar.tintWindow && bar.tintPixels.Matches(wanted) &&
+		GetClientRect(bar.tintWindow,&childRect) &&
+		childRect.right==wanted.width && childRect.bottom==wanted.height)
+	{
+		// Movement or a different logical state need not recreate identical
+		// pixels. Restore child position/z-order/visibility only if necessary.
+		POINT origin={};
+		RECT screen={};
+		if (ClientToScreen(bar.taskBar,&origin) && GetWindowRect(bar.tintWindow,&screen) &&
+			screen.left==origin.x && screen.top==origin.y &&
+			(GetWindowLong(bar.tintWindow,GWL_STYLE)&WS_VISIBLE) &&
+			GetWindow(bar.taskBar,GW_CHILD)==bar.tintWindow)
+			return;
+		if (SetWindowPos(bar.tintWindow,HWND_TOP,0,0,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW))
+			return;
+	}
 	HDC dc=CreateCompatibleDC(NULL);
 	BITMAPINFO bi={};
 	bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
@@ -2012,23 +2109,25 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 	void *bits=NULL;
 	HBITMAP surface=dc?CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,NULL,0):NULL;
 	HGDIOBJ old=surface?SelectObject(dc,surface):NULL;
-	bool applied=false;
+	bool applied=false, pixelsComplete=false;
 	if (old && old!=HGDI_ERROR)
 	{
-		SetDCBrushColor(dc,GetSettingInt(colorKeys[state])&0xffffff);
-		FillRect(dc,&rc,(HBRUSH)GetStockObject(DC_BRUSH));
+		SetDCBrushColor(dc,wanted.color);
+		pixelsComplete=FillRect(dc,&rc,(HBRUSH)GetStockObject(DC_BRUSH))!=FALSE;
 		if (g_TintImage)
 		{
+			bool imageComplete=false;
 			BITMAP bm={};
 			HDC src=CreateCompatibleDC(dc);
 			HGDIOBJ prev=src?SelectObject(src,g_TintImage):NULL;
 			if (prev && prev!=HGDI_ERROR)
 			{
 				if (GetObject(g_TintImage,sizeof(bm),&bm) && bm.bmWidth>0 && bm.bmHeight>0)
-					StretchBlt(dc,0,0,rc.right,rc.bottom,src,0,0,bm.bmWidth,bm.bmHeight,SRCCOPY);
+					imageComplete=StretchBlt(dc,0,0,rc.right,rc.bottom,src,0,0,bm.bmWidth,bm.bmHeight,SRCCOPY)!=FALSE;
 				SelectObject(src,prev);
 			}
 			if (src) DeleteDC(src);
+			pixelsComplete=pixelsComplete && imageComplete;
 		}
 		if (!bar.tintWindow)
 		{
@@ -2050,7 +2149,12 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 	}
 	if (surface) DeleteObject(surface);
 	if (dc) DeleteDC(dc);
-	if (!applied)
+	if (applied)
+	{
+		bar.tintPixels=wanted;
+		bar.tintPixels.valid=pixelsComplete;
+	}
+	else
 	{
 		RemoveTaskbarTint(bar);
 		LogToFile(STARTUP_LOG,L"LegionShell: taskbar tint unavailable");
@@ -2060,6 +2164,10 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 static void RefreshTaskbarTint( bool clear )
 {
 	if (!IsWin11() || GetCurrentThreadId()!=g_TaskbarThreadId) return;
+	StopTintScheduling();
+	// Image refresh can replace pixels but reuse the same HBITMAP/path.
+	// Preserve identity for unchanged solid fills.
+	bool hadImage=g_TintImage!=NULL;
 	if (g_TintImage) DeleteObject(g_TintImage);
 	g_TintImage=NULL;
 	if (!clear && GetSettingBool(L"TaskbarTintEnabled"))
@@ -2070,12 +2178,20 @@ static void RefreshTaskbarTint( bool clear )
 		if (*path && !PathIsRelative(path) && !PathIsUNC(path))
 			g_TintImage=LoadImageResource(NULL,path,false,true);
 	}
-	g_DynamicTint=false;
-	if (g_Owner.m_hWnd)
+	if (hadImage || g_TintImage) ++g_TintImageRevision;
+	if (g_Owner.m_hWnd && !clear && !g_TintClosing &&
+		GetSettingBool(L"TaskbarTintEnabled") && GetSettingBool(L"TaskbarTintDynamic"))
 	{
-		g_Owner.KillTimer(TIMER_DYNAMIC_TINT);
-		if (!clear && !g_TintClosing && GetSettingBool(L"TaskbarTintEnabled") && GetSettingBool(L"TaskbarTintDynamic"))
-			g_DynamicTint=g_Owner.SetTimer(TIMER_DYNAMIC_TINT,180)!=0;
+		g_DynamicTint=g_Owner.SetTimer(TIMER_DYNAMIC_TINT,TaskbarRenderPolicy::ActiveMs)!=0;
+		if (g_DynamicTint)
+		{
+			g_TintInterval=TaskbarRenderPolicy::ActiveMs;
+			g_TintLastActivity=GetTickCount();
+			// No global mouse/location-change hook. Foreground events are
+			// sparse; if registration fails, the bounded timer suffices.
+			g_TintForegroundHook=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,
+				NULL,TintForegroundChanged,0,0,WINEVENT_OUTOFCONTEXT);
+		}
 	}
 	if (g_DynamicTint)
 		CheckDynamicTint(true);
@@ -2094,7 +2210,10 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 		(uMsg==WM_WINDOWPOSCHANGED && lParam &&
 		 ((((const WINDOWPOS*)lParam)->flags&(SWP_NOMOVE|SWP_NOSIZE))!=(SWP_NOMOVE|SWP_NOSIZE) ||
 		  (((const WINDOWPOS*)lParam)->flags&(SWP_SHOWWINDOW|SWP_HIDEWINDOW)))))
+	{
 		InterlockedExchange(&g_TintGeometryDirty,TRUE);
+		NotifyTaskbarTintActivity();
+	}
 	if (hWnd==g_TaskBar && uMsg==WM_NCDESTROY)
 		NativeTemperatureTaskbar::Detach();
 	if (hWnd==g_TaskBar && (uMsg==WM_SIZE || uMsg==WM_DISPLAYCHANGE || uMsg==WM_DPICHANGED ||
@@ -3600,6 +3719,7 @@ static DWORD WINAPI ExitThreadProc( void *param )
 static void CleanStartMenuDLL( void )
 {
 	g_IntegrationReady=false;
+	StopTintScheduling(); // unregister callback before destroying owner or unloading
 	ClearIatHook(g_DwmpBTRHook);
 	g_DwmpBTRHook=NULL;
 	ClearIatHook(g_DwmpTWWRHook);
@@ -3710,7 +3830,8 @@ static void CleanStartMenuDLL( void )
 
 	// we need to unload the DLL here. but we can't just call FreeLibrary because it will unload the code
 	// while it is still executing. So we create a separate thread and use FreeLibraryAndExitThread
-	CreateThread(NULL,0,ExitThreadProc,(void*)hwnd,0,NULL);
+	if (HANDLE worker=CreateThread(NULL,0,ExitThreadProc,(void*)hwnd,0,NULL))
+		CloseHandle(worker);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -3927,6 +4048,12 @@ static LRESULT CALLBACK HookDesktopThreadMouse(int code, WPARAM wParam, LPARAM l
 		// we need to steal mouse messages that are issues in start button area
 		// so that they won't get to XAML framework that is handling original start button
 		auto info = (const MOUSEHOOKSTRUCT*)lParam;
+		// Reuse Explorer's existing thread-local mouse hook to wake the
+		// dormant tint timer on pointer entry. No new mouse hook.
+		if (g_DynamicTint && g_TintInterval>TaskbarRenderPolicy::ActiveMs && !g_TintWakePosted &&
+			(wParam==WM_MOUSEMOVE || wParam==WM_NCMOUSEMOVE) &&
+			FindTaskBarInfoBar(GetAncestor(info->hwnd,GA_ROOT)))
+			NotifyTaskbarTintActivity();
 		{
 			auto taskBar = FindTaskBarInfoButton(info->hwnd); // click on start button
 			if (!taskBar)
@@ -4822,6 +4949,25 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 	g_SearchManager.Close();
 	g_ItemManager.Close();
 	CloseSkinManager(bNohook);
+}
+
+STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void )
+{
+	return TaskbarRenderPolicy::Verify() &&
+		SelectTintState(true,true,true)==TINT_MENU &&
+		SelectTintState(false,true,true)==TINT_HOVER &&
+		SelectTintState(false,false,true)==TINT_MAXIMISED &&
+		SelectTintState(false,false,false)==TINT_DESKTOP;
+}
+
+STARTMENUAPI bool DllVerifyOptionalDependencies( void )
+{
+	return OptionalSystemApis::Verify();
+}
+
+STARTMENUAPI bool DllVerifyIconOptimisation( void )
+{
+	return CItemManager::VerifyIconOptimisation();
 }
 
 STARTMENUAPI bool DllVerifySearchMatching( void )

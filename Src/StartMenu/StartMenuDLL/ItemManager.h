@@ -36,6 +36,7 @@ public:
 	void LoadCacheFile( void );
 	void SaveCacheFile( void );
 	void ClearCache( void );
+	static bool VerifyIconOptimisation( void );
 
 	static int GetDPI( bool bOverride ) { return (bOverride && s_DPIOverride)?s_DPIOverride:s_DPI; }
 	static bool GetDPIOverride( void ) { return s_DPIOverride!=0; }
@@ -106,6 +107,7 @@ public:
 		{
 			smallIcon=largeIcon=extraLargeIcon=NULL;
 			validFlags=refreshFlags=0;
+			queuedPriority=0;
 			bIconOnly=bTemp=bLink=bExplicitAppId=bNoPin=bNoNew=bMetroLink=bMetroApp=bProtectedLink=false;
 			writestamp.dwHighDateTime=writestamp.dwLowDateTime=0;
 			createstamp.dwHighDateTime=createstamp.dwLowDateTime=0;
@@ -156,7 +158,8 @@ public:
 		TLocation location;
 
 		int validFlags;
-		int refreshFlags; // 0 if not in the queue, the item can't be deleted if this is !=0
+		int refreshFlags; // requested metadata/icon flags
+		unsigned char queuedPriority; // 0=not queued, 1=preload, 2=interactive (under RWLOCK_ITEMS)
 
 		CAbsolutePidl targetPidl;
 		CString targetPATH;
@@ -283,6 +286,8 @@ private:
 
 		void Init( void );
 		void Close( void );
+		void EnsureFactory( void );
+		void EnsureTempList( int index );
 	};
 
 	LoadIconData m_LoadIconData[3]; // one for each thread (main, preload, refresh)
@@ -349,6 +354,7 @@ private:
 
 	// bitmaps that were replaced but may still be used by the main thread
 	std::vector<HBITMAP> m_OldBitmaps;
+	void ReleaseRetiredBitmaps( void );
 
 	const IconInfo *m_DefaultSmallIcon;
 	const IconInfo *m_DefaultLargeIcon;

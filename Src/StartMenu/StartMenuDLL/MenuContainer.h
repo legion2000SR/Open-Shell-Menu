@@ -454,6 +454,7 @@ private:
 			pStdItem=NULL;
 			nameHash=0;
 			pItemInfo=NULL;
+			deferredIconFlags=0;
 			drawType=MenuSkin::COLUMN1_ITEM;
 			column=row=0;
 			memset(&itemRect,0,sizeof(itemRect));
@@ -475,6 +476,7 @@ private:
 		CString name;
 		unsigned int nameHash;
 		const CItemManager::ItemInfo *pItemInfo;
+		mutable int deferredIconFlags; // consumed only when the row first enters the paint clip
 		MenuSkin::TItemDrawType drawType;
 		int column;
 		int row;
@@ -676,6 +678,7 @@ private:
 	int m_ExtraBorder; // hight of the border by which the menu extends beyond the screen (solid background with window border)
 
 	int m_ScrollCount; // number of items to scroll in the pager
+	int m_OrderedScrollRows=0; // validated for the current submenu layout only
 	int m_ScrollHeight; // 0 - don't scroll
 	int m_ScrollOffset;
 	int m_ScrollButtonSize;

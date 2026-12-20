@@ -5,6 +5,7 @@
 #pragma once
 
 #include <vector>
+#include "TaskbarRenderPolicy.h"
 
 #ifdef CLASSICSTARTMENUDLL_EXPORTS
 #define STARTMENUAPI __declspec(dllexport)
@@ -26,6 +27,10 @@ STARTMENUAPI void CloseManagers( bool bNohook );
 STARTMENUAPI void WaitDllInitThread( void );
 
 STARTMENUAPI bool DllVerifySearchMatching( void );
+STARTMENUAPI bool DllVerifyIconOptimisation( void );
+STARTMENUAPI bool DllVerifyOptionalDependencies( void );
+STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void );
+STARTMENUAPI bool DllVerifyMenuRendering( void );
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name );
 STARTMENUAPI int DllGetSettingInt( const wchar_t *name );
 STARTMENUAPI void DllUpdateSettings( void );
@@ -66,6 +71,7 @@ struct TaskbarInfo
 	HWND tintWindow=NULL;
 	BYTE tintAlpha=255;
 	int tintState=0;
+	TaskbarRenderPolicy::PixelKey tintPixels;
 	bool bReplaceButton; // replace start button with own one
 	bool bHideButton; // hide old start button (if we have own button)
 	bool bRecreatingButton;
@@ -132,4 +138,6 @@ enum TUpdateTaskbar
 };
 
 void UpdateTaskBars( TUpdateTaskbar update );
+// Coalesced asynchronous wake, never render in the menu open path.
+void NotifyTaskbarTintActivity( void );
 HBITMAP GetStartScreenIcon( int size );

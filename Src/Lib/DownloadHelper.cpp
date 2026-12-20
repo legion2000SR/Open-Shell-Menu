@@ -5,6 +5,7 @@
 #include <stdafx.h>
 #include "resource.h"
 #include "DownloadHelper.h"
+#include "OptionalSystemApis.h"
 #include "Settings.h"
 #include "SettingsUIHelper.h"
 #include "LanguageSettingsHelper.h"
@@ -179,8 +180,10 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 	wchar_t agent[100];
 	Sprintf(agent,_countof(agent),L"%s %d.%d.%d (Win %x)",compName,compVersion>>24,(compVersion>>16)&0xFF,compVersion&0xFFFF,GetWinVersion());
 
+	OptionalSystemApis::WinInet inet;
+	if (!inet) return DOWNLOAD_INTERNET;
 	TDownloadResult res=DOWNLOAD_OK;
-	HINTERNET hInternet=InternetOpen(agent,INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
+	HINTERNET hInternet=inet.open(agent,INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
 	if (!hInternet)
 		return DOWNLOAD_INTERNET;
 	if (pProgress && pProgress->IsCanceled())
@@ -193,11 +196,15 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 	components.dwHostNameLength=_countof(host);
 	components.lpszUrlPath=file;
 	components.dwUrlPathLength=_countof(file);
-	InternetCrackUrl(url,0,0,&components);
+	if (!inet.crackUrl(url,0,0,&components))
+	{
+		inet.close(hInternet);
+		return DOWNLOAD_START;
+	}
 	int time=GetTickCount();
 	if (pProgress)
 		pProgress->SetText(LoadStringEx(IDS_PROGRESS_CONNECT));
-	HINTERNET hConnect=InternetConnect(hInternet,host,components.nPort,L"",L"",INTERNET_SERVICE_HTTP,0,0);
+	HINTERNET hConnect=inet.connect(hInternet,host,components.nPort,L"",L"",INTERNET_SERVICE_HTTP,0,0);
 	if (hConnect)
 	{
 		if (pProgress && pProgress->IsCanceled())
@@ -206,7 +213,7 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 		if (res==DOWNLOAD_OK)
 		{
 			const wchar_t* accept[] = { L"*/*",NULL };
-			HINTERNET hRequest=HttpOpenRequest(hConnect,L"GET",file,NULL,NULL,accept,((components.nScheme==INTERNET_SCHEME_HTTPS)?INTERNET_FLAG_SECURE:0)|(bAcceptCached?0:INTERNET_FLAG_RELOAD),0);
+			HINTERNET hRequest=inet.openRequest(hConnect,L"GET",file,NULL,NULL,accept,((components.nScheme==INTERNET_SCHEME_HTTPS)?INTERNET_FLAG_SECURE:0)|(bAcceptCached?0:INTERNET_FLAG_RELOAD),0);
 			if (hRequest)
 			{
 				if (pProgress && pProgress->IsCanceled())
@@ -215,11 +222,11 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 				DWORD fileSize;
 				if (res==DOWNLOAD_OK)
 				{
-					if (HttpSendRequest(hRequest,NULL,0,NULL,0))
+					if (inet.sendRequest(hRequest,NULL,0,NULL,0))
 					{
 						DWORD len=sizeof(fileSize);
 						DWORD index=0;
-						if (!HttpQueryInfo(hRequest,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&fileSize,&len,&index))
+						if (!inet.queryInfo(hRequest,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&fileSize,&len,&index))
 							fileSize=0;
 					}
 					else
@@ -231,7 +238,7 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 				{
 					wchar_t buf[1024];
 					DWORD len=sizeof(buf);
-					if (InternetQueryOption(hRequest,INTERNET_OPTION_URL,buf,&len))
+					if (inet.queryOption(hRequest,INTERNET_OPTION_URL,buf,&len))
 					{
 						const wchar_t *name=wcsrchr(buf,'/');
 						if (name && name[1])
@@ -263,7 +270,7 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 						}
 						DWORD dwSize;
 						buf.resize(size+CHUNK_SIZE);
-						if (!InternetReadFile(hRequest,&buf[size],CHUNK_SIZE,&dwSize))
+						if (!inet.readFile(hRequest,&buf[size],CHUNK_SIZE,&dwSize))
 						{
 							res=DOWNLOAD_FAIL;
 							break;
@@ -276,17 +283,17 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 					}
 					buf.resize(size);
 				}
-				InternetCloseHandle(hRequest);
+				inet.close(hRequest);
 			}
 			else
 				res=DOWNLOAD_START;
 		}
-		InternetCloseHandle(hConnect);
+		inet.close(hConnect);
 	}
 	else
 		res=DOWNLOAD_START;
 
-	InternetCloseHandle(hInternet);
+	inet.close(hInternet);
 	return res;
 }
 

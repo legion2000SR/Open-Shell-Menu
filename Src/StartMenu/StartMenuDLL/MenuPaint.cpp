@@ -8,6 +8,7 @@
 #include "stdafx.h"
 #include "ItemManager.h"
 #include "MenuContainer.h"
+#include "MenuScratch.h"
 #include "StartMenuDLL.h"
 #include "Settings.h"
 #include "Translations.h"
@@ -1562,7 +1563,14 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 	if (m_Bitmap)
 	{
 		HGDIOBJ bmp0=SelectObject(hdc2,m_Bitmap);
-		BitBlt(hdc,m_BitmapOffset,0,m_rMenu.right,m_rMenu.bottom,hdc2,0,0,SRCCOPY);
+		// Only copy the invalidated area. Preserve mirrored source mapping
+		// for RTL skins, where GDI mirrors the full bitmap on transfer.
+		RECT dirty;
+		if (s_bRTL)
+			BitBlt(hdc,m_BitmapOffset,0,m_rMenu.right,m_rMenu.bottom,hdc2,0,0,SRCCOPY);
+		else if (IntersectRect(&dirty,&m_rMenu,&drawRect))
+			BitBlt(hdc,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,
+				hdc2,dirty.left-m_BitmapOffset,dirty.top,SRCCOPY);
 		SelectObject(hdc2,bmp0);
 		bmpMain=m_Bitmap;
 		{ RECT rc={m_rMenu.right-m_rMenu.left,m_rMenu.bottom,0,0}; rMarginsMain=rc; }
@@ -1648,9 +1656,19 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 	if (m_ScrollHeight>0)
 		IntersectClipRect(hdc,0,clipTop,m_rMenu.right,clipBottom);
 
-	// draw items
-	for (int index=0;;index++)
+	// Search only the moving prefix. Always visit the pager boundary and
+	// fixed footer, even when the paint rectangle misses every moving row.
+	MenuPaintRange::Range rows={0,m_ScrollCount};
+	if (m_OrderedScrollRows>0 && m_OrderedScrollRows==m_ScrollCount &&
+		m_ScrollHeight>0 && (size_t)m_ScrollCount<=m_Items.size())
 	{
+		int top=drawRect.top>clipTop?drawRect.top:clipTop;
+		int bottom=drawRect.bottom<clipBottom?drawRect.bottom:clipBottom;
+		rows=MenuPaintRange::Visible(m_Items,m_ScrollCount,top+m_ScrollOffset,bottom+m_ScrollOffset);
+	}
+	for (int index=rows.first;;index++)
+	{
+		if (index==rows.end && index<m_ScrollCount) index=m_ScrollCount;
 		if (!m_bSubMenu)
 		{
 			if (index==m_ProgramTreeIndex) continue;
@@ -1799,6 +1817,14 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 			RECT q;
 			if (!IntersectRect(&q,&drawRect,&itemRect))
 				continue;
+		}
+		// Off-screen rows never queue extraction work. The worker will
+		// repaint visible placeholders when their icons arrive.
+		if (item.pItemInfo && item.deferredIconFlags)
+		{
+			const int flags=item.deferredIconFlags;
+			item.deferredIconFlags=0;
+			g_ItemManager.UpdateItemInfo(item.pItemInfo,flags);
 		}
 
 		bool bHot=(index==m_HotItem || index==m_SubJumpItem || (m_HotItem==-1 && (index==m_Submenu || index==m_ContextItem)));
@@ -2568,7 +2594,9 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 		{
 			DrawBackground(hdcPaint,ps.rcPaint);
 		}
-		if (m_bSubMenu?s_Skin.Submenu_FakeGlass:s_Skin.Main_FakeGlass)
+		// Constant-alpha WM_PAINT replaces every alpha byte below.
+		if (!(m_WindowAlpha<255 && uMsg==WM_PAINT) &&
+			(m_bSubMenu?s_Skin.Submenu_FakeGlass:s_Skin.Main_FakeGlass))
 		{
 			static unsigned char remapAlpha[256];
 			if (!remapAlpha[255])
@@ -2576,23 +2604,23 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 				for (int i=0;i<256;i++)
 					remapAlpha[i]=(unsigned char)(255*pow(i/255.f,0.2f));
 			}
-			HBITMAP bmp0=CreateCompatibleBitmap(hdcPaint,1,1);
-			HGDIOBJ bmp=SelectObject(hdcPaint,bmp0);
-			BITMAP info;
-			GetObject(bmp,sizeof(info),&info);
-			if (info.bmBitsPixel==32)
+			// BPBF_TOPDOWNDIB exposes the pixels directly. The backing
+			// buffer may be wider than the requested paint rectangle.
+			RGBQUAD *pixels=NULL;
+			int stride=0;
+			int width=ps.rcPaint.right-ps.rcPaint.left;
+			int height=ps.rcPaint.bottom-ps.rcPaint.top;
+			if (SUCCEEDED(GetBufferedPaintBits(hBufferedPaint,&pixels,&stride)) &&
+				pixels && width>0 && stride>=width)
 			{
-				int n=info.bmWidth*info.bmHeight;
-				for (int i=0;i<n;i++)
+				GdiFlush();
+				for (int y=0;y<height;y++)
 				{
-					unsigned int &pixel=((unsigned int*)info.bmBits)[i];
-					int a=pixel>>24;
-					a=remapAlpha[a];
-					pixel=(a<<24)|(pixel&0xFFFFFF);
+					RGBQUAD *row=pixels+(size_t)y*stride;
+					for (int x=0;x<width;x++)
+						row[x].rgbReserved=remapAlpha[row[x].rgbReserved];
 				}
 			}
-			SelectObject(hdcPaint,bmp);
-			DeleteObject(bmp0);
 		}
 		if (m_SearchBox.m_hWnd && ((uMsg==WM_PRINTCLIENT && (lParam&PRF_CHILDREN)) || (uMsg==WM_PAINT && !m_bSearchDrawn)))
 		{
@@ -3019,6 +3047,43 @@ void CProgramsTree::DrawScrollbarBackground( HDC hdc, int iPartId, int iStateId,
 	DeleteDC(hSrc);
 }
 
+// A per-animation one-shot timer avoids rendering the same millisecond
+// repeatedly. Pace from frame start so costly paints consume the budget.
+// Keep the final deadline and avoid changing system-wide timer resolution.
+class MenuFrameClock
+{
+	HANDLE timer;
+public:
+	MenuFrameClock()
+	{
+		// CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (Windows 10 1803+).
+		timer=CreateWaitableTimerExW(NULL,NULL,0x00000002,TIMER_MODIFY_STATE|SYNCHRONIZE);
+	}
+	~MenuFrameClock() { if (timer) CloseHandle(timer); }
+	MenuFrameClock(const MenuFrameClock &)=delete;
+	MenuFrameClock &operator=(const MenuFrameClock &)=delete;
+
+	void Wait( std::chrono::steady_clock::time_point start, long long elapsed, int duration ) const
+	{
+		using namespace std::chrono;
+		long long next=elapsed+4; // up to 250 frames/s for high refresh displays
+		if (next>duration) next=duration;
+		auto remaining=duration_cast<microseconds>(start+milliseconds(next)-steady_clock::now()).count();
+		if (remaining<=0) return;
+		LARGE_INTEGER due;
+		due.QuadPart=-10*remaining;
+		if (timer && SetWaitableTimer(timer,&due,0,NULL,NULL,FALSE))
+			WaitForSingleObject(timer,10);
+		else
+			Sleep(1);
+	}
+};
+
+STARTMENUAPI bool DllVerifyMenuRendering( void )
+{
+	return MenuPaintRange::Verify();
+}
+
 void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 {
 	using namespace std::chrono;
@@ -3050,11 +3115,12 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 		}
 
 		// animate
+		MenuFrameClock clock;
 		auto time0=steady_clock::now();
 		while (true)
 		{
 			auto dt=duration_cast<milliseconds>(steady_clock::now()-time0).count();
-			if (dt>speed) break;
+			if (dt>=speed) break;
 			float f=dt/(float)speed;
 			int alpha=(int)(f*255);
 			SetLayeredWindowAttributes(m_hWnd,0,(BYTE)((alpha*targetAlpha+127)/255),LWA_ALPHA);
@@ -3062,6 +3128,7 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 			if (bUserPic)
 				s_UserPicture.Update(alpha);
 			frames++;
+			clock.Wait(time0,dt,speed);
 		}
 
 		if (targetAlpha==255)
@@ -3109,6 +3176,7 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 		}
 
 		// animate
+		MenuFrameClock clock;
 		auto time0=steady_clock::now();
 		int movex=0, movey=0;
 		if (flags&AW_HOR_POSITIVE)
@@ -3136,12 +3204,17 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 		while (true)
 		{
 			auto dt=duration_cast<milliseconds>(steady_clock::now()-time0).count();
-			if (dt>speed) break;
+			if (dt>=speed) break;
 			float f=1-dt/(float)speed;
 			f=powf(f,5);
 			int dx=(int)(movex*f);
 			int dy=(int)(movey*f);
 			if (dx==0 && dy==0) break;
+			if (frames && m_PaintOffset.x==-dx && m_PaintOffset.y==-dy)
+			{
+				clock.Wait(time0,dt,speed);
+				continue;
+			}
 			m_PaintOffset.x=-dx;
 			m_PaintOffset.y=-dy;
 
@@ -3164,6 +3237,7 @@ void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )
 				s_UserPicture.UpdatePartial(pos,&clipRect);
 			}
 			frames++;
+			clock.Wait(time0,dt,speed);
 		}
 		DeleteObject(clipRgn);
 

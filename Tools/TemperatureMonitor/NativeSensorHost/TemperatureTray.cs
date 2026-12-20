@@ -50,7 +50,12 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem adaptiveItem;
     private readonly ToolStripMenuItem pawnIoItem;
     private readonly ToolStripMenuItem elevateReaderItem;
-    private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 1000 };
+    // Sensor/registry events drive live updates. This slower heartbeat is
+    // retained for lost notifications, shell/DPI changes and fallback liveness.
+    private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 5000 };
+    private int displayQueued;
+    private RegisteredWaitHandle? elevationHandoffWait;
+    private Process? parentProcess;
     private readonly CancellationTokenSource stop = new();
     private readonly AutoResetEvent settingsChanged = new(false);
     private EventWaitHandle? elevationHandoff;
@@ -63,7 +68,7 @@ internal sealed class TemperatureTray : ApplicationContext
     private TrayIconState? cpuState, gpuState;
     private TrayTooltipState? cpuTooltip, gpuTooltip;
     private MonitorSettingsWatcher? optionsWatcher;
-    private bool exiting;
+    private volatile bool exiting;
     internal bool InstallerShutdownReceived { get; private set; }
     private bool driverSetupRunning;
     private bool driverPromptOpen;
@@ -301,10 +306,9 @@ internal sealed class TemperatureTray : ApplicationContext
             Text = GpuTrayName,
             ContextMenuStrip = menu
         };
-        // The tray temperature numbers are direct entry points to the
-        // information window; Settings remains available from the menu.
-        cpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
-        gpuIcon.DoubleClick += (_, _) => ShowHardwareWindow();
+        // Reserve right-click for the menu, including System Information.
+        cpuIcon.MouseDoubleClick += OnTemperatureDoubleClick;
+        gpuIcon.MouseDoubleClick += OnTemperatureDoubleClick;
         cpuIcon.MouseClick += OnTemperatureClick;
         gpuIcon.MouseClick += OnTemperatureClick;
 
@@ -421,57 +425,123 @@ internal sealed class TemperatureTray : ApplicationContext
             IsBackground = true
         };
         sensorThread.Start();
+        RegisterLifecycleNotifications();
         displayTimer.Tick += (_, _) =>
         {
-            // A UAC-approved scheduled task has started an elevated copy of
-            // this helper. Release the normal tray cleanly so its mutex and
-            // two icons can transfer without touching StartMenu or Explorer.
-            if (!isElevated && elevationHandoff?.WaitOne(0) == true)
+            if (exiting) return;
+            if (!isElevated && elevationHandoffWait == null && elevationHandoff?.WaitOne(0) == true)
             {
                 TemperatureDiagnostics.Log("Normal tray released for elevated sensor helper.");
                 ExitThread();
                 return;
             }
-
-            if (parentPid > 0 && !ParentAlive(parentPid))
+            if (parentPid > 0 && parentProcess == null && !ParentAlive(parentPid))
             {
                 ExitThread();
                 return;
             }
-            UpdateDisplay(forceSettings: false);
-            if (!startupConfigurationInProgress &&
-                settings.ElevatedStartupEnabled != settings.ElevatedStartupConfigured)
-            {
-                _ = SynchronizeElevatedStartupAsync();
-            }
-            // Only offer setup after three *successful hardware polls* with
-            // genuinely missing CPU temperatures. Never prompt at launch,
-            // never prompt for a failed hardware backend, and never restart
-            // GPU sensing just because CPU is missing.
-            if (settings.Enabled && settings.ShowCpu &&
-                Volatile.Read(ref missingCpuReadings) >= 3)
-            {
-                if (!autoPromptAttempted && !driverPromptOpen &&
-                    !settings.PawnIoAutoOfferDismissed &&
-                    !PawnIoDriverSetup.IsCompatibleInstalled())
-                {
-                    autoPromptAttempted = true;
-                    TemperatureDiagnostics.Log("CPU remained N/A; offering optional PawnIO setup.");
-                    _ = OfferPawnIoSetupAsync(automatic: true);
-                }
-                else if (!elevationOfferAttempted && !elevationPromptOpen &&
-                    !isElevated && !settings.ElevationAutoOfferDismissed &&
-                    !settings.ElevatedStartupEnabled &&
-                    PawnIoDriverSetup.IsCompatibleInstalled())
-                {
-                    elevationOfferAttempted = true;
-                    TemperatureDiagnostics.Log("CPU N/A with PawnIO present: offering isolated sensor elevation.");
-                    OfferElevatedSensorAccess(automatic: true);
-                }
-            }
+            ProcessDisplayUpdate();
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
+    }
+
+    // Wait callbacks do not touch WinForms state; they enqueue one STA
+    // operation. Reset the queue flag before reading the latest sample so
+    // a reading arriving during a paint cannot be lost.
+    private void QueueDisplayRefresh()
+    {
+        if (exiting || Interlocked.Exchange(ref displayQueued, 1) != 0) return;
+        try
+        {
+            systemInfoDispatcher.BeginInvoke((Action)(() =>
+            {
+                Interlocked.Exchange(ref displayQueued, 0);
+                if (!exiting) ProcessDisplayUpdate();
+            }));
+        }
+        catch (InvalidOperationException) { Interlocked.Exchange(ref displayQueued, 0); }
+    }
+
+    private void QueueTrayExit(bool handoff)
+    {
+        if (exiting) return;
+        try
+        {
+            systemInfoDispatcher.BeginInvoke((Action)(() =>
+            {
+                if (exiting) return;
+                if (handoff) TemperatureDiagnostics.Log("Normal tray released for elevated sensor helper.");
+                ExitThread();
+            }));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void RegisterLifecycleNotifications()
+    {
+        if (!isElevated && elevationHandoff != null)
+        {
+            try
+            {
+                elevationHandoffWait = ThreadPool.RegisterWaitForSingleObject(elevationHandoff,
+                    (_, timedOut) => { if (!timedOut) QueueTrayExit(true); },
+                    null, Timeout.Infinite, executeOnlyOnce: true);
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("Elevation wait unavailable: " + error.GetType().Name);
+            }
+        }
+        if (parentPid <= 0) return;
+        try
+        {
+            parentProcess = Process.GetProcessById(parentPid);
+            parentProcess.Exited += (_, _) => QueueTrayExit(false);
+            parentProcess.EnableRaisingEvents = true;
+            if (parentProcess.HasExited) QueueTrayExit(false);
+        }
+        catch (Exception)
+        {
+            parentProcess?.Dispose();
+            parentProcess = null; // heartbeat fallback
+        }
+    }
+
+    private void ProcessDisplayUpdate()
+    {
+        if (exiting) return;
+        UpdateDisplay(forceSettings: false);
+        if (!startupConfigurationInProgress &&
+            settings.ElevatedStartupEnabled != settings.ElevatedStartupConfigured)
+        {
+            _ = SynchronizeElevatedStartupAsync();
+        }
+        // Only offer setup after three *successful hardware polls* with
+        // genuinely missing CPU temperatures. Never prompt at launch,
+        // never prompt for a failed hardware backend, and never restart
+        // GPU sensing just because CPU is missing.
+        if (settings.Enabled && settings.ShowCpu &&
+            Volatile.Read(ref missingCpuReadings) >= 3)
+        {
+            if (!autoPromptAttempted && !driverPromptOpen &&
+                !settings.PawnIoAutoOfferDismissed &&
+                !PawnIoDriverSetup.IsCompatibleInstalled())
+            {
+                autoPromptAttempted = true;
+                TemperatureDiagnostics.Log("CPU remained N/A; offering optional PawnIO setup.");
+                _ = OfferPawnIoSetupAsync(automatic: true);
+            }
+            else if (!elevationOfferAttempted && !elevationPromptOpen &&
+                !isElevated && !settings.ElevationAutoOfferDismissed &&
+                !settings.ElevatedStartupEnabled &&
+                PawnIoDriverSetup.IsCompatibleInstalled())
+            {
+                elevationOfferAttempted = true;
+                TemperatureDiagnostics.Log("CPU N/A with PawnIO present: offering isolated sensor elevation.");
+                OfferElevatedSensorAccess(automatic: true);
+            }
+        }
     }
 
     // CI sends the same EVENT_MODIFY_STATE signal used by SetupHelper.exe.
@@ -489,6 +559,11 @@ internal sealed class TemperatureTray : ApplicationContext
         }
         try { return SignalEvent(handle); }
         finally { CloseSignalHandle(handle); }
+    }
+
+    private void OnTemperatureDoubleClick(object? sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) ShowTemperatureHistory();
     }
 
     private void OnTemperatureClick(object? sender, MouseEventArgs e)
@@ -842,6 +917,17 @@ internal sealed class TemperatureTray : ApplicationContext
             opened.Close();
             PumpHistoryMessages(150);
             if (opened.Visible || opened.IsDisposed) return false;
+        }
+        foreach (var icon in new[] { cpuIcon, gpuIcon })
+        {
+            OnTemperatureDoubleClick(icon, new MouseEventArgs(MouseButtons.Right, 2, 0, 0, 0));
+            if (historyWindow?.Visible == true) return false;
+            OnTemperatureDoubleClick(icon, new MouseEventArgs(MouseButtons.Left, 2, 0, 0, 0));
+            if (!HistoryIsReady(icon == cpuIcon ? "CPU double-click" : "GPU double-click") ||
+                historyWindow is not { Visible: true } chart) return false;
+            chart.Close();
+            PumpHistoryMessages(150);
+            if (chart.Visible || chart.IsDisposed) return false;
         }
         OnTemperatureClick(gpuIcon, new MouseEventArgs(MouseButtons.Middle, 1, 0, 0, 0));
         if (!HistoryIsReady("middle click") || historyWindow is not { Visible: true } restored) return false;
@@ -1391,6 +1477,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     (requestedMask & 2) != 0 ? next.Gpu : null,
                     delay == Timeout.Infinite ? Math.Clamp(options.RefreshSeconds, 1, 30) * 1000 : delay);
                 Volatile.Write(ref latest, next);
+                QueueDisplayRefresh();
                 int wake = WaitHandle.WaitAny(waits, delay);
                 if (wake == 0) break;
                 if (wake == 1) polling.Reset(); // settings, viewer, or driver change
@@ -1480,7 +1567,7 @@ internal sealed class TemperatureTray : ApplicationContext
             settings = new MonitorOptions();
         else
         {
-            optionsWatcher ??= new MonitorSettingsWatcher();
+            optionsWatcher ??= new MonitorSettingsWatcher(notify: QueueDisplayRefresh);
             if (optionsWatcher.NeedsReload(forceSettings))
                 settings = MonitorOptions.Load();
         }
@@ -1666,6 +1753,8 @@ internal sealed class TemperatureTray : ApplicationContext
             displayTimer.Stop();
             displayTimer.Dispose();
             optionsWatcher?.Dispose();
+            elevationHandoffWait?.Unregister(null);
+            parentProcess?.Dispose();
             systemInfoShowWait?.Unregister(null);
             systemInfoShowEvent?.Dispose();
             trayShutdownWait?.Unregister(null);

@@ -18,6 +18,7 @@
 #include "ResourceHelper.h"
 #include "SettingsUIHelper.h"
 #include "DownloadHelper.h"
+#include "OptionalSystemApis.h"
 #include "SettingsUI.h"
 #include "MetroLinkManager.h"
 #include "ProgramsTree.h"
@@ -816,6 +817,10 @@ void CMenuContainer::AddFirstFolder( IShellItem *pFolder, std::vector<MenuItem> 
 		refreshFlags|=CItemManager::INFO_LINK|CItemManager::INFO_METRO;
 	if (options&CONTAINER_NOPATH)
 		refreshFlags|=CItemManager::INFO_NO_PATH;
+	// Keep synchronous icon mode unchanged. For delayed mode collect metadata now;
+	// the paint pass requests only the visible icon sizes.
+	const int deferredIconFlags=GetSettingBool(L"DelayIcons")?(refreshFlags&CItemManager::INFO_ICON):0;
+	refreshFlags&=~deferredIconFlags;
 	while (enumerator.GetNext(pChild,childPidl))
 	{
 		SFGAOF flags=0;
@@ -832,6 +837,7 @@ void CMenuContainer::AddFirstFolder( IShellItem *pFolder, std::vector<MenuItem> 
 			if (ignore && ILIsEqual(childPidl,ignore))
 				continue;
 			item.pItemInfo=g_ItemManager.GetItemInfo(pChild,childPidl,refreshFlags);
+			item.deferredIconFlags=deferredIconFlags;
 			bool bLibrary=_wcsicmp(PathFindExtension(pName),L".library-ms")==0;
 			bool bStartScreen=(
 #ifndef STARTSCREEN_WIN7
@@ -926,6 +932,10 @@ void CMenuContainer::AddSecondFolder( IShellItem *pFolder, std::vector<MenuItem>
 	}
 	if (options&CONTAINER_PROGRAMS)
 		refreshFlags|=CItemManager::INFO_LINK|CItemManager::INFO_METRO;
+	// Keep synchronous icon mode unchanged. For delayed mode collect metadata now;
+	// the paint pass requests only the visible icon sizes.
+	const int deferredIconFlags=GetSettingBool(L"DelayIcons")?(refreshFlags&CItemManager::INFO_ICON):0;
+	refreshFlags&=~deferredIconFlags;
 	while (enumerator.GetNext(pChild,childPidl))
 	{
 		SFGAOF flags=0;
@@ -994,6 +1004,7 @@ void CMenuContainer::AddSecondFolder( IShellItem *pFolder, std::vector<MenuItem>
 				if (!bStartScreen)
 				{
 					item.pItemInfo=g_ItemManager.GetItemInfo(pChild,childPidl,refreshFlags);
+					item.deferredIconFlags=deferredIconFlags;
 
 					if (bLibrary) flags&=~SFGAO_STREAM;
 					item.bLink=(flags&SFGAO_LINK)!=0;
@@ -3083,6 +3094,7 @@ void CMenuContainer::InitWindow( bool bDontShrink )
 
 void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, RECT &menuRect )
 {
+	m_OrderedScrollRows=0;
 	bool bRecentReverse=GetSettingInt(L"MaxRecentPrograms")<0;
 	bool bRecentByName=GetSettingBool(L"RecentSortName");
 
@@ -4167,6 +4179,12 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 				it->itemRect.bottom=it->itemRect.top;
 		}
 	}
+
+	// Skip off-screen rows only in long, ordered, single-column submenus.
+	// The main menu can swap layouts temporarily during transitions.
+	if (m_bSubMenu && m_ScrollHeight>0 && m_ScrollCount>=32 &&
+		MenuPaintRange::Ordered(m_Items,m_ScrollCount))
+		m_OrderedScrollRows=m_ScrollCount;
 
 	// calculate padding rect
 	if (m_bSubMenu)
@@ -6264,6 +6282,7 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	m_bDestroyed=true;
 	if (this==s_Menus[0])
 	{
+		NotifyTaskbarTintActivity();
 		// cleanup when the last menu is closed
 		if (s_Theme)
 			CloseThemeData(s_Theme);
@@ -6346,6 +6365,7 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 
 LRESULT CMenuContainer::OnShowWindow( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (!m_bSubMenu) NotifyTaskbarTintActivity();
 	if (!wParam && !m_bSubMenu && s_UserPicture)
 		s_UserPicture.ShowWindow(SW_HIDE);
 	bHandled=FALSE;
@@ -6622,7 +6642,8 @@ LRESULT CMenuContainer::OnMouseWheel( UINT uMsg, WPARAM wParam, LPARAM lParam, B
 		m_SearchScrollPos=m_Scrollbar.SetScrollPos(SB_CTL,m_SearchScrollPos-n);
 		if (m_SearchScrollPos!=pos)
 		{
-			Invalidate();
+			// Match the scrollbar and touch paths. Fixed controls stay put.
+			InvalidateRect(&m_rContent,FALSE);
 			s_HotPos=-1;
 			ScreenToClient(&pt);
 			OnMouseMove(WM_MOUSEMOVE,LOWORD(wParam),MAKELONG(pt.x,pt.y),bHandled);
@@ -7059,12 +7080,12 @@ void CMenuContainer::PlayMenuSound( TMenuSound sound )
 		wchar_t path[_MAX_PATH];
 		Strcpy(path,_countof(path),str);
 		DoEnvironmentSubst(path,_countof(path));
-		PlaySound(path,NULL,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
+		OptionalSystemApis::PlayOptionalSound(path,NULL,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
 	}
 	else if (_wcsicmp(str,L"none")==0)
 		return;
 	else
-		PlaySound(str,NULL,SND_APPLICATION|SND_ALIAS|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
+		OptionalSystemApis::PlayOptionalSound(str,NULL,SND_APPLICATION|SND_ALIAS|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
 }
 
 void CMenuContainer::SaveItemOrder( const std::vector<SortMenuItem> &items )

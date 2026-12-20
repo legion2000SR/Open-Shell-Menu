@@ -12,6 +12,7 @@
 #include "StringUtils.h"
 #include "Translations.h"
 #include "DownloadHelper.h"
+#include "OptionalSystemApis.h"
 #include <uxtheme.h>
 #include <map>
 #include <algorithm>
@@ -3127,9 +3128,9 @@ void CTreeSettingsDlg::PlayItem( HTREEITEM hItem )
 		Strcpy(path,_countof(path),pSetting->GetValue().bstrVal);
 		DoEnvironmentSubst(path,_countof(path));
 		if (_wcsicmp(PathFindExtension(path),L"wav")==0)
-			PlaySound(path,NULL,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
+			OptionalSystemApis::PlayOptionalSound(path,NULL,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
 		else
-			PlaySound(path,NULL,SND_APPLICATION|SND_ALIAS|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
+			OptionalSystemApis::PlayOptionalSound(path,NULL,SND_APPLICATION|SND_ALIAS|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
 	}
 }
 

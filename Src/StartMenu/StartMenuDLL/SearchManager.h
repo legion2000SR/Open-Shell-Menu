@@ -217,7 +217,11 @@ private:
 
 	HANDLE m_SearchEvent;
 	HANDLE m_ExitEvent;
-	HANDLE m_SearchThreads[8];
+	// The menu thread owns the handles. Grow only for overlapping searches.
+	HANDLE m_SearchThreads[4];
+	unsigned m_WorkerCount=0;
+	bool EnsureSearchWorker( void );
+	static bool VerifyWorkerLifetime( void );
 	volatile long m_SearchThreadCount;
 	DWORD m_MainThreadId;
 
