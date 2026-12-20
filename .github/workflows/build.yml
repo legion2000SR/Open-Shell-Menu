@@ -719,6 +719,12 @@ jobs:
             Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
           }
 
+          # Exercise real HWND identities and rejected stale acknowledgements
+          # in a private message-only fixture, without stopping Explorer.
+          $recoveryCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-explorer-recovery' -Wait -PassThru
+          if ($recoveryCheck.ExitCode -ne 0) { throw "Installed Explorer taskbar identity/recovery regression failed" }
+          Write-Host "EXPLORER RECOVERY IDENTITY VERIFIED"
+
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread
           # and fails if the viewer cannot create a visible WinForms window.

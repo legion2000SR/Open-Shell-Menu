@@ -2,6 +2,10 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Windows 11 Explorer recovery: require a matching, fully attached taskbar HWND/process/thread acknowledgement, ignore stale acknowledgements, and defer explicit menu requests during a shell outage. Reattach a recreated primary taskbar on the existing Explorer GUI thread without duplicating managers or process hooks.
+- Handle delayed secondary taskbars with bounded rescans following display/work-area/taskbar-creation notifications. Discard destroyed tray button handles, close menus anchored to removed taskbars, and fall back to live window geometry if appbar metadata is unavailable.
+- Add an isolated installed-program regression check for taskbar identity and late acknowledgements. Actual Explorer restart, same-process taskbar recreation, and mixed-DPI hot-plug require interactive Windows testing; this check does not restart Explorer.
+
 - Replace the temperature tray menu's checkbox-style Monitor Options and Enable/Disable commands with DPI-scaled slider and green/red power icons. Actual CPU/GPU checkboxes and Windows high-contrast handling are unchanged.
 
 - Temperature tray settings now use registry change notifications, with an automatic polling fallback; unchanged readings avoid formatting new icon and tooltip strings.

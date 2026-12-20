@@ -5219,8 +5219,14 @@ LRESULT CMenuContainer::OnWorkAreaChanged( UINT uMsg, WPARAM wParam, LPARAM lPar
 	Assert(!s_bLockWorkArea);
 
 	// resize main menu
-	RECT taskbarRect;
+	RECT taskbarRect={};
 	UINT uEdge=GetTaskbarPosition(s_TaskBar,NULL,NULL,&taskbarRect);
+	if (uEdge==0xFFFFFFFF)
+	{
+		m_bWorkAreaPosted=false;
+		PostMessage(WM_CLOSE);
+		return 0;
+	}
 	if (uEdge==s_TaskBarEdge)
 	{
 		RECT area=CalculateWorkArea(taskbarRect);

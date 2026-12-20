@@ -39,6 +39,8 @@ static void LaunchTemperatureMonitor( void )
 }
 
 static HHOOK g_StartHook;
+// A targeted bootstrap message is only sent to the verified taskbar thread.
+static const WPARAM EXPLORER_ATTACH_PING='CLSH';
 
 static void UnhookStartMenu( void )
 {
@@ -119,7 +121,13 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 		DllLogToFile(STARTUP_LOG,L"StartMenu: hook failed: 0x%08X",err);
 		return false;
 	}
-	PostMessage(g_TaskBar,WM_NULL,0,0); // make sure there is one message in the queue
+	// A failed post means the taskbar may have disappeared after the hook
+	// was installed. Never leave that hook pending until the watchdog.
+	if (!PostMessage(g_TaskBar,WM_NULL,EXPLORER_ATTACH_PING,0))
+	{
+		UnhookStartMenu();
+		return false;
+	}
 
 	return true;
 }
@@ -137,16 +145,72 @@ const int TIMER_EXPLORER_WATCHDOG=2;
 // The temporary WH_GETMESSAGE hook is deliberately unhooked when the
 // injected DLL reports WM_CLEAR. Track the Explorer/taskbar into which the
 // DLL was actually loaded rather than treating a null HHOOK as failure.
-static bool IsIntegratedTaskbarAlive( HWND taskbar, DWORD originalPid )
+struct ExplorerTaskbarIdentity
 {
-	if (!taskbar || !originalPid || !::IsWindow(taskbar)) return false;
-	if (::FindWindow(L"Shell_TrayWnd",NULL)!=taskbar) return false;
+	HWND window=NULL;
+	DWORD pid=0;
+	DWORD thread=0;
+
+	bool Matches( const ExplorerTaskbarIdentity &other ) const
+	{
+		return window && pid && thread && window==other.window && pid==other.pid && thread==other.thread;
+	}
+};
+
+static ExplorerTaskbarIdentity ReadTaskbarIdentity( HWND hwnd )
+{
+	ExplorerTaskbarIdentity result;
+	result.window=hwnd;
+	if (hwnd) result.thread=GetWindowThreadProcessId(hwnd,&result.pid);
+	return result;
+}
+
+static bool IsIntegratedTaskbarAlive( const ExplorerTaskbarIdentity &target )
+{
+	// Progman can briefly disappear during a shell layout change. A known,
+	// live primary taskbar remains valid unless another desktop owns it.
+	if (!target.Matches(ReadTaskbarIdentity(::FindWindow(L"Shell_TrayWnd",NULL)))) return false;
 	HWND desktop=FindWindow(L"Progman",NULL);
-	if (!desktop) return false;
-	DWORD taskbarPid=0,desktopPid=0;
-	GetWindowThreadProcessId(taskbar,&taskbarPid);
-	GetWindowThreadProcessId(desktop,&desktopPid);
-	return taskbarPid==originalPid && desktopPid==originalPid;
+	DWORD desktopPid=0;
+	if (desktop && GetWindowThreadProcessId(desktop,&desktopPid) && desktopPid!=target.pid)
+		return false;
+	return true;
+}
+
+// The acknowledgement identifies the actual attached HWND and GUI thread,
+// not whatever window happens to be in the controller's global g_TaskBar.
+static bool AcceptTaskbarAcknowledgement( const ExplorerTaskbarIdentity &attempt,
+	HWND acknowledged, DWORD thread, const ExplorerTaskbarIdentity &current )
+{
+	return acknowledged==attempt.window && thread==attempt.thread && attempt.Matches(current);
+}
+
+static bool VerifyExplorerRecoveryIdentity( void )
+{
+	const ExplorerTaskbarIdentity oldBar={reinterpret_cast<HWND>(static_cast<ULONG_PTR>(11)),21,31};
+	const ExplorerTaskbarIdentity newBar={reinterpret_cast<HWND>(static_cast<ULONG_PTR>(12)),21,31};
+	const ExplorerTaskbarIdentity newProcess={oldBar.window,22,31};
+	const ExplorerTaskbarIdentity newThread={oldBar.window,21,32};
+	const ExplorerTaskbarIdentity missing={};
+	bool valid=AcceptTaskbarAcknowledgement(oldBar,oldBar.window,oldBar.thread,oldBar) &&
+		!AcceptTaskbarAcknowledgement(oldBar,newBar.window,newBar.thread,newBar) &&
+		!AcceptTaskbarAcknowledgement(newBar,oldBar.window,oldBar.thread,newBar) &&
+		!AcceptTaskbarAcknowledgement(oldBar,oldBar.window,oldBar.thread,newProcess) &&
+		!AcceptTaskbarAcknowledgement(oldBar,oldBar.window,oldBar.thread,newThread) &&
+		!AcceptTaskbarAcknowledgement(oldBar,oldBar.window,oldBar.thread,missing) &&
+		!AcceptTaskbarAcknowledgement(missing,NULL,0,missing);
+	if (!valid) return false;
+
+	HWND first=CreateWindowEx(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,NULL,NULL,NULL);
+	HWND second=CreateWindowEx(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,NULL,NULL,NULL);
+	const ExplorerTaskbarIdentity live=ReadTaskbarIdentity(first);
+	valid=first && second && live.pid==GetCurrentProcessId() &&
+		live.thread==GetCurrentThreadId() && live.Matches(ReadTaskbarIdentity(first)) &&
+		!live.Matches(ReadTaskbarIdentity(second));
+	if (first) DestroyWindow(first);
+	valid=valid && !live.Matches(ReadTaskbarIdentity(first));
+	if (second) DestroyWindow(second);
+	return valid;
 }
 
 class CStartHookWindow: public CWindowImpl<CStartHookWindow>
@@ -169,18 +233,21 @@ public:
 	{
 		if (!m_RecoveryEnabled || m_Exiting || m_RetryScheduled) return;
 		m_DllInitialized=false;
-		m_IntegratedTaskbar=NULL;
-		m_IntegratedPid=0;
+		m_Integrated={};
+		m_Attempt={};
 		m_LastHookAttemptTick=0;
 		UnhookStartMenu();
 		m_RetryScheduled=SetTimer(TIMER_HOOK,delay)!=0;
 	}
-	HWND m_IntegratedTaskbar=NULL;
-	DWORD m_IntegratedPid=0;
+	ExplorerTaskbarIdentity m_Integrated, m_Attempt;
 	ULONGLONG m_LastHookAttemptTick=0;
 	void MarkHookAttempt( void )
 	{
-		if (g_StartHook) m_LastHookAttemptTick=GetTickCount64();
+		if (g_StartHook)
+		{
+			m_Attempt=ReadTaskbarIdentity(g_TaskBar);
+			m_LastHookAttemptTick=GetTickCount64();
+		}
 	}
 
 	BEGIN_MSG_MAP( CStartHookWindow )
@@ -206,12 +273,12 @@ protected:
 LRESULT CStartHookWindow::OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (m_Exiting || !m_RecoveryEnabled) return 0;
-	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid))
+	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_Integrated))
 	{
-		if (::PostMessage(m_IntegratedTaskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),wParam,lParam))
+		if (::PostMessage(m_Integrated.window,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),wParam,lParam))
 			return 0;
 		// A full message queue does not imply Explorer has crashed.
-		if (IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid)) return 0;
+		if (IsIntegratedTaskbarAlive(m_Integrated)) return 0;
 	}
 	if (wParam==MSG_EXIT)
 	{
@@ -219,13 +286,14 @@ LRESULT CStartHookWindow::OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL&
 		return 0;
 	}
 	// Keep only the latest explicit open request while the shell is absent.
-	if (wParam==MSG_OPEN || wParam==MSG_SETTINGS)
+	if (wParam==MSG_OPEN || wParam==MSG_SETTINGS || wParam==MSG_TOGGLE || wParam==MSG_TOGGLENEW)
 	{
 		m_HasPendingOpen=true;
-		m_PendingCommand=wParam;
+		// Repeated toggles during an outage coalesce to an explicit open.
+		m_PendingCommand=wParam==MSG_TOGGLE?MSG_OPEN:wParam;
 		m_PendingParam=lParam;
 	}
-	if (!g_StartHook) ScheduleRecovery(500);
+	if (!g_StartHook || !IsIntegratedTaskbarAlive(m_Attempt)) ScheduleRecovery(USER_TIMER_MINIMUM);
 	return 0;
 }
 
@@ -243,29 +311,25 @@ LRESULT CStartHookWindow::OnClose( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 LRESULT CStartHookWindow::OnClear( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (m_Exiting || !m_RecoveryEnabled || !g_StartHook) return 0;
-	// StartMenuDLL sends WM_CLEAR after successful injection. The temporary
-	// WH_GETMESSAGE hook can now be removed; Explorer keeps the DLL loaded.
-	// Do not mistake this normal handshake for an Explorer hook failure.
+	// Only acknowledge the taskbar we actually requested. Late messages
+	// from a destroyed taskbar are ignored while recovery remains pending.
+	ExplorerTaskbarIdentity current=ReadTaskbarIdentity(::FindWindow(L"Shell_TrayWnd",NULL));
+	if (!AcceptTaskbarAcknowledgement(m_Attempt,(HWND)wParam,(DWORD)lParam,current) ||
+		!IsIntegratedTaskbarAlive(current))
+		return 0;
 	UnhookStartMenu();
 	KillTimer(TIMER_HOOK);
 	m_RetryScheduled=false;
-	m_IntegratedTaskbar=g_TaskBar;
-	m_IntegratedPid=0;
-	if (m_IntegratedTaskbar && ::IsWindow(m_IntegratedTaskbar))
-		GetWindowThreadProcessId(m_IntegratedTaskbar,&m_IntegratedPid);
-	m_DllInitialized=IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid);
-	if (!m_DllInitialized)
-	{
-		ScheduleRecovery(500);
-		return 0;
-	}
+	m_Integrated=current;
+	m_Attempt={};
+	m_DllInitialized=true;
 	if (m_HasPendingOpen)
 	{
 		m_HasPendingOpen=false;
 		PostMessage(WM_OPEN,m_PendingCommand,m_PendingParam);
 	}
 	m_LastHookAttemptTick=0;
-	DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer DLL initialised; taskbar process=%u",m_IntegratedPid);
+	DllLogToFile(STARTUP_LOG,L"StartMenu: Explorer DLL initialised; taskbar process=%u",m_Integrated.pid);
 	return 0;
 }
 
@@ -273,12 +337,12 @@ LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lPa
 {
 	if (m_Exiting || !m_RecoveryEnabled) return 0;
 	// Explorer also broadcasts TaskbarCreated for some display changes.
-	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid))
+	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_Integrated))
 		return 0;
 	// Explorer can become ready while a slower fallback retry is pending.
 	if (m_RetryScheduled)
 		SetTimer(TIMER_HOOK,USER_TIMER_MINIMUM);
-	else if (!g_StartHook || !::IsWindow(g_TaskBar))
+	else if (!g_StartHook || !IsIntegratedTaskbarAlive(m_Attempt))
 		ScheduleRecovery(USER_TIMER_MINIMUM);
 	return 0;
 }
@@ -290,10 +354,10 @@ LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	{
 		if (m_DllInitialized)
 		{
-			if (!IsIntegratedTaskbarAlive(m_IntegratedTaskbar,m_IntegratedPid))
-				ScheduleRecovery(500);
+			if (!IsIntegratedTaskbarAlive(m_Integrated))
+				ScheduleRecovery(USER_TIMER_MINIMUM);
 		}
-		else if (!g_StartHook || !::IsWindow(g_TaskBar) ||
+		else if (!g_StartHook || !IsIntegratedTaskbarAlive(m_Attempt) ||
 			GetTickCount64()-m_LastHookAttemptTick>=6000)
 			ScheduleRecovery(1000);
 	}
@@ -540,6 +604,8 @@ static bool TakeOverFromRunningMenu( HANDLE hMutex )
 
 int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrCmdLine, int nCmdShow )
 {
+	if (wcscmp(lpstrCmdLine,L"--verify-explorer-recovery")==0)
+		return VerifyExplorerRecoveryIdentity()?0:1;
 /*	CoInitialize(NULL);
 	{
 		CComPtr<IWpnPlatform> pWpnPlatform;
@@ -833,7 +899,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	if (open==CMD_NONE)
 		DllLogToFile(STARTUP_LOG,L"StartMenu: mutex %s",mutexName);
 	HWND progWin=FindWindowEx(NULL,NULL,L"Progman",NULL);
-	DWORD process;
+	DWORD process=0;
 	if (progWin)
 		GetWindowThreadProcessId(progWin,&process);
 
@@ -852,23 +918,24 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		}
 		if (GetLastError()==ERROR_ALREADY_EXISTS || GetLastError()==ERROR_ACCESS_DENIED)
 		{
-			if (open==MSG_TOGGLE || open==CMD_TOGGLE_NEW)
+			if (open!=CMD_NONE)
 			{
-				if (progWin)
+				if (process) AllowSetForegroundWindow(process);
+				HWND hwnd=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+				WPARAM command=open==CMD_TOGGLE_NEW?MSG_TOGGLENEW:open;
+				// Route through the controller, which knows whether the current
+				// Explorer is attached. Direct posts during recovery were lost.
+				if (hwnd)
+					PostMessage(hwnd,WM_OPEN,command,0);
+				else if (progWin && (open==MSG_TOGGLE || open==CMD_TOGGLE_NEW))
 				{
-					AllowSetForegroundWindow(process);
+					// The controller may still be creating its window at sign-in.
 					HWND taskBar=FindTaskBar(process);
 					if (taskBar)
-						PostMessage(taskBar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),(open==CMD_TOGGLE_NEW)?MSG_TOGGLENEW:MSG_TOGGLE,0);
+						PostMessage(taskBar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),command,0);
 					else
-						PostMessage(progWin,WM_SYSCOMMAND,SC_TASKLIST,(open==CMD_TOGGLE_NEW)?'WSMK':'CSM');
+						PostMessage(progWin,WM_SYSCOMMAND,SC_TASKLIST,open==CMD_TOGGLE_NEW?'WSMK':'CSM');
 				}
-			}
-			else if (open!=CMD_NONE)
-			{
-				AllowSetForegroundWindow(process);
-				HWND hwnd=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
-				if (hwnd) PostMessage(hwnd,WM_OPEN,open,0);
 			}
 			if (open==MSG_EXIT && hMutex && WaitForSingleObject(hMutex,2000)==WAIT_OBJECT_0)
 				ReleaseMutex(hMutex);
