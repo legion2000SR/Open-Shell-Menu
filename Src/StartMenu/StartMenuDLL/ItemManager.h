@@ -354,6 +354,7 @@ private:
 
 	// bitmaps that were replaced but may still be used by the main thread
 	std::vector<HBITMAP> m_OldBitmaps;
+	void ReleaseRetiredBitmaps( void );
 
 	const IconInfo *m_DefaultSmallIcon;
 	const IconInfo *m_DefaultLargeIcon;

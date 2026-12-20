@@ -3830,7 +3830,8 @@ static void CleanStartMenuDLL( void )
 
 	// we need to unload the DLL here. but we can't just call FreeLibrary because it will unload the code
 	// while it is still executing. So we create a separate thread and use FreeLibraryAndExitThread
-	CreateThread(NULL,0,ExitThreadProc,(void*)hwnd,0,NULL);
+	if (HANDLE worker=CreateThread(NULL,0,ExitThreadProc,(void*)hwnd,0,NULL))
+		CloseHandle(worker);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

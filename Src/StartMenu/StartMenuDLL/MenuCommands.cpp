@@ -26,6 +26,16 @@
 #include <propkey.h>
 #include <thread>
 
+// A detached worker owns its input on success. Closing the caller's handle
+// does not stop the running thread. On failure the caller still owns the input.
+static bool LaunchMenuWorker( LPTHREAD_START_ROUTINE entry, void *param )
+{
+	HANDLE thread=CreateThread(NULL,0,entry,param,0,NULL);
+	if (!thread) return false;
+	CloseHandle(thread);
+	return true;
+}
+
 // Execute function on a separate STA thread while pumping messages on caller thread.
 template <typename TFunc>
 static auto ExecuteOnSTAThread(TFunc&& func) -> decltype(func())
@@ -210,7 +220,8 @@ void CMenuContainer::ExecuteCommand( const wchar_t *command, bool bElevated, boo
 	}
 	else
 	{
-		CreateThread(NULL,0,ExecuteCommandThread,_wcsdup(command),0,NULL);
+		wchar_t *copy=_wcsdup(command);
+		if (copy && !LaunchMenuWorker(ExecuteCommandThread,copy)) free(copy);
 	}
 }
 
@@ -1208,7 +1219,7 @@ static bool ExecuteSysCommand( TMenuID menuCommand )
 				Sleep(250);
 			}
 			if (!ConnectedStandby())
-				CreateThread(NULL,0,SleepThread,(void*)FALSE,0,NULL);
+				LaunchMenuWorker(SleepThread,(void*)FALSE);
 			return true;
 
 		case MENU_HIBERNATE:
@@ -1217,7 +1228,7 @@ static bool ExecuteSysCommand( TMenuID menuCommand )
 				OptionalSystemApis::DisconnectCurrentSession();
 				Sleep(250);
 			}
-			CreateThread(NULL,0,SleepThread,(void*)TRUE,0,NULL);
+			LaunchMenuWorker(SleepThread,(void*)TRUE);
 			return true;
 
 		case MENU_DISCONNECT: // disconnect the current Terminal Services session (remote desktop)
@@ -2888,7 +2899,11 @@ void CMenuContainer::ActivateItem( int index, TActivateType type, const POINT *p
 				memcpy(pParams->target,target,sizeof(target));
 				memcpy(pParams->temp,temp,sizeof(temp));
 				memcpy(pParams->fname,fname,sizeof(fname));
-				CreateThread(NULL,0,NewShortcutThread,pParams,0,NULL);
+				if (!LaunchMenuWorker(NewShortcutThread,pParams))
+				{
+					DeleteFile(pParams->fname);
+					delete pParams;
+				}
 			}
 		}
 		res=0;
@@ -3494,7 +3509,7 @@ void CMenuContainer::FadeOutItem( int index )
 	if (bmp)
 	{
 		CMenuFader *pFader=new CMenuFader(bmp,region,speed,rc);
-		CreateThread(NULL,0,FaderThreadProc,pFader,0,NULL);
+		if (!LaunchMenuWorker(FaderThreadProc,pFader)) delete pFader;
 	}
 }
 
@@ -3528,8 +3543,7 @@ void CMenuFader::Create( void )
 	ShowWindow(SW_SHOWNOACTIVATE);
 	if (m_Region)
 	{
-		SetWindowRgn(m_Region);
-		m_Region=NULL;
+		if (SetWindowRgn(m_Region)) m_Region=NULL; // Windows owns it only on success
 	}
 	SetTimer(1,20);
 	m_Time0=0;

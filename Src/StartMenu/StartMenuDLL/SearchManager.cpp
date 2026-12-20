@@ -56,25 +56,44 @@ CSearchManager::~CSearchManager( void )
 
 void CSearchManager::Init( void )
 {
-	m_bInitialized=true;
+	if (m_bInitialized) return;
 	for (int i=0;i<LOCK_COUNT;i++)
 		InitializeCriticalSection(&m_CriticalSections[i]);
-	m_SearchEvent=CreateEvent(NULL,FALSE,FALSE,NULL);
-	m_ExitEvent=CreateEvent(NULL,TRUE,FALSE,NULL);
-	for (int i=0;i<_countof(m_SearchThreads);i++)
-		m_SearchThreads[i]=CreateThread(NULL,0,StaticSearchThread,this,0,NULL);
 	m_MainThreadId=GetCurrentThreadId();
+	m_bInitialized=true;
 	LoadItemRanks();
+}
+
+// Called only by the menu thread. One auto-reset event delivers the latest
+// request. Keep a spare worker only when earlier searches are still busy.
+bool CSearchManager::EnsureSearchWorker( void )
+{
+	if (!m_SearchEvent) m_SearchEvent=CreateEvent(NULL,FALSE,FALSE,NULL);
+	if (!m_ExitEvent) m_ExitEvent=CreateEvent(NULL,TRUE,FALSE,NULL);
+	if (!m_SearchEvent || !m_ExitEvent) return false;
+	if (m_WorkerCount<_countof(m_SearchThreads) &&
+		InterlockedCompareExchange(&m_SearchThreadCount,0,0)>=(LONG)m_WorkerCount)
+	{
+		HANDLE worker=CreateThread(NULL,0,StaticSearchThread,this,0,NULL);
+		if (worker) m_SearchThreads[m_WorkerCount++]=worker;
+	}
+	return m_WorkerCount!=0;
 }
 
 void CSearchManager::Close( void )
 {
 	if (!m_bInitialized) return;
-	SetEvent(m_ExitEvent);
-	WaitForMultipleObjects(_countof(m_SearchThreads),m_SearchThreads,TRUE,INFINITE);
-	CloseHandle(m_SearchEvent);
-	for (int i=0;i<_countof(m_SearchThreads);i++)
+	if (m_ExitEvent) SetEvent(m_ExitEvent);
+	for (unsigned i=0;i<m_WorkerCount;i++)
+	{
+		WaitForSingleObject(m_SearchThreads[i],INFINITE);
 		CloseHandle(m_SearchThreads[i]);
+		m_SearchThreads[i]=NULL;
+	}
+	m_WorkerCount=0;
+	if (m_SearchEvent) CloseHandle(m_SearchEvent);
+	if (m_ExitEvent) CloseHandle(m_ExitEvent);
+	m_SearchEvent=m_ExitEvent=NULL;
 	for (int i=0;i<LOCK_COUNT;i++)
 		DeleteCriticalSection(&m_CriticalSections[i]);
 	m_bInitialized=false;
@@ -118,6 +137,17 @@ void CSearchManager::BeginSearch( const CString &searchText )
 
 		// initialize the request with unique ID
 		m_SearchRequest.requestId=++m_LastRequestId;
+		// Clearing the box cancels prior requests without waking a worker.
+		if (searchText.IsEmpty())
+		{
+			m_SearchRequest.requestId=0;
+			m_IndexedItems.clear();
+			m_AutoCompleteItems.clear();
+			m_AutoCompletePath.Empty();
+			m_LastAutoCompletePath.Empty();
+			m_LastCompletedId=m_LastRequestId;
+			return;
+		}
 		m_SearchRequest.bSearchPrograms=GetSettingBool(L"SearchPrograms");
 		m_SearchRequest.bSearchPath=GetSettingBool(L"SearchPath");
 		m_SearchRequest.bSearchMetroApps=GetSettingBool(L"SearchMetroApps");
@@ -135,7 +165,16 @@ void CSearchManager::BeginSearch( const CString &searchText )
 		m_SearchRequest.searchText=searchText;
 		m_SearchRequest.autoCompletePath=ParseAutoCompletePath(searchText);
 	}
-	SetEvent(m_SearchEvent);
+	if (EnsureSearchWorker() && SetEvent(m_SearchEvent)) return;
+	// A resource failure must not leave the UI searching indefinitely.
+	Lock lock(this,LOCK_DATA);
+	m_SearchRequest.requestId=0;
+	m_LastCompletedId=m_LastRequestId;
+	m_IndexedItems.clear();
+	m_AutoCompleteItems.clear();
+	m_AutoCompletePath.Empty();
+	m_LastAutoCompletePath.Empty();
+	CMenuContainer::RefreshSearch();
 }
 
 void CSearchManager::CloseMenu( void )
@@ -569,7 +608,7 @@ bool CSearchManager::SearchScope::ParseSearchConnector( const wchar_t *fname )
 
 void CSearchManager::SearchThread( void )
 {
-	HANDLE events[2]={m_SearchEvent,m_ExitEvent};
+	HANDLE events[2]={m_ExitEvent,m_SearchEvent};
 	SearchRequest searchRequest;
 	searchRequest.requestId=-1;
 	InterlockedIncrement(&m_SearchThreadCount);
@@ -584,12 +623,11 @@ void CSearchManager::SearchThread( void )
 				CMenuContainer::RefreshSearch();
 			}
 		}
-		long count=InterlockedDecrement(&m_SearchThreadCount);
-//		Trace(L"Search thread count: %d",count);
-		if (WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0)
+		InterlockedDecrement(&m_SearchThreadCount);
+		// Exit has priority over queued work during Explorer teardown.
+		if (WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1)
 			break;
-		count=InterlockedIncrement(&m_SearchThreadCount);
-//		Trace(L"Search thread count: %d",count);
+		InterlockedIncrement(&m_SearchThreadCount);
 		{
 			Lock lock(this,LOCK_DATA);
 			if (m_SearchRequest.requestId!=m_LastRequestId)
@@ -1393,9 +1431,9 @@ void CSearchManager::SearchThread( void )
 DWORD CALLBACK CSearchManager::StaticSearchThread( void *param )
 {
 //	SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_IDLE);
-	OleInitialize(NULL);
+	HRESULT init=OleInitialize(NULL);
 	((CSearchManager*)param)->SearchThread();
-	OleUninitialize();
+	if (SUCCEEDED(init)) OleUninitialize();
 	return 0;
 }
 
@@ -1456,8 +1494,44 @@ public:
 	}
 };
 
+bool CSearchManager::VerifyWorkerLifetime( void )
+{
+	// Exercise real STA threads without using the registry or a search provider.
+	CSearchManager manager;
+	for (int pass=0;pass<3;pass++)
+	{
+		for (int i=0;i<LOCK_COUNT;i++)
+			InitializeCriticalSection(&manager.m_CriticalSections[i]);
+		manager.m_MainThreadId=GetCurrentThreadId();
+		manager.m_bInitialized=true;
+		manager.BeginSearch(CString());
+		if (manager.m_WorkerCount || manager.m_SearchEvent || manager.m_ExitEvent) return false;
+		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1) return false;
+		// An empty test request completes without filesystem access.
+		int id;
+		{
+			Lock lock(&manager,LOCK_DATA);
+			manager.m_SearchRequest=SearchRequest{};
+			id=manager.m_SearchRequest.requestId=++manager.m_LastRequestId;
+		}
+		if (!SetEvent(manager.m_SearchEvent)) return false;
+		DWORD start=GetTickCount();
+		while (manager.m_LastCompletedId!=id || InterlockedCompareExchange(&manager.m_SearchThreadCount,0,0))
+		{
+			if (GetTickCount()-start>=5000) return false;
+			Sleep(5);
+		}
+		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1) return false;
+		manager.Close();
+		if (manager.m_SearchEvent || manager.m_ExitEvent || manager.m_WorkerCount ||
+			manager.m_SearchThreadCount || manager.m_SearchThreads[0]) return false;
+	}
+	return true;
+}
+
 bool CSearchManager::VerifySearchMatching( void )
 {
+	if (!VerifyWorkerLifetime()) return false;
 	SearchItem item;
 	item.name=L"CONTROL PANEL";
 	item.keywords=L"NETWORK SETTINGS";

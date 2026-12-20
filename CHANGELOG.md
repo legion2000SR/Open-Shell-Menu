@@ -2,6 +2,10 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Start native search workers on the first non-empty search. Reuse idle workers, allowing up to four concurrent workers for overlapping requests. Clearing a query cancels pending work without signalling a worker. Prioritise shutdown and release both search events after joining all workers.
+- Close detached thread handles for menu commands, shortcut creation, power actions, fades and DLL exit. Release launch arguments on failure, retain ownership of rejected window regions and dispose of replaced icon bitmaps at shutdown.
+- Enable global data optimisation (/Gw) and explicit non-incremental link-time code generation on non-debug StartMenu.exe and StartMenuDLL.dll builds. Record binary sizes in CI. Added installed worker-lifetime and GDI cleanup checks. Real-world launch times, wake-ups, resource use and search responsiveness under contention remain unmeasured.
+
 - Double-clicking either CPU or GPU tray icon now opens Temperature History. System Information remains available from the right-click menu.
 
 - Adaptive Windows 11 taskbar tint rendering: check at 120 ms during menu/hover/activity, 250 ms after 1.5 seconds of quiet, and 500 ms after five seconds of quiet. Foreground changes, taskbar notifications, menu transitions and the existing thread-local mouse hook wake the scheduler; a bounded timer and periodic maximised-window scan remain as fallbacks.

@@ -657,6 +657,14 @@ void CItemManager::Init( void )
 	m_bInitialized=true;
 }
 
+void CItemManager::ReleaseRetiredBitmaps( void )
+{
+	// Only release after readers have finished (menu cleanup or final shutdown).
+	for (HBITMAP bitmap : m_OldBitmaps)
+		if (bitmap) DeleteObject(bitmap);
+	m_OldBitmaps.clear();
+}
+
 void CItemManager::Close( void )
 {
 	if (!m_bInitialized) return;
@@ -682,6 +690,7 @@ void CItemManager::Close( void )
 		m_SaveCacheThread=NULL;
 	}
 	m_LoadingStage=LOAD_STOPPED;
+	ReleaseRetiredBitmaps();
 
 	for (std::multimap<unsigned int,IconInfo>::const_iterator it=m_IconInfos.begin();it!=m_IconInfos.end();++it)
 	{
@@ -838,12 +847,7 @@ void CItemManager::ResetTempIcons( void )
 		}
 	}
 
-	{
-		// delete old bitmaps
-		for (std::vector<HBITMAP>::iterator it=m_OldBitmaps.begin();it!=m_OldBitmaps.end();++it)
-			DeleteObject(*it);
-		m_OldBitmaps.clear();
-	}
+	ReleaseRetiredBitmaps();
 	m_TransientHash=1;
 }
 
@@ -3300,6 +3304,13 @@ bool CItemManager::VerifyIconOptimisation( void )
 
 	// Exercise the real queue with no worker or hardware access.
 	CItemManager manager;
+	HBITMAP retired=CreateBitmap(2,2,1,1,NULL);
+	if (!retired) return false;
+	manager.m_OldBitmaps.push_back(retired);
+	manager.ReleaseRetiredBitmaps();
+	manager.ReleaseRetiredBitmaps();
+	BITMAP released={};
+	if (!manager.m_OldBitmaps.empty() || GetObject(retired,sizeof(released),&released)) return false;
 	InitializeSRWLock(&manager.m_RWLocks[RWLOCK_ITEMS]);
 	manager.m_StartEvent=CreateEvent(NULL,TRUE,FALSE,NULL);
 	manager.m_WorkEvent=CreateEvent(NULL,FALSE,FALSE,NULL);

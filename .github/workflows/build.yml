@@ -216,6 +216,7 @@ jobs:
                 if ($deps -contains $name) { throw "Optional direct import $name found in $path" }
               }
               Write-Host "DEPENDENCIES $folder/$binary ($($deps.Count)): $($deps -join ', ')"
+              Write-Host "NATIVE SIZE $folder/$binary $((Get-Item -LiteralPath $path).Length) bytes"
             }
           }
 
@@ -752,10 +753,10 @@ jobs:
           Write-Host "EXPLORER RECOVERY IDENTITY VERIFIED"
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
-          Write-Host "NATIVE SEARCH MATCHING VERIFIED"
+          Write-Host "NATIVE SEARCH MATCHING AND WORKER LIFETIME VERIFIED"
           $iconCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-icon-optimisation' -Wait -PassThru
           if ($iconCheck.ExitCode -ne 0) { throw "Native icon cache/queue regression failed" }
-          Write-Host "NATIVE ICON CACHE AND QUEUE VERIFIED"
+          Write-Host "NATIVE ICON CACHE, RETIRED BITMAP CLEANUP AND QUEUE VERIFIED"
           $dependencyCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-optional-dependencies' -Wait -PassThru
           if ($dependencyCheck.ExitCode -ne 0) { throw "Installed optional Windows API regression failed" }
           Write-Host "OPTIONAL SYSTEM DLL RESOLUTION VERIFIED (offline, no audio or session change)"
