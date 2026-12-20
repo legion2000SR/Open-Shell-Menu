@@ -17,6 +17,7 @@ internal sealed class MonitorOptions
     public bool ElevatedStartupEnabled { get; private set; }
     public bool ElevatedStartupConfigured { get; private set; }
     public int RefreshSeconds { get; private set; } = 2;
+    public bool AdaptivePolling { get; private set; } = true;
     public int WarningThreshold { get; private set; } = 85;
     public Color TextColor { get; private set; } = Color.White;
     public Color CpuNumberColor { get; private set; } = Color.FromArgb(0x3B, 0x82, 0xF6);
@@ -38,6 +39,7 @@ internal sealed class MonitorOptions
             result.ElevatedStartupEnabled = Value(key, "TempElevatedStartup", 0) != 0;
             result.ElevatedStartupConfigured = Value(key, "TempElevatedStartupConfigured", 0) != 0;
             result.RefreshSeconds = Math.Clamp(Value(key, "TempRefreshSeconds", 2), 1, 30);
+            result.AdaptivePolling = Value(key, "TempAdaptivePolling", 1) != 0;
             result.WarningThreshold = Math.Clamp(Value(key, "TempWarningThreshold", 85), 30, 115);
             result.TextColor = FromColorRef(Value(key, "TempTextColor", 0xFFFFFF));
 

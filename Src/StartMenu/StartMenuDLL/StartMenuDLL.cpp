@@ -4824,6 +4824,11 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 	CloseSkinManager(bNohook);
 }
 
+STARTMENUAPI bool DllVerifySearchMatching( void )
+{
+	return CSearchManager::VerifySearchMatching();
+}
+
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name )
 {
 	return GetSettingBool(name);

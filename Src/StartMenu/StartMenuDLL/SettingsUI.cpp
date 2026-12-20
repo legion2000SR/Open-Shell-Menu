@@ -4523,6 +4523,7 @@ CSetting g_Settings[]={
     {L"TempShowCpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_CPU,IDS_TEMP_MONITOR_CPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowGpu",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_GPU,IDS_TEMP_MONITOR_GPU_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempRefreshSeconds",CSetting::TYPE_INT,IDS_TEMP_MONITOR_REFRESH,IDS_TEMP_MONITOR_REFRESH_TIP,2,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempAdaptivePolling",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_ADAPTIVE,IDS_TEMP_MONITOR_ADAPTIVE_TIP,1,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempWarningThreshold",CSetting::TYPE_INT,IDS_TEMP_MONITOR_WARNING,IDS_TEMP_MONITOR_WARNING_TIP,85,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     // Each TYPE_COLOR must use a unique tree image-list palette index
     // (stored in flags bits 24..31). Otherwise editing the warning colour

@@ -2,6 +2,11 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Adaptive temperature polling (enabled by default, optional in settings and tray Monitor Options): retain the configured normal interval whenever readings change, are missing, approach the warning threshold or history is visible; gradually extend cool, stable polling to twice and then three times that interval, capped at ten seconds without shortening longer configured intervals. Changes are detected at the next scheduled sample.
+- Temperature history stores the actual scheduled interval, handles cadence changes when drawing gaps, and estimates average temperatures using interval-weighted readings. The graph remains inactive while closed.
+- Native Start menu search tokenises each query once per result pass, avoids matching settings twice, and indexes exact names for broad result sets rather than scanning all previously accepted program matches. Existing locale-sensitive matching, ranking and application identity checks remain in place.
+- Add automated adaptive-cadence, variable-interval history and native search matching regression checks; real-device power/CPU and search latency measurements remain to be performed.
+
 - Windows 11 Explorer recovery: require a matching, fully attached taskbar HWND/process/thread acknowledgement, ignore stale acknowledgements, and defer explicit menu requests during a shell outage. Reattach a recreated primary taskbar on the existing Explorer GUI thread without duplicating managers or process hooks.
 - Handle delayed secondary taskbars with bounded rescans following display/work-area/taskbar-creation notifications. Discard destroyed tray button handles, close menus anchored to removed taskbars, and fall back to live window geometry if appbar metadata is unavailable.
 - Add an isolated installed-program regression check for taskbar identity and late acknowledgements. Actual Explorer restart, same-process taskbar recreation, and mixed-DPI hot-plug require interactive Windows testing; this check does not restart Explorer.

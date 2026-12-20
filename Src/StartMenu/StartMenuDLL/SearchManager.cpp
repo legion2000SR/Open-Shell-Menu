@@ -19,6 +19,7 @@
 #include <searchapi.h>
 #include <ntquery.h>
 #include <algorithm>
+#include <unordered_map>
 
 // attempt to get more accurate PIDLs for the search results by laundering them through a search folder.
 // this produces better search items for the CSC search connector (better icons and behavior) but is slow.
@@ -1398,6 +1399,99 @@ DWORD CALLBACK CSearchManager::StaticSearchThread( void *param )
 	return 0;
 }
 
+// Parse once per result update, preserving the original tokenisation and NLS matching.
+static std::vector<CString> TokenizeSearch( const wchar_t *search )
+{
+	std::vector<CString> tokens;
+	for (const wchar_t *pSearch=search;*pSearch;)
+	{
+		wchar_t token[100];
+		pSearch=GetToken(pSearch,token,_countof(token),L" ");
+		tokens.emplace_back(token);
+	}
+	return tokens;
+}
+
+// Avoid allocating a hash table for small searches. For broader queries only
+// compare accepted results with the same exact name. All name storage remains
+// valid under LOCK_DATA until the index is destroyed.
+template<class Item> class MatchingNameIndex
+{
+	static constexpr size_t LinearLimit=32;
+	std::vector<const Item*> first;
+	std::unordered_multimap<unsigned int,const Item*> indexed;
+	static unsigned int NameHash( const Item *item ) { return CalcFNVHash(item->name); }
+
+public:
+	template<class IsDuplicate> bool ContainsDuplicate( const Item *item, IsDuplicate duplicate ) const
+	{
+		if (indexed.empty())
+		{
+			for (auto previous:first)
+				if (duplicate(previous)) return true;
+		}
+		else
+		{
+			auto range=indexed.equal_range(NameHash(item));
+			for (auto it=range.first;it!=range.second;++it)
+				if (wcscmp(item->name,it->second->name)==0 && duplicate(it->second)) return true;
+		}
+		return false;
+	}
+
+	void Add( const Item *item )
+	{
+		if (indexed.empty())
+		{
+			first.push_back(item);
+			if (first.size()==LinearLimit)
+			{
+				indexed.reserve(LinearLimit*2);
+				for (auto previous:first)
+					indexed.emplace(NameHash(previous),previous);
+				first.clear();
+			}
+		}
+		else indexed.emplace(NameHash(item),item);
+	}
+};
+
+bool CSearchManager::VerifySearchMatching( void )
+{
+	SearchItem item;
+	item.name=L"CONTROL PANEL";
+	item.keywords=L"NETWORK SETTINGS";
+	if (item.MatchText(TokenizeSearch(L"CON PAN"),false)!=2 ||
+		item.MatchText(TokenizeSearch(L"TROL"),true)!=2 ||
+		item.MatchText(TokenizeSearch(L"TROL"),false)!=0 ||
+		item.MatchText(TokenizeSearch(L"NET SET"),false)!=1 ||
+		item.MatchText(TokenizeSearch(L"CON XYZ"),false)!=0 ||
+		item.MatchText(TokenizeSearch(L""),false)!=2)
+		return false;
+
+	// Exercise both paths and ensure the broad-query index compares only
+	// the same exact name, without suppressing different items sharing it.
+	std::vector<SearchItem> items(40);
+	for (unsigned int i=0;i<items.size();i++)
+		items[i].name.Format(L"APP%u",i);
+	MatchingNameIndex<SearchItem> found;
+	found.Add(&items[0]);
+	if (!found.ContainsDuplicate(&items[0],[&](const SearchItem *p){ return p==&items[0]; }))
+		return false;
+	for (size_t i=1;i<items.size();i++)
+		found.Add(&items[i]);
+	int comparisons=0;
+	if (!found.ContainsDuplicate(&items[0],[&](const SearchItem *p){ ++comparisons; return p==&items[0]; }) || comparisons!=1)
+		return false;
+	SearchItem collision;
+	collision.name=items[0].name;
+	collision.bMetroLink=true;
+	if (found.ContainsDuplicate(&collision,[&](const SearchItem *p){ return p->bMetroLink==collision.bMetroLink; }))
+		return false;
+	found.Add(&collision);
+	return found.ContainsDuplicate(&collision,[&](const SearchItem *p){ return p->bMetroLink==collision.bMetroLink; });
+}
+
 void CSearchManager::GetSearchResults( SearchResults &results )
 {
 	results.programs.clear();
@@ -1411,40 +1505,35 @@ void CSearchManager::GetSearchResults( SearchResults &results )
 	bool bSearchSubWord=GetSettingBool(L"SearchSubWord");
 	if (m_AutoCompletePath.IsEmpty())
 	{
+		const auto tokens=TokenizeSearch(m_SearchText);
 		{
 			std::vector<SearchItem> &programs=m_bProgramsFound?m_ProgramItems:m_ProgramItemsOld;
 			// Program lists usually stay ordered between keystrokes. Avoid re-sorting unchanged order.
 			if (!std::is_sorted(programs.begin(),programs.end()))
 				std::sort(programs.begin(),programs.end());
-			std::vector<const SearchItem*> foundItems;
+			MatchingNameIndex<SearchItem> foundItems;
 			for (std::vector<SearchItem>::const_iterator it=programs.begin();it!=programs.end();++it)
 			{
-				if (it->category==CATEGORY_PROGRAM && it->MatchText(m_SearchText,bSearchSubWord))
+				if (it->category==CATEGORY_PROGRAM && it->MatchText(tokens,bSearchSubWord))
 				{
-					bool bDuplicate=false;
 					bool bAppResolved=false;
-					for (std::vector<const SearchItem*>::const_iterator it2=foundItems.begin();it2!=foundItems.end();++it2)
+					bool bDuplicate=foundItems.ContainsDuplicate(&*it,[&](const SearchItem *previous)
 					{
-						if (wcscmp(it->name,(*it2)->name)==0 && it->bMetroLink==(*it2)->bMetroLink)
+						if (wcscmp(it->name,previous->name)!=0 || it->bMetroLink!=previous->bMetroLink)
+							return false;
+						if (!bAppResolved)
 						{
-							if (!bAppResolved)
-							{
-								bAppResolved=true;
-								g_ItemManager.UpdateItemInfo(it->pInfo,CItemManager::INFO_LINK_APPID);
-							}
-							g_ItemManager.UpdateItemInfo((*it2)->pInfo,CItemManager::INFO_LINK_APPID);
-							CItemManager::RWLock lock(&g_ItemManager,false,CItemManager::RWLOCK_ITEMS);
-							if (it->pInfo->GetAppid()==(*it2)->pInfo->GetAppid())
-							{
-								bDuplicate=true;
-								break;
-							}
+							bAppResolved=true;
+							g_ItemManager.UpdateItemInfo(it->pInfo,CItemManager::INFO_LINK_APPID);
 						}
-					}
+						g_ItemManager.UpdateItemInfo(previous->pInfo,CItemManager::INFO_LINK_APPID);
+						CItemManager::RWLock lock(&g_ItemManager,false,CItemManager::RWLOCK_ITEMS);
+						return it->pInfo->GetAppid()==previous->pInfo->GetAppid();
+					});
 					if (!bDuplicate)
 					{
 						results.programs.push_back(it->pInfo);
-						foundItems.push_back(&*it);
+						foundItems.Add(&*it);
 					}
 				}
 			}
@@ -1454,13 +1543,14 @@ void CSearchManager::GetSearchResults( SearchResults &results )
 			std::vector<SearchItem> &settings=m_bSettingsFound?m_SettingsItems:m_SettingsItemsOld;
 			for (std::vector<SearchItem>::iterator it=settings.begin();it!=settings.end();++it)
 			{
-				int match=(it->category==CATEGORY_SETTING || it->category==CATEGORY_METROSETTING)?it->MatchText(m_SearchText,bSearchSubWord):0;
+				int match=(it->category==CATEGORY_SETTING || it->category==CATEGORY_METROSETTING)?it->MatchText(tokens,bSearchSubWord):0;
+				it->queryMatched=match!=0;
 				it->rank=(it->rank&0xFFFFFFFE)|(match>>1);
 			}
 			std::sort(settings.begin(),settings.end());
 			for (std::vector<SearchItem>::const_iterator it=settings.begin();it!=settings.end();++it)
 			{
-				if (it->MatchText(m_SearchText, bSearchSubWord))
+				if (it->queryMatched)
 				{
 					if (it->category==CATEGORY_SETTING)
 						results.settings.push_back(it->pInfo);
@@ -1491,16 +1581,14 @@ void CSearchManager::GetSearchResults( SearchResults &results )
 	results.bSearching=(m_LastCompletedId!=m_LastRequestId);
 }
 
-bool CSearchManager::SearchItem::MatchTextInt( const wchar_t *search, const CString &text, bool bSearchSubWord )
+bool CSearchManager::SearchItem::MatchTextInt( const std::vector<CString> &tokens, const CString &text, bool bSearchSubWord )
 {
 	if (text.IsEmpty()) return false;
 	if (bSearchSubWord)
 	{
 		// split search into tokens and see if all are found
-		for (const wchar_t *pSearch=search;*pSearch;)
+		for (const CString &token:tokens)
 		{
-			wchar_t token[100];
-			pSearch=GetToken(pSearch,token,_countof(token),L" ");
 			if (FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|LINGUISTIC_IGNORECASE|LINGUISTIC_IGNOREDIACRITIC,text,-1,token,-1,NULL,NULL,NULL,0)<0)
 				return false;
 		}
@@ -1508,12 +1596,10 @@ bool CSearchManager::SearchItem::MatchTextInt( const wchar_t *search, const CStr
 	else
 	{
 		// split search into tokens, then see if any of the words start with those tokens
-		for (const wchar_t *pSearch=search;*pSearch;)
+		for (const CString &token:tokens)
 		{
-			wchar_t token[100];
-			pSearch=GetToken(pSearch,token,_countof(token),L" ");
 			bool bFound=false;
-			int len=Strlen(token);
+			int len=token.GetLength();
 			for (const wchar_t *pName=text;*pName;)
 			{
 				while (*pName && wcschr(L" \t.,$&[]{}();|",*pName))

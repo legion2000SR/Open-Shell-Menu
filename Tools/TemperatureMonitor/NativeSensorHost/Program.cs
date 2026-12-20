@@ -236,6 +236,12 @@ if (args.Contains("--verify-tray-history", StringComparer.OrdinalIgnoreCase))
 }
 
 // Observe external writes and key creation/deletion without touching actual settings.
+if (args.Contains("--verify-adaptive-polling", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = AdaptiveTemperaturePolling.Verify() ? 0 : 1;
+    return;
+}
+
 if (args.Contains("--verify-monitor-settings-watch", StringComparer.OrdinalIgnoreCase))
 {
     try
