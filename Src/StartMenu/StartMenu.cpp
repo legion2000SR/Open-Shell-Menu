@@ -612,6 +612,8 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		return DllVerifyIconOptimisation()?0:1;
 	if (wcscmp(lpstrCmdLine,L"--verify-optional-dependencies")==0)
 		return DllVerifyOptionalDependencies()?0:1;
+	if (wcscmp(lpstrCmdLine,L"--verify-menu-rendering")==0)
+		return DllVerifyMenuRendering()?0:1;
 	if (wcscmp(lpstrCmdLine,L"--verify-adaptive-taskbar")==0)
 		return DllVerifyAdaptiveTaskbar()?0:1;
 /*	CoInitialize(NULL);

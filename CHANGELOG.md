@@ -2,6 +2,9 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Pace menu fade and slide animations using a per-animation timer and skip unchanged slide positions. Preserve the configured duration and final frame. Avoid copying the entire menu background on partial left-to-right repaints and use the buffered paint pixels directly for simulated glass.
+- Long, ordered scrolling submenus locate visible rows with binary searches. Retain the original scan for unordered layouts and paint fixed controls separately. Limit search wheel invalidation to the content area. Installed regression checks compare clipped ranges with a full scan of 4,096 rows. Interactive smoothness and latency remain to be measured.
+
 - Start native search workers on the first non-empty search. Reuse idle workers, allowing up to four concurrent workers for overlapping requests. Clearing a query cancels pending work without signalling a worker. Prioritise shutdown and release both search events after joining all workers.
 - Close detached thread handles for menu commands, shortcut creation, power actions, fades and DLL exit. Release launch arguments on failure, retain ownership of rejected window regions and dispose of replaced icon bitmaps at shutdown.
 - Enable global data optimisation (/Gw) and explicit non-incremental link-time code generation on non-debug StartMenu.exe and StartMenuDLL.dll builds. Record binary sizes in CI. Added installed worker-lifetime and GDI cleanup checks. Real-world launch times, wake-ups, resource use and search responsiveness under contention remain unmeasured.

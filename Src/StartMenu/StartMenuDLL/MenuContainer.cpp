@@ -3094,6 +3094,7 @@ void CMenuContainer::InitWindow( bool bDontShrink )
 
 void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, RECT &menuRect )
 {
+	m_OrderedScrollRows=0;
 	bool bRecentReverse=GetSettingInt(L"MaxRecentPrograms")<0;
 	bool bRecentByName=GetSettingBool(L"RecentSortName");
 
@@ -4178,6 +4179,12 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 				it->itemRect.bottom=it->itemRect.top;
 		}
 	}
+
+	// Skip off-screen rows only in long, ordered, single-column submenus.
+	// The main menu can swap layouts temporarily during transitions.
+	if (m_bSubMenu && m_ScrollHeight>0 && m_ScrollCount>=32 &&
+		MenuPaintRange::Ordered(m_Items,m_ScrollCount))
+		m_OrderedScrollRows=m_ScrollCount;
 
 	// calculate padding rect
 	if (m_bSubMenu)
@@ -6635,7 +6642,8 @@ LRESULT CMenuContainer::OnMouseWheel( UINT uMsg, WPARAM wParam, LPARAM lParam, B
 		m_SearchScrollPos=m_Scrollbar.SetScrollPos(SB_CTL,m_SearchScrollPos-n);
 		if (m_SearchScrollPos!=pos)
 		{
-			Invalidate();
+			// Match the scrollbar and touch paths. Fixed controls stay put.
+			InvalidateRect(&m_rContent,FALSE);
 			s_HotPos=-1;
 			ScreenToClient(&pt);
 			OnMouseMove(WM_MOUSEMOVE,LOWORD(wParam),MAKELONG(pt.x,pt.y),bHandled);

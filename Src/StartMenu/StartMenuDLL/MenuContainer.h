@@ -678,6 +678,7 @@ private:
 	int m_ExtraBorder; // hight of the border by which the menu extends beyond the screen (solid background with window border)
 
 	int m_ScrollCount; // number of items to scroll in the pager
+	int m_OrderedScrollRows=0; // validated for the current submenu layout only
 	int m_ScrollHeight; // 0 - don't scroll
 	int m_ScrollOffset;
 	int m_ScrollButtonSize;

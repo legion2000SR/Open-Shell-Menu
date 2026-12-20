@@ -763,6 +763,9 @@ jobs:
           $tintCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-adaptive-taskbar' -Wait -PassThru
           if ($tintCheck.ExitCode -ne 0) { throw "Adaptive taskbar render policy regression failed" }
           Write-Host "ADAPTIVE TASKBAR RENDER POLICY VERIFIED"
+          $renderCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-menu-rendering' -Wait -PassThru
+          if ($renderCheck.ExitCode -ne 0) { throw "Menu paint range regression failed" }
+          Write-Host "MENU PAINT RANGE VERIFIED"
 
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread

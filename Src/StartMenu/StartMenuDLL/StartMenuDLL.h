@@ -30,6 +30,7 @@ STARTMENUAPI bool DllVerifySearchMatching( void );
 STARTMENUAPI bool DllVerifyIconOptimisation( void );
 STARTMENUAPI bool DllVerifyOptionalDependencies( void );
 STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void );
+STARTMENUAPI bool DllVerifyMenuRendering( void );
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name );
 STARTMENUAPI int DllGetSettingInt( const wchar_t *name );
 STARTMENUAPI void DllUpdateSettings( void );
