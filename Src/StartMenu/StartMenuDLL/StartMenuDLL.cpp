@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "OptionalSystemApis.h"
 #include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
 #include "MenuContainer.h"
@@ -4822,6 +4823,11 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 	g_SearchManager.Close();
 	g_ItemManager.Close();
 	CloseSkinManager(bNohook);
+}
+
+STARTMENUAPI bool DllVerifyOptionalDependencies( void )
+{
+	return OptionalSystemApis::Verify();
 }
 
 STARTMENUAPI bool DllVerifyIconOptimisation( void )

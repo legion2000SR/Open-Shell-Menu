@@ -18,6 +18,7 @@
 #include "ResourceHelper.h"
 #include "SettingsUIHelper.h"
 #include "DownloadHelper.h"
+#include "OptionalSystemApis.h"
 #include "SettingsUI.h"
 #include "MetroLinkManager.h"
 #include "ProgramsTree.h"
@@ -7069,12 +7070,12 @@ void CMenuContainer::PlayMenuSound( TMenuSound sound )
 		wchar_t path[_MAX_PATH];
 		Strcpy(path,_countof(path),str);
 		DoEnvironmentSubst(path,_countof(path));
-		PlaySound(path,NULL,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
+		OptionalSystemApis::PlayOptionalSound(path,NULL,SND_FILENAME|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
 	}
 	else if (_wcsicmp(str,L"none")==0)
 		return;
 	else
-		PlaySound(str,NULL,SND_APPLICATION|SND_ALIAS|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
+		OptionalSystemApis::PlayOptionalSound(str,NULL,SND_APPLICATION|SND_ALIAS|SND_ASYNC|SND_NODEFAULT|SND_SYSTEM);
 }
 
 void CMenuContainer::SaveItemOrder( const std::vector<SortMenuItem> &items )

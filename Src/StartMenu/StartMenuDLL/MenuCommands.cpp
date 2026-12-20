@@ -19,7 +19,7 @@
 #include "MetroLinkManager.h"
 #include "ProgramsTree.h"
 #include "resource.h"
-#include <WtsApi32.h>
+#include "OptionalSystemApis.h"
 #include <PowrProf.h>
 #include <propvarutil.h>
 #include <algorithm>
@@ -1194,7 +1194,7 @@ static bool ExecuteSysCommand( TMenuID menuCommand )
 				if (regSwitch.Create(HKEY_LOCAL_MACHINE,L"Software\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\UserSwitch",NULL,0,KEY_SET_VALUE)==ERROR_SUCCESS)
 					regSwitch.SetDWORDValue(L"Enabled",1);
 			}
-			WTSDisconnectSession(WTS_CURRENT_SERVER_HANDLE,WTS_CURRENT_SESSION,FALSE); // same as "disconnect"
+			OptionalSystemApis::DisconnectCurrentSession(); // same as "disconnect"
 			return true;
 
 		case MENU_LOCK: // lock
@@ -1204,7 +1204,7 @@ static bool ExecuteSysCommand( TMenuID menuCommand )
 		case MENU_SLEEP:
 			if (GetSystemMetrics(SM_REMOTESESSION))
 			{
-				WTSDisconnectSession(WTS_CURRENT_SERVER_HANDLE,WTS_CURRENT_SESSION,FALSE);
+				OptionalSystemApis::DisconnectCurrentSession();
 				Sleep(250);
 			}
 			if (!ConnectedStandby())
@@ -1214,14 +1214,14 @@ static bool ExecuteSysCommand( TMenuID menuCommand )
 		case MENU_HIBERNATE:
 			if (GetSystemMetrics(SM_REMOTESESSION))
 			{
-				WTSDisconnectSession(WTS_CURRENT_SERVER_HANDLE,WTS_CURRENT_SESSION,FALSE);
+				OptionalSystemApis::DisconnectCurrentSession();
 				Sleep(250);
 			}
 			CreateThread(NULL,0,SleepThread,(void*)TRUE,0,NULL);
 			return true;
 
 		case MENU_DISCONNECT: // disconnect the current Terminal Services session (remote desktop)
-			WTSDisconnectSession(WTS_CURRENT_SERVER_HANDLE,WTS_CURRENT_SESSION,FALSE);
+			OptionalSystemApis::DisconnectCurrentSession();
 			return true;
 
 		case MENU_UNDOCK: // undock the PC

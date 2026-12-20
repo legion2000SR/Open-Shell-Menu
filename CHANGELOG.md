@@ -2,6 +2,9 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Optimise native DLL dependencies: resolve WinINet only during a download, Windows multimedia on the first menu sound (retained for safe asynchronous playback), and Remote Desktop session APIs only when disconnecting. Resolve from the Windows system directory only; optional API failures do not prevent the Start menu from loading. Keep graphics, shell and other core APIs linked normally.
+- Verify the x86, x64 and ARM64 Start menu binaries have no direct WinINet, WinMM or WTSAPI32 imports, and exercise optional API resolution and URL parsing offline in the installed executable. Other Windows components may independently load those DLLs; resource savings and first-use latency have not yet been measured.
+
 - In delayed-icon mode, ordinary folder menus request icons only when a row enters the paint clip; off-screen entries do not compete with visible ones. Synchronous icon loading remains available, and shortcut metadata discovery is unchanged. Full background icon pre-caching is now opt-in by default (existing explicit settings are respected).
 - Native icon loading allocates per-thread WIC factories and scratch image lists only when used. The existing disk cache retains shortcut metadata but eagerly restores no more than 1,024 bitmaps or 8 MiB of pixel data; remaining icons are loaded on demand. Read bitmap data directly into the DIB and reject malformed/oversized payloads. This is a startup budget, not a hard lifetime cap.
 - Icon refresh requests coalesce per item, promote visible requests ahead of preloading, signal only when work transitions from empty, and skip already resolved flags. Directory changes are coalesced within a bounded one-second event wait that exits promptly on shutdown.
