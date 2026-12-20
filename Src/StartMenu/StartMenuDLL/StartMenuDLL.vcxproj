@@ -96,6 +96,7 @@
     <ClInclude Include="StartButton.h" />
     <ClInclude Include="NativeTemperatureTaskbar.h" />
     <ClInclude Include="StartMenuDLL.h" />
+    <ClInclude Include="TaskbarRenderPolicy.h" />
     <ClInclude Include="CustomMenu.h" />
     <ClInclude Include="dllmain.h" />
     <ClInclude Include="DragDrop.h" />

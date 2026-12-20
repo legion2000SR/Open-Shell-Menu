@@ -6275,6 +6275,7 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	m_bDestroyed=true;
 	if (this==s_Menus[0])
 	{
+		NotifyTaskbarTintActivity();
 		// cleanup when the last menu is closed
 		if (s_Theme)
 			CloseThemeData(s_Theme);
@@ -6357,6 +6358,7 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 
 LRESULT CMenuContainer::OnShowWindow( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (!m_bSubMenu) NotifyTaskbarTintActivity();
 	if (!wParam && !m_bSubMenu && s_UserPicture)
 		s_UserPicture.ShowWindow(SW_HIDE);
 	bHandled=FALSE;

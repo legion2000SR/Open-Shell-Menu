@@ -759,6 +759,9 @@ jobs:
           $dependencyCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-optional-dependencies' -Wait -PassThru
           if ($dependencyCheck.ExitCode -ne 0) { throw "Installed optional Windows API regression failed" }
           Write-Host "OPTIONAL SYSTEM DLL RESOLUTION VERIFIED (offline, no audio or session change)"
+          $tintCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-adaptive-taskbar' -Wait -PassThru
+          if ($tintCheck.ExitCode -ne 0) { throw "Adaptive taskbar render policy regression failed" }
+          Write-Host "ADAPTIVE TASKBAR RENDER POLICY VERIFIED"
 
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread
