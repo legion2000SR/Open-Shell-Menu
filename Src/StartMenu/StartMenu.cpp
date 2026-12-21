@@ -19,6 +19,10 @@
 #include "StartMenuDLL\LogManager.h"
 
 // The temperature UI is a companion process. Never load a .NET runtime into Explorer.
+static HANDLE g_TemperatureProcess;
+static ULONGLONG g_TemperatureLaunchTick;
+static unsigned g_TemperatureFailures;
+
 static void LaunchTemperatureMonitor( void )
 {
 	wchar_t exe[_MAX_PATH];
@@ -31,11 +35,31 @@ static void LaunchTemperatureMonitor( void )
 	wchar_t args[80];
 	Sprintf(args,_countof(args),L"--tray --parent %u",GetCurrentProcessId());
 	SHELLEXECUTEINFO execute={sizeof(execute)};
+	execute.fMask=SEE_MASK_NOCLOSEPROCESS;
 	execute.lpFile=exe;
 	execute.lpParameters=args;
 	execute.nShow=SW_SHOWNOACTIVATE;
 	if (!ShellExecuteEx(&execute))
 		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to launch temperature monitor: 0x%08X",GetLastError());
+	else
+	{
+		g_TemperatureProcess=execute.hProcess;
+		g_TemperatureLaunchTick=GetTickCount64();
+	}
+}
+
+// Reuse the Explorer watchdog. A clean shutdown includes MSI upgrades,
+// normal elevation handoffs and duplicate instances. Never restart those.
+static void CheckTemperatureMonitor( void )
+{
+	if (!g_TemperatureProcess || WaitForSingleObject(g_TemperatureProcess,0)!=WAIT_OBJECT_0) return;
+	DWORD code=0;
+	GetExitCodeProcess(g_TemperatureProcess,&code);
+	CloseHandle(g_TemperatureProcess);
+	g_TemperatureProcess=NULL;
+	if (!code) return;
+	if (GetTickCount64()-g_TemperatureLaunchTick>=60000) g_TemperatureFailures=0;
+	if (++g_TemperatureFailures<=3) LaunchTemperatureMonitor();
 }
 
 static HHOOK g_StartHook;
@@ -352,6 +376,7 @@ LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	if (m_Exiting || !m_RecoveryEnabled) return 0;
 	if (wParam==TIMER_EXPLORER_WATCHDOG)
 	{
+		CheckTemperatureMonitor();
 		if (m_DllInitialized)
 		{
 			if (!IsIntegratedTaskbarAlive(m_Integrated))
@@ -1019,6 +1044,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		}
 	}
 	DllLogToFile(STARTUP_LOG,L"StartMenu: end message loop");
+	if (g_TemperatureProcess) CloseHandle(g_TemperatureProcess);
 	window.DestroyWindow();
 	if (!bHookExplorer)
 	{

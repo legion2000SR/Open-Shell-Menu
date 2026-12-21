@@ -50,6 +50,8 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem adaptiveItem;
     private readonly ToolStripMenuItem pawnIoItem;
     private readonly ToolStripMenuItem elevateReaderItem;
+    private readonly ToolStripMenuItem serviceItem = new();
+    private bool configuringService;
     // Sensor/registry events drive live updates. This slower heartbeat is
     // retained for lost notifications, shell/DPI changes and fallback liveness.
     private readonly System.Windows.Forms.Timer displayTimer = new() { Interval = 5000 };
@@ -267,6 +269,8 @@ internal sealed class TemperatureTray : ApplicationContext
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         adaptiveItem.Click += (_, _) => SaveSetting("TempAdaptivePolling", !settings.AdaptivePolling);
         pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
+        serviceItem.Click += async (_, _) => await ConfigureServiceAsync();
+        RefreshServiceMenu();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
         var tools = new ToolStripMenuItem("Monitor Options");
         tools.DropDownItems.AddRange(new ToolStripItem[]
@@ -282,12 +286,13 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("LegionShell Settings", null, (_, _) => OpenSettings()),
             new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
-            new ToolStripSeparator(), tools, elevateReaderItem, enabledItem
+            new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
         // Both tray icons use this menu. Update colours on demand, without a timer.
         menu.Opening += (_, _) =>
         {
+            RefreshServiceMenu();
             TemperatureMenuRenderer.Apply(menu);
             tools.DropDown.Renderer = menu.Renderer;
             tools.DropDown.BackColor = menu.BackColor;
@@ -531,7 +536,7 @@ internal sealed class TemperatureTray : ApplicationContext
             }
             else if (!elevationOfferAttempted && !elevationPromptOpen &&
                 !isElevated && !settings.ElevationAutoOfferDismissed &&
-                !settings.ElevatedStartupEnabled &&
+                !settings.ElevatedStartupEnabled && !SensorServiceSetup.Installed &&
                 PawnIoDriverSetup.IsCompatibleInstalled())
             {
                 elevationOfferAttempted = true;
@@ -818,7 +823,8 @@ internal sealed class TemperatureTray : ApplicationContext
 
     internal bool VerifySystemInformationClick()
     {
-        if (!HasSystemInformationMenu || !HasShowWindowMenu ||
+        if (!menu.Items.Contains(serviceItem) || !serviceItem.Text.Contains("Sensor Service") ||
+            !HasSystemInformationMenu || !HasShowWindowMenu ||
             !SystemInformationForm.IsUninitialised)
         {
             TemperatureDiagnostics.Log("Tray first-click regression prerequisites: " +
@@ -1361,6 +1367,52 @@ internal sealed class TemperatureTray : ApplicationContext
         }
     }
 
+    private void RefreshServiceMenu()
+    {
+        serviceItem.Text = SensorServiceSetup.Installed ? "Uninstall Sensor Service..." : "Install Sensor Service...";
+        serviceItem.Enabled = !configuringService;
+    }
+
+    private async Task ConfigureServiceAsync()
+    {
+        if (configuringService || exiting) return;
+        configuringService = true;
+        try
+        {
+            const string title = "LegionShell Sensor Service";
+            if (!SensorServiceSetup.Supported)
+            {
+                MessageBox.Show("The service requires the default LegionShell installation in Program Files.", title);
+                return;
+            }
+            bool install = !SensorServiceSetup.Installed;
+            string prompt = install
+                ? "Install the sensor service for all users? It runs as Local System only while monitoring is active. PawnIO setup is separate."
+                : "Remove the sensor service for all users? Local monitoring will resume. Some CPU readings may require administrator access.";
+            if (MessageBox.Show(prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            using var setup = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
+            {
+                UseShellExecute = true, Verb = "runas",
+                Arguments = install ? "--install-sensor-service" : "--uninstall-sensor-service"
+            }) ?? throw new InvalidOperationException("Could not start service setup.");
+            await setup.WaitForExitAsync();
+            if (setup.ExitCode != 0) throw new InvalidOperationException($"Service setup returned {setup.ExitCode}.");
+            if (!exiting)
+            {
+                Interlocked.Exchange(ref resetBackendRequested, 1);
+                settingsChanged.Set();
+            }
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223) { }
+        catch (Exception error) { MessageBox.Show(error.Message, "LegionShell Sensor Service"); }
+        finally
+        {
+            configuringService = false;
+            if (!exiting) RefreshServiceMenu();
+        }
+    }
+
     private void ReadSensors()
     {
         Computer? computer = null;
@@ -1369,6 +1421,7 @@ internal sealed class TemperatureTray : ApplicationContext
         long nextCpuDiagnostic = 0;
         long nextGpuDiagnostic = 0;
         int cpuNoReadingCount = 0;
+        using var service = new SensorServiceClient();
         var polling = new AdaptiveTemperaturePolling();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
@@ -1378,6 +1431,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 var options = settings;
                 if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
                 {
+                    service.Reset();
                     if (computer != null)
                         try { computer.Close(); } catch { }
                     computer = null;
@@ -1395,8 +1449,20 @@ internal sealed class TemperatureTray : ApplicationContext
                     activeMask = 0;
                 }
 
-                SensorSnapshot next = SensorSnapshot.Unavailable;
-                if (requestedMask != 0)
+                bool remote = service.TryRead(requestedMask, stop.Token, out var next);
+                if (stop.IsCancellationRequested) break;
+                if (remote)
+                {
+                    if (computer != null)
+                        try { computer.Close(); } catch { }
+                    computer = null;
+                    activeMask = 0;
+                    retryAfter = 0;
+                    cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
+                        ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
+                    Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
+                }
+                else if (requestedMask != 0)
                 {
                     if (computer == null && Environment.TickCount64 >= retryAfter)
                     {

@@ -2,6 +2,26 @@ using System.Windows.Forms;
 using System.Security.Principal;
 using LibreHardwareMonitor.Hardware;
 
+if (args is ["--sensor-service"])
+{
+    System.ServiceProcess.ServiceBase.Run(new SensorService());
+    return;
+}
+if (args is ["--install-sensor-service"] or ["--uninstall-sensor-service"])
+{
+    Environment.ExitCode = SensorServiceSetup.Configure(args[0] == "--install-sensor-service");
+    return;
+}
+if (args is ["--verify-sensor-service"])
+{
+    Environment.ExitCode = SensorServiceClient.Verify() ? 0 : 1;
+    return;
+}
+
+// Prefer the ordinary tray when the machine service provides sensor access.
+// Leave the per-user task intact for users who later remove the service.
+if (args.Contains("--scheduled") && SensorServiceSetup.Installed) return;
+
 // Installer-only migration of existing elevated tasks; never create a new task.
 if (args.Contains("--migrate-startup-tasks", StringComparer.OrdinalIgnoreCase))
 {

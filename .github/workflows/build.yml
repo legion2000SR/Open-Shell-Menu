@@ -712,7 +712,7 @@ jobs:
           $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one installer executable" }
           $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
-          $args = @('/qn', 'NOSTART=1', 'START_MENU_FOLDER=1', '/L*v', $log)
+          $args = @('/qn', 'NOSTART=1', 'START_MENU_FOLDER=1', 'SENSOR_SERVICE=1', '/L*v', $log)
           $proc = Start-Process -FilePath $setup[0].Path -ArgumentList $args -PassThru
           if (-not $proc.WaitForExit(180000)) {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
@@ -772,6 +772,23 @@ jobs:
           # exercises Show Window + System Information clicks on an STA thread
           # and fails if the viewer cannot create a visible WinForms window.
           $sensor = Join-Path $appFolder 'NativeSensorHost.exe'
+          function Invoke-SensorCommand([string]$command) {
+            $child = Start-Process -FilePath $sensor -ArgumentList $command -PassThru
+            if (!$child.WaitForExit(60000) -or $child.ExitCode -ne 0) {
+              Get-Content "$env:LOCALAPPDATA\OpenShell\TemperatureMonitor.log" -Tail 12 -ErrorAction SilentlyContinue
+              throw "$command failed with $($child.ExitCode)"
+            }
+          }
+          $svc = Get-Service LegionShellSensors
+          if ($svc.Status -ne 'Stopped' -or $svc.StartType -ne 'Manual') { throw 'Service must be dormant after setup' }
+          $svc.Dispose()
+          Invoke-SensorCommand '--verify-sensor-service'
+          Invoke-SensorCommand '--uninstall-sensor-service'
+          if (Get-Service LegionShellSensors -ErrorAction SilentlyContinue) { throw 'Service removal failed' }
+          Invoke-SensorCommand '--install-sensor-service'
+          Invoke-SensorCommand '--verify-sensor-service'
+          Invoke-SensorCommand '--uninstall-sensor-service'
+          Write-Host 'SENSOR SERVICE INSTALL, DEMAND START, IDLE STOP, RESTART AND REMOVAL VERIFIED'
           $viewerCheck = Start-Process -FilePath $sensor -ArgumentList '--verify-tray-menu' -Wait -PassThru
           if ($viewerCheck.ExitCode -ne 0) {
             throw "Installed sensor helper cannot open its System Information window"

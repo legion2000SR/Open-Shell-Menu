@@ -182,7 +182,7 @@
 				<Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.LicenseAgreementDlgTitle)" />
 			</Dialog>
 			<Dialog Id="CustomizeDlg2" Width="370" Height="270" Title="!(loc.CustomizeDlg_Title)" TrackDiskSpace="yes">
-				<Control Id="Tree" Type="SelectionTree" X="25" Y="85" Width="175" Height="92" Property="_BrowseProperty" Sunken="yes" TabSkip="no" Text="!(loc.CustomizeDlgTree)" />
+				<Control Id="Tree" Type="SelectionTree" X="25" Y="85" Width="175" Height="77" Property="_BrowseProperty" Sunken="yes" TabSkip="no" Text="!(loc.CustomizeDlgTree)" />
 				<Control Id="Browse" Type="PushButton" X="294" Y="212" Width="66" Height="17" Text="!(loc.CustomizeDlgBrowse)">
 					<Publish Event="SelectionBrowse" Value="BrowseDlg">1</Publish>
 					<Condition Action="hide">Installed</Condition>
@@ -217,9 +217,14 @@
 					<Subscribe Event="SelectionPathOn" Attribute="Visible" />
 					<Condition Action="hide">Installed</Condition>
 				</Control>
-				<Control Type="CheckBox" Id="StartMenu" Width="172" Height="17" X="25" Y="181" Text="!(loc.StartMenuFolder)" Property="START_MENU_FOLDER" CheckBoxValue="1">
+				<Control Type="CheckBox" Id="StartMenu" Width="172" Height="17" X="25" Y="164" Text="!(loc.StartMenuFolder)" Property="START_MENU_FOLDER" CheckBoxValue="1">
 					<Condition Action="hide">Installed</Condition>
 				</Control>
+				<?if $(var.x64)=1 ?>
+				<Control Type="CheckBox" Id="SensorService" Width="184" Height="18" X="25" Y="182" Text="Install on-demand sensor service" Property="SENSOR_SERVICE" CheckBoxValue="1" Help="Requires the default Program Files folder. Runs as Local System while monitoring is active.|">
+					<Condition Action="hide">Installed</Condition>
+				</Control>
+				<?endif ?>
 				<Control Type="Line" Id="MiddleLine" Width="370" Height="17" X="0" Y="205">
 					<Condition Action="hide">Installed</Condition>
 				</Control>
@@ -426,6 +431,7 @@
 			</Component>
 			<Component Id="NativeSensorHost.exe" Guid="C14263F4-0EC0-4972-8C64-DF20715DB8AC" Win64="yes" DiskId="2">
 				<File Id="NativeSensorHost.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\NativeSensorHost.exe" Vital="yes" />
+				<ServiceControl Id="ControlSensors" Name="LegionShellSensors" Stop="both" Remove="uninstall" Wait="yes" />
 			</Component>
 			<!-- Official PawnIO driver setup is only a staged payload.
 			     The program asks for permission before any driver installation. -->
@@ -650,6 +656,16 @@
 		<Property Id="ARPNOMODIFY" Value="1" />
 		<Property Id="ARPNOREPAIR" Value="1" />
 		<Property Id="START_MENU_FOLDER" Value="1" />
+		<?if $(var.x64)=1 ?>
+		<Property Id="SENSOR_SERVICE" Secure="yes" />
+		<Property Id="HAD_SENSOR_SERVICE" Secure="yes">
+			<RegistrySearch Id="PreviousSensors" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\LegionShellSensors" Name="ImagePath" Type="raw" Win64="yes" />
+		</Property>
+		<CustomAction Id="KeepSensors" Property="SENSOR_SERVICE" Value="1" />
+		<CustomAction Id="InvalidSensorPath" Error="The sensor service requires the default LegionShell folder under Program Files. Change the folder or deselect the sensor service." />
+		<CustomAction Id="RegisterSensors" FileKey="NativeSensorHost.exe" ExeCommand="--install-sensor-service" Execute="deferred" Impersonate="no" Return="check" />
+		<CustomAction Id="RollbackSensors" FileKey="NativeSensorHost.exe" ExeCommand="--uninstall-sensor-service" Execute="rollback" Impersonate="no" Return="ignore" />
+		<?endif ?>
 		<Property Id="NOSTART" Value="0" />
 		<!-- Keep Explorer and the desktop alive during upgrades. Locked files
 		     are handled by the traditional FilesInUse dialog or reboot. -->
@@ -668,6 +684,9 @@
 		<CustomAction Id="LegacyDefaultPathSlash" Property="LEGACYDEFAULTPATHSLASH" Value="[$(var.CS_PROGRAM_FILES)]Open-Shell\" />
 		<InstallUISequence>
 			<Custom Action="LegacyDefaultPath" After="AppSearch">1</Custom>
+			<?if $(var.x64)=1 ?>
+			<Custom Action="KeepSensors" After="NewDefaultPathSlash">HAD_SENSOR_SERVICE AND NOT Installed AND NOT SENSOR_SERVICE</Custom>
+			<?endif ?>
 			<Custom Action="LegacyDefaultPathSlash" After="LegacyDefaultPath">1</Custom>
 			<Custom Action="NewDefaultPathSlash" After="LegacyDefaultPathSlash">1</Custom>
 			<Custom Action="PreservePreviousInstallPath" Before="CostInitialize"><![CDATA[NOT APPLICATIONFOLDER AND LEGACYINSTALLPATH AND (Installed OR NOT (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH))]]></Custom>
@@ -691,6 +710,10 @@
 			<RemoveExistingProducts After="InstallInitialize" />
 			<Custom Action="CloseStartMenu" Before="InstallValidate"><![CDATA[((!StartMenu=3) AND (&StartMenu=2)) OR PREVIOUSVERSIONSINSTALLED OR REINSTALL]]></Custom>
 			<?if $(var.x64)=1 ?>
+			<Custom Action="KeepSensors" After="NewDefaultPathSlash">UILevel &lt; 4 AND HAD_SENSOR_SERVICE AND NOT Installed AND NOT SENSOR_SERVICE</Custom>
+			<Custom Action="InvalidSensorPath" Before="InstallInitialize"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &StartMenu=3 AND NOT (APPLICATIONFOLDER ~= NEWDEFAULTPATHSLASH)]]></Custom>
+			<Custom Action="RollbackSensors" After="InstallFiles"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &StartMenu=3]]></Custom>
+			<Custom Action="RegisterSensors" After="RollbackSensors"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &StartMenu=3]]></Custom>
 			<Custom Action="MigrateSensorStartupTasks" Before="InstallFinalize"><![CDATA[PREVIOUSVERSIONSINSTALLED AND NOT Installed AND &StartMenu=3 AND APPLICATIONFOLDER ~= NEWDEFAULTPATHSLASH AND (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH)]]></Custom>
 			<?endif ?>
 			<Custom Action="LaunchStartMenu" After="InstallFinalize"><![CDATA[(!StartMenu=3 OR &StartMenu=3) AND NOT REMOVE AND NOSTART<>1]]></Custom>
