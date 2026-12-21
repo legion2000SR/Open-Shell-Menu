@@ -70,7 +70,9 @@ The same context menu also provides **Check for LegionShell updates...**, **Syst
 
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
-LegionShell adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with LegionShell; it uses the bundled sensor helper and needs no additional desktop monitoring application.
+**Temperature Monitor** is optional and selected by default in x64 setup. Deselect it to skip the CPU/GPU tray icons and bundled PawnIO installer. System Information remains available from Start.
+
+**Install on-demand sensor service** is a separate option, off by default. You can also right-click either temperature icon and select **Install Sensor Service...** or **Uninstall Sensor Service...**. This machine-wide option requires administrator approval and the default Program Files location. The service stops after the last monitoring session disconnects. PawnIO installation still requires separate approval.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Temperature Monitor**.

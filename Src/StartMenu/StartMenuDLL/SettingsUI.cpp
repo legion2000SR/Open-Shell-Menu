@@ -4898,6 +4898,12 @@ void UpdateSettings( void )
 	}
 	UpdateSetting(L"MenuUsername",CComVariant(title),false);
 
+	DWORD monitorInstalled=0;
+	CRegKey monitorKey;
+	if (monitorKey.Open(HKEY_LOCAL_MACHINE,L"Software\\OpenShell\\OpenShell",KEY_READ|KEY_WOW64_64KEY)==ERROR_SUCCESS)
+		monitorKey.QueryDWORDValue(L"TemperatureMonitorInstalled",monitorInstalled);
+	HideSetting(L"TemperatureMonitor",monitorInstalled==0);
+
 	{
 		if (IsWin11())
 			UpdateSettingText(L"CustomTaskbar",IDS_LS_TINT_10,IDS_LS_TINT_11,false);

@@ -80,7 +80,6 @@
 				<ComponentRef Id="StartMenuDLL.dll" />
 				<?if $(var.x64)=1 ?>
 				<ComponentRef Id="NativeSensorHost.exe" />
-				<ComponentRef Id="PawnIoSetup" />
 				<ComponentRef Id="SystemInformationLink" />
 				<?endif ?>
 				<ComponentRef Id="StartMenuL10N.ini" />
@@ -109,6 +108,12 @@
 				<ComponentRef Id="AutoRun" />
 				<ComponentRef Id="MenuSettingsLink" />
 			</Feature>
+			<?if $(var.x64)=1 ?>
+			<Feature Id="TemperatureMonitor" Level="1" Title="Temperature Monitor" AllowAdvertise="no" Description="CPU and GPU tray icons, temperature history and optional PawnIO setup. System Information works without this feature.">
+				<Condition Level="2">PREVIOUSVERSIONSINSTALLED AND HAD_SENSOR_OPTIONS AND NOT HAD_MONITOR</Condition>
+				<ComponentRef Id="PawnIoSetup" />
+			</Feature>
+			<?endif ?>
 			<Feature Id="Update" Level="1" Title="!(loc.UpdateTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Description="!(loc.UpdateDesc)">
 				<ComponentRef Id="Update.exe" />
 				<ComponentRef Id="DesktopToasts.dll" />
@@ -221,7 +226,9 @@
 					<Condition Action="hide">Installed</Condition>
 				</Control>
 				<?if $(var.x64)=1 ?>
-				<Control Type="CheckBox" Id="SensorService" Width="184" Height="18" X="25" Y="182" Text="Install on-demand sensor service" Property="SENSOR_SERVICE" CheckBoxValue="1" Help="Requires the default Program Files folder. Runs as Local System while monitoring is active.|">
+				<Control Type="CheckBox" Id="SensorService" Width="184" Height="18" X="25" Y="182" Text="Install on-demand sensor service" Property="SENSOR_SERVICE" CheckBoxValue="1" ToolTip="Requires Temperature Monitor in the default Program Files folder. Runs as Local System during monitoring.">
+					<Condition Action="disable"><![CDATA[&TemperatureMonitor<>3]]></Condition>
+					<Condition Action="enable"><![CDATA[&TemperatureMonitor=3]]></Condition>
 					<Condition Action="hide">Installed</Condition>
 				</Control>
 				<?endif ?>
@@ -431,12 +438,13 @@
 			</Component>
 			<Component Id="NativeSensorHost.exe" Guid="C14263F4-0EC0-4972-8C64-DF20715DB8AC" Win64="yes" DiskId="2">
 				<File Id="NativeSensorHost.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\NativeSensorHost.exe" Vital="yes" />
-				<ServiceControl Id="ControlSensors" Name="LegionShellSensors" Stop="both" Remove="uninstall" Wait="yes" />
 			</Component>
 			<!-- Official PawnIO driver setup is only a staged payload.
 			     The program asks for permission before any driver installation. -->
 			<Component Id="PawnIoSetup" Guid="A3D0E10B-7788-4A9B-943F-64391BCE72F1" Win64="yes" DiskId="2">
 				<File Id="PawnIoSetupFile" Name="PawnIO_setup.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\PawnIO_setup.exe" Vital="yes" />
+				<RegistryValue Root="HKLM" Key="Software\OpenShell\OpenShell" Name="TemperatureMonitorInstalled" Type="integer" Value="1" />
+				<ServiceControl Id="ControlSensors" Name="LegionShellSensors" Stop="both" Remove="uninstall" Wait="yes" />
 			</Component>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="yes" DiskId="2">
 				<File Id="StartMenu.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\StartMenu.exe" Vital="yes" />
@@ -562,6 +570,9 @@
 				<RegistryKey Root="HKLM" Key="Software\OpenShell\OpenShell">
 					<RegistryValue Type="integer" Name="Version" KeyPath="yes" Value="$(env.CS_VERSION_NUM)" />
 					<RegistryValue Type="string" Name="Path" Value="[APPLICATIONFOLDER]" />
+					<?if $(var.x64)=1 ?>
+					<RegistryValue Type="integer" Name="SensorOptionsVersion" Value="1" />
+					<?endif ?>
 					<?if $(var.CS_LANG_NAME)!="en-US" ?>
 					<RegistryValue Type="string" Name="DefaultLanguage" Value="$(var.CS_LANG_NAME)" />
 					<?else ?>
@@ -657,6 +668,12 @@
 		<Property Id="ARPNOREPAIR" Value="1" />
 		<Property Id="START_MENU_FOLDER" Value="1" />
 		<?if $(var.x64)=1 ?>
+		<Property Id="HAD_SENSOR_OPTIONS" Secure="yes">
+			<RegistrySearch Id="PreviousSensorOptions" Root="HKLM" Key="Software\OpenShell\OpenShell" Name="SensorOptionsVersion" Type="raw" Win64="yes" />
+		</Property>
+		<Property Id="HAD_MONITOR" Secure="yes">
+			<RegistrySearch Id="PreviousMonitor" Root="HKLM" Key="Software\OpenShell\OpenShell" Name="TemperatureMonitorInstalled" Type="raw" Win64="yes" />
+		</Property>
 		<Property Id="SENSOR_SERVICE" Secure="yes" />
 		<Property Id="HAD_SENSOR_SERVICE" Secure="yes">
 			<RegistrySearch Id="PreviousSensors" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\LegionShellSensors" Name="ImagePath" Type="raw" Win64="yes" />
@@ -708,12 +725,16 @@
 			<Custom Action="NewDefaultPathSlash" After="LegacyDefaultPathSlash">1</Custom>
 			<Custom Action="PreservePreviousInstallPath" Before="CostInitialize"><![CDATA[NOT APPLICATIONFOLDER AND LEGACYINSTALLPATH AND (Installed OR NOT (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH))]]></Custom>
 			<RemoveExistingProducts After="InstallInitialize" />
+			<?if $(var.x64)=1 ?>
+			<Custom Action="CloseStartMenu" Before="InstallValidate"><![CDATA[((!StartMenu=3) AND (&StartMenu=2)) OR PREVIOUSVERSIONSINSTALLED OR REINSTALL OR (!TemperatureMonitor=3 AND &TemperatureMonitor=2)]]></Custom>
+			<?else ?>
 			<Custom Action="CloseStartMenu" Before="InstallValidate"><![CDATA[((!StartMenu=3) AND (&StartMenu=2)) OR PREVIOUSVERSIONSINSTALLED OR REINSTALL]]></Custom>
+			<?endif ?>
 			<?if $(var.x64)=1 ?>
 			<Custom Action="KeepSensors" After="NewDefaultPathSlash">UILevel &lt; 4 AND HAD_SENSOR_SERVICE AND NOT Installed AND NOT SENSOR_SERVICE</Custom>
-			<Custom Action="InvalidSensorPath" Before="InstallInitialize"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &StartMenu=3 AND NOT (APPLICATIONFOLDER ~= NEWDEFAULTPATHSLASH)]]></Custom>
-			<Custom Action="RollbackSensors" After="InstallFiles"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &StartMenu=3]]></Custom>
-			<Custom Action="RegisterSensors" After="RollbackSensors"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &StartMenu=3]]></Custom>
+			<Custom Action="InvalidSensorPath" Before="InstallInitialize"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &TemperatureMonitor=3 AND NOT (APPLICATIONFOLDER ~= NEWDEFAULTPATHSLASH)]]></Custom>
+			<Custom Action="RollbackSensors" After="WriteRegistryValues"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &TemperatureMonitor=3]]></Custom>
+			<Custom Action="RegisterSensors" After="RollbackSensors"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &TemperatureMonitor=3]]></Custom>
 			<Custom Action="MigrateSensorStartupTasks" Before="InstallFinalize"><![CDATA[PREVIOUSVERSIONSINSTALLED AND NOT Installed AND &StartMenu=3 AND APPLICATIONFOLDER ~= NEWDEFAULTPATHSLASH AND (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH)]]></Custom>
 			<?endif ?>
 			<Custom Action="LaunchStartMenu" After="InstallFinalize"><![CDATA[(!StartMenu=3 OR &StartMenu=3) AND NOT REMOVE AND NOSTART<>1]]></Custom>

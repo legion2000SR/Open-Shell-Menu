@@ -2,6 +2,9 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Make Temperature Monitor an optional x64 setup feature, selected by default. Keep System Information available independently.
+- Offer a separate on-demand sensor service in setup and on both tray icons. Stop after the last client disconnects and recover the normal tray after an unexpected exit.
+
 - Create System Information on first request and load search ranking data only for a ranked search or a ranking update. Temperature History and empty searches leave these components unloaded.
 
 - Trim persistent icon bitmaps after the last menu closes, prioritising recently painted icons. Normal thresholds are 1,024 icons or 8 MiB of estimated pixels, reduced to 512 or 4 MiB when Windows reports at least 85% physical memory load. Evict to 75% of the thresholds on overflow. Skip busy caches and retain shortcut metadata, default icons and the existing temporary-icon lifecycle.

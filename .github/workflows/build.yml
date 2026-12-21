@@ -786,6 +786,10 @@ jobs:
           Invoke-SensorCommand '--uninstall-sensor-service'
           if (Get-Service LegionShellSensors -ErrorAction SilentlyContinue) { throw 'Service removal failed' }
           Invoke-SensorCommand '--install-sensor-service'
+          Invoke-SensorCommand '--verify-sensor-disconnect'
+          $svc = Get-Service LegionShellSensors
+          $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(12))
+          $svc.Dispose()
           Invoke-SensorCommand '--verify-sensor-service'
           Invoke-SensorCommand '--uninstall-sensor-service'
           Write-Host 'SENSOR SERVICE INSTALL, DEMAND START, IDLE STOP, RESTART AND REMOVAL VERIFIED'
@@ -835,6 +839,16 @@ jobs:
             # above remains authoritative; this is only a diagnostics note.
             Write-Warning "Win32 ProductVersion does not expose managed informational version"
           }
+
+          # Remove the optional feature with a tray-installed service present.
+          Invoke-SensorCommand '--install-sensor-service'
+          $change = Start-Process $setup[0].Path -ArgumentList '/qn NOSTART=1 REMOVE=TemperatureMonitor' -PassThru
+          if (!$change.WaitForExit(120000) -or $change.ExitCode -ne 0) { throw "Monitor removal failed: $($change.ExitCode)" }
+          if (Get-Service LegionShellSensors -ErrorAction SilentlyContinue) { throw 'Monitor removal left its service behind' }
+          if (Test-Path (Join-Path $appFolder 'PawnIO_setup.exe')) { throw 'Monitor payload still installed' }
+          if ((Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').TemperatureMonitorInstalled) { throw 'Tray startup still enabled' }
+          Invoke-SensorCommand '--verify-system-info-gpus'
+          Write-Host 'OPTIONAL MONITOR REMOVAL AND SYSTEM INFORMATION VERIFIED'
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7

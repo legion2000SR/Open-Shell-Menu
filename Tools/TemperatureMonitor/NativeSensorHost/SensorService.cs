@@ -38,6 +38,7 @@ internal sealed class SensorService : ServiceBase
     private static NamedPipeServerStream CreatePipe()
     {
         var acl = new PipeSecurity();
+        acl.SetOwner(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null));
         void Grant(WellKnownSidType sid, PipeAccessRights rights, AccessControlType type) =>
             acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(sid, null), rights, type));
         Grant(WellKnownSidType.NetworkSid, PipeAccessRights.FullControl, AccessControlType.Deny);

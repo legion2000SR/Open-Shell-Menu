@@ -12,6 +12,12 @@ if (args is ["--install-sensor-service"] or ["--uninstall-sensor-service"])
     Environment.ExitCode = SensorServiceSetup.Configure(args[0] == "--install-sensor-service");
     return;
 }
+if (args is ["--verify-sensor-disconnect"])
+{
+    // Exit with an open pipe to exercise loss of a tray process.
+    var client = new SensorServiceClient();
+    Environment.Exit(client.TryRead(1, default, out _) ? 0 : 1);
+}
 if (args is ["--verify-sensor-service"])
 {
     Environment.ExitCode = SensorServiceClient.Verify() ? 0 : 1;
@@ -20,6 +26,7 @@ if (args is ["--verify-sensor-service"])
 
 // Prefer the ordinary tray when the machine service provides sensor access.
 // Leave the per-user task intact for users who later remove the service.
+if (args.Contains("--tray") && !SensorServiceSetup.MonitorInstalled) return;
 if (args.Contains("--scheduled") && SensorServiceSetup.Installed) return;
 
 // Installer-only migration of existing elevated tasks; never create a new task.

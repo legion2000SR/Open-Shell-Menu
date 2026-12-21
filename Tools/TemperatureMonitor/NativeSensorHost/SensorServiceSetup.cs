@@ -27,6 +27,9 @@ internal static class SensorServiceSetup
         }
     }
 
+    internal static bool MonitorInstalled =>
+        Registry.GetValue(@"HKEY_LOCAL_MACHINE\Software\OpenShell\OpenShell", "TemperatureMonitorInstalled", 0) is 1;
+
     internal static bool Supported =>
         string.Equals(Environment.ProcessPath, Executable, StringComparison.OrdinalIgnoreCase) &&
         (File.GetAttributes(Folder) & FileAttributes.ReparsePoint) == 0 &&
@@ -63,6 +66,7 @@ internal static class SensorServiceSetup
                 }
                 return Sc("delete", Name) ? 0 : 1;
             }
+            if (!MonitorInstalled) return 2;
             if (Installed) return 0;
             if (!Sc("create", Name, "binPath=", Command, "start=", "demand",
                 "DisplayName=", "LegionShell Sensor Service")) return 1;

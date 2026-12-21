@@ -25,6 +25,10 @@ static unsigned g_TemperatureFailures;
 
 static void LaunchTemperatureMonitor( void )
 {
+	DWORD enabled=0;
+	CRegKey monitor;
+	if (monitor.Open(HKEY_LOCAL_MACHINE,L"Software\\OpenShell\\OpenShell",KEY_READ|KEY_WOW64_64KEY)!=ERROR_SUCCESS ||
+		monitor.QueryDWORDValue(L"TemperatureMonitorInstalled",enabled)!=ERROR_SUCCESS || !enabled) return;
 	wchar_t exe[_MAX_PATH];
 	DWORD len=GetModuleFileName(NULL,exe,_countof(exe));
 	if (!len || len>=_countof(exe)) return;

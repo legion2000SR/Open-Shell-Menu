@@ -4594,15 +4594,21 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					}
 					if (IsWin11())
 					{
-						// Read the live registry setting: the tray helper may have changed it
-						// without updating Explorer's cached settings.
-						DWORD enabled=GetSettingBool(L"EnableTemperatureMonitor")?1:0;
-						CRegKey temperatureKey;
-						if (temperatureKey.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\StartMenu\\Settings",KEY_QUERY_VALUE)==ERROR_SUCCESS)
-							temperatureKey.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
-						UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
-						if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
-						AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+						CRegKey featureKey;
+						DWORD monitorInstalled=0;
+						if (featureKey.Open(HKEY_LOCAL_MACHINE,L"Software\\OpenShell\\OpenShell",KEY_QUERY_VALUE|KEY_WOW64_64KEY)==ERROR_SUCCESS &&
+							featureKey.QueryDWORDValue(L"TemperatureMonitorInstalled",monitorInstalled)==ERROR_SUCCESS && monitorInstalled)
+						{
+							// Read the live registry setting: the tray helper may have changed it
+							// without updating Explorer's cached settings.
+							DWORD enabled=GetSettingBool(L"EnableTemperatureMonitor")?1:0;
+							CRegKey temperatureKey;
+							if (temperatureKey.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\StartMenu\\Settings",KEY_QUERY_VALUE)==ERROR_SUCCESS)
+								temperatureKey.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
+							UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
+							if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
+							AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+						}
 						// A second path to the same L2K hardware information window;
 						// useful when the temperature tray icons are hidden or disabled.
 						wchar_t sensorHost[_MAX_PATH]={};
