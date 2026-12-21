@@ -8,7 +8,7 @@ internal sealed class SensorServiceClient : IDisposable
 {
     // Avoid GENERIC_WRITE, which also grants FILE_CREATE_PIPE_INSTANCE.
     internal const PipeAccessRights Access = PipeAccessRights.ReadData | PipeAccessRights.WriteData |
-        PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
+        PipeAccessRights.ReadAttributes | PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
     private NamedPipeClientStream? pipe;
     private long nextAttempt;
     private readonly byte[] request = new byte[1], response = new byte[8];
@@ -20,6 +20,7 @@ internal sealed class SensorServiceClient : IDisposable
     private static NamedPipeClientStream Connect(CancellationToken stop)
     {
         using var service = new ServiceController(SensorServiceSetup.Name);
+        int lastError = 0;
         long until = Environment.TickCount64 + 8000;
         while (Environment.TickCount64 < until)
         {
@@ -46,10 +47,12 @@ internal sealed class SensorServiceClient : IDisposable
                 }
                 catch { client.Dispose(); throw; }
             }
+            lastError = Marshal.GetLastWin32Error();
             handle.Dispose();
             stop.WaitHandle.WaitOne(100);
         }
-        throw new IOException("Sensor service did not respond.");
+        throw new IOException($"Sensor service {service.Status}, pipe error {lastError}: " +
+            new System.ComponentModel.Win32Exception(lastError).Message);
     }
 
     private static bool AlreadyStarting(ServiceController service)
@@ -79,7 +82,11 @@ internal sealed class SensorServiceClient : IDisposable
             request[0] = (byte)mask;
             pipe.WriteAsync(request, timeout.Token).AsTask().GetAwaiter().GetResult();
             pipe.ReadExactlyAsync(response, timeout.Token).AsTask().GetAwaiter().GetResult();
-            float? Value(int offset) => BitConverter.ToSingle(response, offset) is float f && float.IsFinite(f) ? f : null;
+            float? Value(int offset)
+            {
+                float value = BitConverter.ToSingle(response, offset);
+                return float.IsFinite(value) ? value : null;
+            }
             sample = new SensorSnapshot(Value(0), Value(4), "CPU", "GPU");
             return true;
         }

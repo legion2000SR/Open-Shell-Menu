@@ -776,6 +776,7 @@ jobs:
             $child = Start-Process -FilePath $sensor -ArgumentList $command -PassThru
             if (!$child.WaitForExit(60000) -or $child.ExitCode -ne 0) {
               Get-Content "$env:LOCALAPPDATA\OpenShell\TemperatureMonitor.log" -Tail 12 -ErrorAction SilentlyContinue
+              sc.exe queryex LegionShellSensors
               throw "$command failed with $($child.ExitCode)"
             }
           }

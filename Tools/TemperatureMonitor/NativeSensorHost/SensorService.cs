@@ -81,7 +81,11 @@ internal sealed class SensorService : ServiceBase
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
+        catch (Exception error)
+        {
+            ExitCode = error.HResult;
+            System.Diagnostics.Trace.WriteLine(error);
+        }
         finally
         {
             shutdown.Cancel();
