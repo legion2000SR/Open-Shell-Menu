@@ -132,6 +132,11 @@ jobs:
             $releaseBaseline = 12
             Write-Host "Preparing LegionShell v0.0.12 beta: updater baseline is 12"
           }
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.13]') }}" -eq "true") {
+            $releaseBaseline = 13
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -1591,3 +1596,56 @@ jobs:
             remote="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.0.12" --jq ".assets[] | select(.name == \"$file\") | .digest")"
             [[ "$remote" == "sha256:$digest" ]]
           done
+
+  publish-legionshell-v013:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.13]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Hotfix setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.13-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.13-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish and verify LegionShell v0.0.13 beta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v0.0.13 --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "LegionShell v0.0.13 beta — Optional monitoring and startup fixes" \
+            --notes-file docs/releases/v0.0.13.md \
+            release/LegionShell-v0.0.13-Windows-x64.exe release/SHA256SUMS.txt
+          gh release view v0.0.13 --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
+          gh release download v0.0.13 --dir verified
+          cmp release/SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum -c SHA256SUMS.txt)

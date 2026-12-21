@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased — optional monitoring, startup fixes and performance
+## v0.0.13 beta — Optional monitoring, startup fixes and performance (21 December 2026)
 
-[Release notes](RELEASE_NOTES.md) · [Changes since v0.0.12](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.12...master)
+[Release notes](RELEASE_NOTES.md) · [Changes since v0.0.12](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.12...v0.0.13)
 
 ### Startup and installation
 

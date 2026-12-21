@@ -1,8 +1,8 @@
 # LegionShell — Release notes
 
-## Unreleased changes since [v0.0.12](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.12)
+## [LegionShell v0.0.13 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.13) — 21 December 2026
 
-The changes below are on [master](https://github.com/legion2000SR/Open-Shell-Menu/tree/master). Development build 461 includes the startup fix. It is available as a development installer.
+Windows x64 · [Download installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.13/LegionShell-v0.0.13-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.13/SHA256SUMS.txt)
 
 ### Startup and installation
 
