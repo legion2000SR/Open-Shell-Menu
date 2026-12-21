@@ -22,6 +22,7 @@
     <EmbeddedResource Include="../../../Src/Setup/OpenShell.ico" LogicalName="LegionShell.AppIcon.ico" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Management" Version="10.0.2" />
   </ItemGroup>

@@ -1,5 +1,15 @@
 # LegionShell CPU/GPU temperature monitor (Windows 11 experimental)
 
+## Optional installation and service
+
+On x64, leave **Temperature Monitor** selected for the tray icons and Temperature History. Removing this feature also removes the bundled PawnIO installer and the LegionShell sensor service. An independently installed PawnIO driver is left alone. System Information uses the shared helper and remains available.
+
+For unattended sensor access, select **Install on-demand sensor service** during setup or choose **Install Sensor Service...** on either icon and approve elevation. The service requires the default Program Files directory. For silent setup use `SENSOR_SERVICE=1`. To omit the monitor use `REMOVE=TemperatureMonitor`. The service is off by default on new installations.
+
+The manual-start **LegionShellSensors** service runs as Local System. Local interactive users can start it and request CPU and GPU readings. The tray keeps the existing refresh policy and history. Disabling monitoring or hiding both sensors releases that session. The service stops about one second after the last connection closes. A failed connection falls back to local readings and retries. A missing reading can still require the separate PawnIO driver.
+
+The Start menu watches the ordinary tray process for abnormal exits and retries up to three times in quick succession. Installer shutdown and elevation handoff do not trigger recovery. The older elevated logon task skips tray startup while the service is installed. Removing the service restores the old behaviour at the next sign-in. To remove it manually, right-click either icon and choose **Uninstall Sensor Service...**.
+
 ### CPU Temp and GPU Temp names in Windows 11 Taskbar settings
 
 LegionShell registers **two separate notification-area entries**, named **CPU Temp** and **GPU Temp**, under **Settings → Personalization → Taskbar → Other system tray icons**. Each uses its short, stable name on its **first** Windows notification registration, before the changing Celsius and sensor-name tooltip is applied. When hovering over the live icons, the tooltips begin `CPU Temp:` and `GPU Temp:` respectively. The sensor helper EXE also identifies itself as **LegionShell** in Windows file properties.
@@ -28,7 +38,7 @@ For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Window
 
 ### Fixing the first-click activation issue
 
-The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying its prewarmed window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
+The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying the window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
 
 When the CPU/GPU temperature helper runs with administrator privileges to access PawnIO but the Start menu is unelevated, the two processes can still communicate using a dedicated **same-user, medium-integrity event**. The event can only request the read-only System Information window; it provides no ability to read sensors or elevate the Start menu. If that event cannot be used, the Start menu safely launches the normal standalone viewer instead.
 
@@ -36,7 +46,7 @@ The Windows verification command `NativeSensorHost.exe --verify-tray-menu` now t
 
 ### Instant and compact System Information
 
-The tray helper preconstructs the hidden System Information window and its basic Windows/CPU rows when it starts. It **does not run ten WMI hardware queries during Windows sign-in**: those bounded queries begin only when you actually open the viewer. The window opens first, then memory, GPU, disk and network information appears as the individual queries finish.
+The tray registers the Start button command at sign-in. It builds the System Information window and basic Windows and CPU rows only when requested. Opening Temperature History skips this work. Hardware queries start when the viewer opens, and results appear as each query finishes.
 
 The **Start-button → System Information...** command reuses this ready window in the running helper when accessible, avoiding another .NET process launch. If the helper is not running or Windows denies communication between process privilege levels, the standalone viewer remains available. Tray-icon clicks activate the window after the menu has closed so the first click is not lost to menu focus.
 

@@ -70,7 +70,9 @@ The same context menu also provides **Check for LegionShell updates...**, **Syst
 
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
-LegionShell adds **two actual Windows notification-area (system-tray) icons**, one for CPU temperature and one for GPU temperature. This is integrated with LegionShell; it uses the bundled sensor helper and needs no additional desktop monitoring application.
+**Temperature Monitor** is optional and selected by default in x64 setup. Deselect it to skip the CPU/GPU tray icons and bundled PawnIO installer. System Information remains available from Start.
+
+**Install on-demand sensor service** is a separate option, off by default. You can also right-click either temperature icon and select **Install Sensor Service...** or **Uninstall Sensor Service...**. This machine-wide option requires administrator approval and the default Program Files location. The service stops after the last monitoring session disconnects. PawnIO installation still requires separate approval.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Temperature Monitor**.
@@ -89,7 +91,7 @@ The v0.0.11 hotfix adds bounded first-open activation retries, displays each gra
 
 Open **System Information...** from the Start-button right-click menu, either temperature tray icon, or the installed **System Information (LegionShell)** Start-menu shortcut. Both tray icons also support **Monitor options → Show Window**. The standalone entry point is `NativeSensorHost.exe --system-info`; it works independently of sensor monitoring.
 
-- **Single-click opening:** the tray process prepares a hidden, lightweight window at startup and opens it after the context menu releases focus. The Start-button command reuses that window when available, including when the sensor helper is elevated, with a standalone fallback. First-click opening was confirmed on a real Windows 11 desktop using development installer **0.0.290**.
+- **Single-click opening** — the tray creates System Information on the first request and shows it after the context menu releases focus. The Start button can request the same window even when the sensor helper is elevated, with a standalone fallback.
 - **Compact window:** starts at approximately **610 × 390 pixels**, fits column widths and selected-tab content within sensible limits, allows user resizing, and shows complete long values in tooltips. The **Close** button or window close control exits the viewer without stopping temperature monitoring.
 - **Hardware details:** the Overview includes all detected graphics adapters, not just the first; separate tabs cover CPU, GPUs, memory, motherboard, storage, Windows and network. **Refresh** re-queries hardware; **Copy summary** copies displayed information.
 - **Low-overhead startup:** only the UI and baseline information are preloaded. Expensive WMI hardware queries start **when the viewer is first opened or refreshed**. These run in isolated worker processes with a four-second per-query deadline and at most three simultaneous queries; failures can show *Unavailable* or *Timed out* instead of freezing the tray.

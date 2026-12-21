@@ -2,6 +2,15 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Fix the Start menu startup crash when applying Temperature Monitor settings with or without the optional feature.
+- Make Temperature Monitor an optional x64 setup feature, selected by default. Keep System Information available independently.
+- Offer a separate on-demand sensor service in setup and on both tray icons. Stop after the last client disconnects and recover the normal tray after an unexpected exit.
+
+- Create System Information on first request and load search ranking data only for a ranked search or a ranking update. Temperature History and empty searches leave these components unloaded.
+
+- Trim persistent icon bitmaps after the last menu closes, prioritising recently painted icons. Normal thresholds are 1,024 icons or 8 MiB of estimated pixels, reduced to 512 or 4 MiB when Windows reports at least 85% physical memory load. Evict to 75% of the thresholds on overflow. Skip busy caches and retain shortcut metadata, default icons and the existing temporary-icon lifecycle.
+- Remove the unused clean.cmd wrapper, retired Classic IE projects and policy inputs, orphaned English IE help page and unbuilt Windows 7 Classic Copy handler files. Keep translated help still referenced by help projects and legacy uninstall support. Update the standalone policy script to use the current build output paths.
+
 - Pace menu fade and slide animations using a per-animation timer and skip unchanged slide positions. Preserve the configured duration and final frame. Avoid copying the entire menu background on partial left-to-right repaints and use the buffered paint pixels directly for simulated glass.
 - Long, ordered scrolling submenus locate visible rows with binary searches. Retain the original scan for unordered layouts and paint fixed controls separately. Limit search wheel invalidation to the content area. Installed regression checks compare clipped ranges with a full scan of 4,096 rows. Interactive smoothness and latency remain to be measured.
 
