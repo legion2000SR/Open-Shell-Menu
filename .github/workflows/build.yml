@@ -843,8 +843,18 @@ jobs:
 
           # Remove the optional feature with a tray-installed service present.
           Invoke-SensorCommand '--install-sensor-service'
-          $change = Start-Process $setup[0].Path -ArgumentList '/qn NOSTART=1 REMOVE=TemperatureMonitor' -PassThru
-          if (!$change.WaitForExit(120000) -or $change.ExitCode -ne 0) { throw "Monitor removal failed: $($change.ExitCode)" }
+          # Use the registered package for maintenance, without extracting
+          # a second, randomly named copy of the installer.
+          $product = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object { $_.DisplayName -eq 'LegionShell' -and $_.WindowsInstaller -eq 1 })
+          if ($product.Count -ne 1) { throw 'Could not identify the registered LegionShell package' }
+          $changeLog = Join-Path $env:RUNNER_TEMP 'monitor-change.log'
+          $change = Start-Process msiexec.exe -ArgumentList @('/i', $product[0].PSChildName, '/qn', 'NOSTART=1', 'REMOVE=TemperatureMonitor', '/L*v', $changeLog) -PassThru
+          if (!$change.WaitForExit(120000) -or $change.ExitCode -ne 0) {
+            Select-String -Path $changeLog -Pattern 'Return value 3|Error [0-9]{4}|LegionShellSensors|Feature: TemperatureMonitor' -Context 8,2
+            Get-Content $changeLog -Tail 20
+            throw "Monitor removal failed: $($change.ExitCode)"
+          }
           if (Get-Service LegionShellSensors -ErrorAction SilentlyContinue) { throw 'Monitor removal left its service behind' }
           if (Test-Path (Join-Path $appFolder 'PawnIO_setup.exe')) { throw 'Monitor payload still installed' }
           if ((Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').TemperatureMonitorInstalled) { throw 'Tray startup still enabled' }

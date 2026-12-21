@@ -226,7 +226,7 @@
 					<Condition Action="hide">Installed</Condition>
 				</Control>
 				<?if $(var.x64)=1 ?>
-				<Control Type="CheckBox" Id="SensorService" Width="184" Height="18" X="25" Y="182" Text="Install on-demand sensor service" Property="SENSOR_SERVICE" CheckBoxValue="1" ToolTip="Requires default folder. Runs as Local System on demand.">
+				<Control Type="CheckBox" Id="SensorService" Width="184" Height="18" X="25" Y="182" Text="Install on-demand sensor service" Property="SENSOR_SERVICE" CheckBoxValue="1" ToolTip="Uses Local System on demand.">
 					<Condition Action="disable"><![CDATA[&TemperatureMonitor<>3]]></Condition>
 					<Condition Action="enable"><![CDATA[&TemperatureMonitor=3]]></Condition>
 					<Condition Action="hide">Installed</Condition>
