@@ -2,6 +2,7 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Fix the Start menu startup crash when applying Temperature Monitor settings with or without the optional feature.
 - Make Temperature Monitor an optional x64 setup feature, selected by default. Keep System Information available independently.
 - Offer a separate on-demand sensor service in setup and on both tray icons. Stop after the last client disconnects and recover the normal tray after an unexpected exit.
 

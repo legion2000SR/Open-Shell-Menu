@@ -4902,7 +4902,8 @@ void UpdateSettings( void )
 	CRegKey monitorKey;
 	if (monitorKey.Open(HKEY_LOCAL_MACHINE,L"Software\\OpenShell\\OpenShell",KEY_READ|KEY_WOW64_64KEY)==ERROR_SUCCESS)
 		monitorKey.QueryDWORDValue(L"TemperatureMonitorInstalled",monitorInstalled);
-	HideSetting(L"TemperatureMonitor",monitorInstalled==0);
+	// TYPE_GROUP is excluded from FindSetting, which backs HideSetting.
+	HideSettingGroup(L"TemperatureMonitor",monitorInstalled==0);
 
 	{
 		if (IsWin11())

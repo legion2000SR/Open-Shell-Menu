@@ -794,6 +794,52 @@ jobs:
           Invoke-SensorCommand '--verify-sensor-service'
           Invoke-SensorCommand '--uninstall-sensor-service'
           Write-Host 'SENSOR SERVICE INSTALL, DEMAND START, IDLE STOP, RESTART AND REMOVAL VERIFIED'
+
+          # The --verify-* commands return before normal DLL/settings startup.
+          # Launch with no switches and require our own responsive controller.
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class MenuStartup {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")]
+            static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wp,
+                IntPtr lp, uint flags, uint timeout, out IntPtr result);
+            public static bool Ready(uint expected) {
+              IntPtr hwnd = FindWindow("OpenShellMenu.CStartHookWindow", "StartHookWindow");
+              uint pid;
+              IntPtr result;
+              return hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out pid) != 0 &&
+                pid == expected && SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero,
+                  2, 1000, out result) != IntPtr.Zero;
+            }
+          }
+          '@
+          function Test-InstalledMenu([string]$phase) {
+            $exe = Join-Path $appFolder 'StartMenu.exe'
+            $controller = Start-Process -FilePath $exe -PassThru
+            try {
+              $deadline = [DateTime]::UtcNow.AddSeconds(20)
+              do {
+                if ($controller.HasExited) { throw "StartMenu exited during $phase with $($controller.ExitCode)" }
+                if ([MenuStartup]::Ready($controller.Id)) { break }
+                Start-Sleep -Milliseconds 150
+              } while ([DateTime]::UtcNow -lt $deadline)
+              if (![MenuStartup]::Ready($controller.Id)) { throw "No responsive Start menu controller during $phase" }
+              $quit = Start-Process -FilePath $exe -ArgumentList '-exit' -PassThru
+              if (!$quit.WaitForExit(10000) -or !$controller.WaitForExit(15000) -or $controller.ExitCode -ne 0) {
+                throw "Start menu failed to exit cleanly during $phase"
+              }
+              Write-Host "NORMAL START MENU LAUNCH AND EXIT VERIFIED: $phase"
+            } finally {
+              if (!$controller.HasExited) { $controller.Kill() }
+              $controller.Dispose()
+            }
+          }
+          Test-InstalledMenu 'monitor installed'
           $viewerCheck = Start-Process -FilePath $sensor -ArgumentList '--verify-tray-menu' -Wait -PassThru
           if ($viewerCheck.ExitCode -ne 0) {
             throw "Installed sensor helper cannot open its System Information window"
@@ -860,6 +906,7 @@ jobs:
           if ((Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').TemperatureMonitorInstalled) { throw 'Tray startup still enabled' }
           Invoke-SensorCommand '--verify-system-info-gpus'
           Write-Host 'OPTIONAL MONITOR REMOVAL AND SYSTEM INFORMATION VERIFIED'
+          Test-InstalledMenu 'monitor removed'
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7
