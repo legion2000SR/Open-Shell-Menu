@@ -17,8 +17,8 @@ internal sealed class TemperatureTray : ApplicationContext
     private readonly int parentPid;
     private readonly bool verifyIconsOnly;
     // This lightweight, private per-session event lets the native Start
-    // button show the existing prewarmed window in this process. No WMI
-    // inventory or second managed process is needed until requested.
+    // button request the viewer on the tray thread, even before the first
+    // window exists.
     private const string SystemInfoShowEvent = @"Local\OpenShellL2KSystemInfoShowV2";
     // A running (possibly elevated) sensor helper must release its EXE
     // before MSI replaces it. Otherwise Windows Installer can temporarily
@@ -312,14 +312,11 @@ internal sealed class TemperatureTray : ApplicationContext
         cpuIcon.MouseClick += OnTemperatureClick;
         gpuIcon.MouseClick += OnTemperatureClick;
 
-        // Preconstruct the lightweight System Information UI while the tray
-        // starts. No WMI processes are launched and the viewer stays hidden.
-        // A failed prewarm must never prevent temperature icons from starting.
+        // Register the Start button route without constructing a hidden form.
         if (!verifyIconsOnly)
         {
             try
             {
-                SystemInformationForm.Prewarm();
                 _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
                 systemInfoShowEvent = CreateUserSignalEvent(SystemInfoShowEvent);
                 systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
@@ -351,7 +348,7 @@ internal sealed class TemperatureTray : ApplicationContext
             {
                 // An unavailable IPC event must not prevent the tray icons
                 // or the fallback standalone System Information from working.
-                TemperatureDiagnostics.Log("System Information prewarm/IPC unavailable: " + error);
+                TemperatureDiagnostics.Log("System Information IPC unavailable: " + error);
                 systemInfoShowWait?.Unregister(null);
                 systemInfoShowEvent?.Dispose();
                 systemInfoShowWait = null;
@@ -788,7 +785,7 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         try
         {
-            // Dismiss the tray menu before activating the already-prewarmed
+            // Dismiss the tray menu before activating the requested
             // viewer. Immediate foreground activation while a context menu
             // still owns focus can make the first click appear to do nothing.
             SystemInformationForm.ShowAfterMenu();
@@ -822,12 +819,12 @@ internal sealed class TemperatureTray : ApplicationContext
     internal bool VerifySystemInformationClick()
     {
         if (!HasSystemInformationMenu || !HasShowWindowMenu ||
-            !SystemInformationForm.IsReadyHidden)
+            !SystemInformationForm.IsUninitialised)
         {
             TemperatureDiagnostics.Log("Tray first-click regression prerequisites: " +
                 "showMenu=" + HasShowWindowMenu + ", systemInfoMenu=" +
-                HasSystemInformationMenu + ", prewarmed=" +
-                SystemInformationForm.IsReadyHidden);
+                HasSystemInformationMenu + ", uninitialised=" +
+                SystemInformationForm.IsUninitialised);
             return false;
         }
 
@@ -863,7 +860,7 @@ internal sealed class TemperatureTray : ApplicationContext
                 // actually assigned, rather than only a managed property.
                 && SendTestWindowMessage(window.Handle, 0x007F, new UIntPtr(1u), IntPtr.Zero) != IntPtr.Zero
                 && Application.OpenForms.OfType<TemperatureHistoryForm>().Count() == 1
-                && SystemInformationForm.IsReadyHidden;
+                && SystemInformationForm.IsUninitialised;
             TemperatureDiagnostics.Log($"Temperature History test {phase}: ready={ready}, " +
                 $"menu={menu.Visible}, timer={historyActivation.Enabled}, " +
                 $"window={window?.Bounds}, state={window?.WindowState}, topmost={window?.TopMost}, " +

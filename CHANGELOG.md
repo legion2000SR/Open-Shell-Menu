@@ -2,6 +2,8 @@
 
 ## Unreleased — additional idle and menu-opening optimisation
 
+- Create System Information on first request and load search ranking data only for a ranked search or a ranking update. Temperature History and empty searches leave these components unloaded.
+
 - Trim persistent icon bitmaps after the last menu closes, prioritising recently painted icons. Normal thresholds are 1,024 icons or 8 MiB of estimated pixels, reduced to 512 or 4 MiB when Windows reports at least 85% physical memory load. Evict to 75% of the thresholds on overflow. Skip busy caches and retain shortcut metadata, default icons and the existing temporary-icon lifecycle.
 - Remove the unused clean.cmd wrapper, retired Classic IE projects and policy inputs, orphaned English IE help page and unbuilt Windows 7 Classic Copy handler files. Keep translated help still referenced by help projects and legacy uninstall support. Update the standalone policy script to use the current build output paths.
 

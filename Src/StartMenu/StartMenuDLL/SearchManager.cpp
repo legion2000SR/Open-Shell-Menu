@@ -61,7 +61,7 @@ void CSearchManager::Init( void )
 		InitializeCriticalSection(&m_CriticalSections[i]);
 	m_MainThreadId=GetCurrentThreadId();
 	m_bInitialized=true;
-	LoadItemRanks();
+	m_bRanksLoaded=false;
 }
 
 // Called only by the menu thread. One auto-reset event delivers the latest
@@ -131,6 +131,11 @@ void CSearchManager::BeginSearch( const CString &searchText )
 {
 	Assert(GetCurrentThreadId()==m_MainThreadId);
 
+	// Load on the menu thread before publishing a ranked request. Keep
+	// registry reads and sorting outside the worker's data lock.
+	const bool useRanks=!searchText.IsEmpty() && GetSettingBool(L"SearchTrack");
+	if (useRanks && !m_bRanksLoaded) LoadItemRanks();
+
 	{
 		Lock lock(this,LOCK_DATA);
 		m_SearchText=searchText;
@@ -159,7 +164,7 @@ void CSearchManager::BeginSearch( const CString &searchText )
 		m_SearchRequest.bSearchMetadata=GetSettingBool(L"SearchContents");
 		m_SearchRequest.bSearchTypes=GetSettingBool(L"SearchCategories");
 		m_SearchRequest.bSearchSubWord=GetSettingBool(L"SearchSubWord");
-		m_SearchRequest.bUseRanks=GetSettingBool(L"SearchTrack");
+		m_SearchRequest.bUseRanks=useRanks;
 		m_SearchRequest.bNoCommonFolders=(SHRestricted(REST_NOCOMMONGROUPS)!=0);
 		m_SearchRequest.bPinnedFolder=(GetSettingInt(L"PinnedPrograms")==PINNED_PROGRAMS_PINNED);
 		m_SearchRequest.searchText=searchText;
@@ -286,7 +291,7 @@ void CSearchManager::LoadItemRanks( void )
 void CSearchManager::AddItemRank( unsigned int hash )
 {
 	Assert(GetCurrentThreadId()==m_MainThreadId);
-	Assert(m_bRanksLoaded);
+	if (!m_bRanksLoaded) LoadItemRanks();
 	Lock lock(this,LOCK_RANKS);
 	if (GetSettingBool(L"SearchTrack"))
 	{
@@ -1500,12 +1505,10 @@ bool CSearchManager::VerifyWorkerLifetime( void )
 	CSearchManager manager;
 	for (int pass=0;pass<3;pass++)
 	{
-		for (int i=0;i<LOCK_COUNT;i++)
-			InitializeCriticalSection(&manager.m_CriticalSections[i]);
-		manager.m_MainThreadId=GetCurrentThreadId();
-		manager.m_bInitialized=true;
+		manager.Init();
+		if (manager.m_bRanksLoaded || !manager.m_ItemRanks.empty()) return false;
 		manager.BeginSearch(CString());
-		if (manager.m_WorkerCount || manager.m_SearchEvent || manager.m_ExitEvent) return false;
+		if (manager.m_bRanksLoaded || manager.m_WorkerCount || manager.m_SearchEvent || manager.m_ExitEvent) return false;
 		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1) return false;
 		// An empty test request completes without filesystem access.
 		int id;

@@ -28,7 +28,7 @@ For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Window
 
 ### Fixing the first-click activation issue
 
-The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying its prewarmed window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
+The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying the window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
 
 When the CPU/GPU temperature helper runs with administrator privileges to access PawnIO but the Start menu is unelevated, the two processes can still communicate using a dedicated **same-user, medium-integrity event**. The event can only request the read-only System Information window; it provides no ability to read sensors or elevate the Start menu. If that event cannot be used, the Start menu safely launches the normal standalone viewer instead.
 
@@ -36,7 +36,7 @@ The Windows verification command `NativeSensorHost.exe --verify-tray-menu` now t
 
 ### Instant and compact System Information
 
-The tray helper preconstructs the hidden System Information window and its basic Windows/CPU rows when it starts. It **does not run ten WMI hardware queries during Windows sign-in**: those bounded queries begin only when you actually open the viewer. The window opens first, then memory, GPU, disk and network information appears as the individual queries finish.
+The tray registers the Start button command at sign-in. It builds the System Information window and basic Windows and CPU rows only when requested. Opening Temperature History skips this work. Hardware queries start when the viewer opens, and results appear as each query finishes.
 
 The **Start-button → System Information...** command reuses this ready window in the running helper when accessible, avoiding another .NET process launch. If the helper is not running or Windows denies communication between process privilege levels, the standalone viewer remains available. Tray-icon clicks activate the window after the menu has closed so the first click is not lost to menu focus.
 

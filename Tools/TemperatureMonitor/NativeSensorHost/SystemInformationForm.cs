@@ -295,11 +295,9 @@ internal sealed class SystemInformationForm : Form
         finally { if (disposing) windowIcon?.Dispose(); }
     }
 
-    // Build the lightweight window and baseline rows as the tray starts.
-    // Do NOT query WMI here: ten hardware probe processes at every logon
-    // would hurt startup performance. The first visible Show starts the
-    // bounded, on-demand hardware scan.
-    internal static void Prewarm()
+    // Construct the viewer only for an explicit request. The first visible
+    // Show starts the bounded hardware scan.
+    private static void EnsureViewer()
     {
         if (current != null && !current.IsDisposed)
             return;
@@ -308,7 +306,7 @@ internal sealed class SystemInformationForm : Form
         viewer.RenderEntries(CollectBaseline());
         _ = viewer.Handle; // Allow asynchronous UI dispatch before first Show.
         current = viewer;
-        TemperatureDiagnostics.Log("System Information window prewarmed, no hardware probes started.");
+        TemperatureDiagnostics.Log("Created System Information window on demand.");
     }
 
     // ToolStrip item clicks happen while its context menu can still own
@@ -317,7 +315,7 @@ internal sealed class SystemInformationForm : Form
     // Repeated clicks coalesce into one real opening, not two windows.
     internal static void ShowAfterMenu()
     {
-        Prewarm();
+        EnsureViewer();
         deferredShow ??= new System.Windows.Forms.Timer { Interval = 100 };
         deferredShow.Tick -= DeferredShowTick;
         deferredShow.Tick += DeferredShowTick;
@@ -331,9 +329,7 @@ internal sealed class SystemInformationForm : Form
         ShowWindow();
     }
 
-    internal static bool IsReadyHidden =>
-        current != null && !current.IsDisposed &&
-        current.IsHandleCreated && !current.Visible;
+    internal static bool IsUninitialised => current == null;
 
     internal static void CloseWithTray()
     {
@@ -347,7 +343,7 @@ internal sealed class SystemInformationForm : Form
 
     internal static void ShowWindow()
     {
-        Prewarm();
+        EnsureViewer();
         if (current == null || current.IsDisposed)
             return;
 
