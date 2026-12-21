@@ -129,7 +129,7 @@ size, and the existing warning-colour threshold still applies.
   the monitor as administrator, choose **Run temperature monitor as
   administrator...** from the icon menu for a one-session solution.
   StartMenu.exe and Explorer remain non-administrator.
-- For automatic CPU sensor access after reboot, enable **Run temperature
+- As an alternative to the service, enable **Run temperature
   monitor as administrator at sign-in** in LegionShell Settings ->
   Temperature Monitor. An explicit in-app warning and one-time Windows UAC
   approval will register a per-user Windows Task Scheduler logon task that

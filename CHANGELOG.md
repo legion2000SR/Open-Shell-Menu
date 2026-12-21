@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased — additional idle and menu-opening optimisation
+## Unreleased — optional monitoring, startup fixes and performance
+
+[Release notes](RELEASE_NOTES.md) · [Changes since v0.0.12](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.12...master)
+
+### Startup and installation
 
 - Fix the Start menu startup crash when applying Temperature Monitor settings with or without the optional feature.
 - Make Temperature Monitor an optional x64 setup feature, selected by default. Keep System Information available independently.
 - Offer a separate on-demand sensor service in setup and on both tray icons. Stop after the last client disconnects and recover the normal tray after an unexpected exit.
+
+- Recover from unexpected exits of the normal tray helper using the existing Start menu watchdog. Limit rapid restarts to three and skip clean exits.
+- Add installed-program regression tests for normal Start menu launch and exit with and without monitoring, service demand start and shutdown, and removal of the optional monitor feature.
+
+### Performance and Windows integration
 
 - Create System Information on first request and load search ranking data only for a ranked search or a ranking update. Temperature History and empty searches leave these components unloaded.
 

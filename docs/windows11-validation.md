@@ -2,6 +2,12 @@
 
 This document records the validation gates for changes to the Start menu and Explorer integration. It does not claim that any Windows build has been tested.
 
+## Installed Start menu and monitoring
+
+- Launch the installed `StartMenu.exe` without switches. Verify its controller belongs to the launched process, responds to messages and shuts down cleanly with `-exit`. Repeat after removing Temperature Monitor.
+- Verify that selecting the service leaves it stopped until the first request. Test disconnect, restart, tray removal and automatic cleanup when removing the monitor. Confirm System Information remains available.
+- On a Windows 11 desktop, verify automatic launch after setup, the Start button and Windows key, physical sensor readings, UAC consent, restart after sign-in and recovery from a tray crash. The automated controller test does not cover these interactions.
+
 ## Supported-build detection
 
 - Identify Windows by the actual NT build number, not a version returned through an unmanifested compatibility shim.

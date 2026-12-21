@@ -1,5 +1,37 @@
 # LegionShell — Release notes
 
+## Unreleased changes since [v0.0.12](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.12)
+
+The changes below are on [master](https://github.com/legion2000SR/Open-Shell-Menu/tree/master). Development build 461 includes the startup fix. It is available as a development installer.
+
+### Startup and installation
+
+- **Startup fix for build 460.** LegionShell could exit before the Start menu appeared while applying Temperature Monitor settings. Build 461 fixes this for installations with or without the monitor.
+- **Temperature Monitor is optional** in x64 setup and selected by default. Deselect it to skip the tray icons and bundled PawnIO installer. System Information stays available from Start.
+- **LegionShell Sensor Service** is a separate, opt-in choice. Select **Install on-demand sensor service** during setup or right-click either temperature icon to install or uninstall it later. Installation requires administrator approval and the default Program Files folder.
+
+### Temperature monitoring
+
+- The service runs as Local System on demand. It stops after the last monitoring session disconnects. The tray and Explorer can run without elevation. Some hardware still requires the separately approved PawnIO driver.
+- Double-click or middle-click either icon to open Temperature History. Right-click for System Information and monitor options.
+- Adaptive polling slows down when readings are stable. Opening a visible graph restores the configured refresh rate. The Start menu retries unexpected tray exits with a limit on rapid restarts.
+
+### Start menu and taskbar
+
+- Defer the hardware viewer, search workers and search rankings until needed. Load visible icons first in delayed-icon mode and trim the cache after menus close.
+- Reduce redundant work during menu scrolling, animation and taskbar tint updates. Improve recovery after Explorer restarts and display changes.
+- Clean up obsolete build inputs and load several optional Windows libraries only when used.
+
+### Verification
+
+[Windows build 461](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/50911343033) verified a responsive Start menu controller and clean exit with the monitor installed and removed. The service tests covered demand start, client disconnect, idle shutdown, restart and removal. Physical CPU and GPU readings, multi-monitor behaviour and performance gains still need desktop testing.
+
+See the [full changelog](CHANGELOG.md), [sensor setup guide](Tools/TemperatureMonitor/README.md) and [published release history](https://github.com/legion2000SR/Open-Shell-Menu/releases).
+
+---
+
+## Historical release notes
+
 ## LegionShell v0.0.5 — First rebranded prerelease
 
 **Published 13 December 2026 · Windows x64 · Independent community fork**
