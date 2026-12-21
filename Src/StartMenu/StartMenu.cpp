@@ -19,9 +19,32 @@
 #include "StartMenuDLL\LogManager.h"
 
 // The temperature UI is a companion process. Never load a .NET runtime into Explorer.
+static HANDLE g_TemperatureLauncher;
 static HANDLE g_TemperatureProcess;
 static ULONGLONG g_TemperatureLaunchTick;
 static unsigned g_TemperatureFailures;
+
+// CreateProcess can block on image validation and disk I/O. Keep the
+// controller free to process the first Start command during tray startup.
+static DWORD WINAPI StartTemperatureProcess( LPVOID )
+{
+	wchar_t exe[_MAX_PATH];
+	DWORD len=GetModuleFileName(NULL,exe,_countof(exe));
+	if (!len || len>=_countof(exe)) return 1;
+	PathRemoveFileSpec(exe);
+	if (!PathAppend(exe,L"NativeSensorHost.exe")) return 1;
+	wchar_t command[_MAX_PATH+80];
+	Sprintf(command,_countof(command),L"\"%s\" --tray --parent %u",exe,GetCurrentProcessId());
+	STARTUPINFO startup={sizeof(startup)};
+	startup.dwFlags=STARTF_USESHOWWINDOW;
+	startup.wShowWindow=SW_SHOWNOACTIVATE;
+	PROCESS_INFORMATION process={};
+	if (!CreateProcess(exe,command,NULL,NULL,FALSE,0,NULL,NULL,&startup,&process))
+		return GetLastError();
+	CloseHandle(process.hThread);
+	g_TemperatureProcess=process.hProcess;
+	return 0;
+}
 
 static void LaunchTemperatureMonitor( void )
 {
@@ -29,34 +52,29 @@ static void LaunchTemperatureMonitor( void )
 	CRegKey monitor;
 	if (monitor.Open(HKEY_LOCAL_MACHINE,L"Software\\OpenShell\\OpenShell",KEY_READ|KEY_WOW64_64KEY)!=ERROR_SUCCESS ||
 		monitor.QueryDWORDValue(L"TemperatureMonitorInstalled",enabled)!=ERROR_SUCCESS || !enabled) return;
-	wchar_t exe[_MAX_PATH];
-	DWORD len=GetModuleFileName(NULL,exe,_countof(exe));
-	if (!len || len>=_countof(exe)) return;
-	PathRemoveFileSpec(exe);
-	if (!PathAppend(exe,L"NativeSensorHost.exe")) return;
-	if (GetFileAttributes(exe)==INVALID_FILE_ATTRIBUTES) return; // optional on non-x64 installs
-
-	wchar_t args[80];
-	Sprintf(args,_countof(args),L"--tray --parent %u",GetCurrentProcessId());
-	SHELLEXECUTEINFO execute={sizeof(execute)};
-	execute.fMask=SEE_MASK_NOCLOSEPROCESS;
-	execute.lpFile=exe;
-	execute.lpParameters=args;
-	execute.nShow=SW_SHOWNOACTIVATE;
-	if (!ShellExecuteEx(&execute))
-		DllLogToFile(STARTUP_LOG,L"StartMenu: failed to launch temperature monitor: 0x%08X",GetLastError());
-	else
-	{
-		g_TemperatureProcess=execute.hProcess;
-		g_TemperatureLaunchTick=GetTickCount64();
-	}
+	g_TemperatureLaunchTick=GetTickCount64();
+	g_TemperatureLauncher=CreateThread(NULL,0,StartTemperatureProcess,NULL,0,NULL);
+	if (!g_TemperatureLauncher)
+		DllLogToFile(STARTUP_LOG,L"StartMenu: tray launcher failed: 0x%08X",GetLastError());
 }
 
+// Only read the worker's result after its thread handle is signalled.
+static bool FinishTemperatureLaunch( void )
+{
+	if (!g_TemperatureLauncher) return true;
+	if (WaitForSingleObject(g_TemperatureLauncher,0)!=WAIT_OBJECT_0) return false;
+	DWORD error=0;
+	GetExitCodeThread(g_TemperatureLauncher,&error);
+	CloseHandle(g_TemperatureLauncher);
+	g_TemperatureLauncher=NULL;
+	if (error) DllLogToFile(STARTUP_LOG,L"StartMenu: temperature process failed: 0x%08X",error);
+	return true;
+}
 // Reuse the Explorer watchdog. A clean shutdown includes MSI upgrades,
 // normal elevation handoffs and duplicate instances. Never restart those.
 static void CheckTemperatureMonitor( void )
 {
-	if (!g_TemperatureProcess || WaitForSingleObject(g_TemperatureProcess,0)!=WAIT_OBJECT_0) return;
+	if (!FinishTemperatureLaunch() || !g_TemperatureProcess || WaitForSingleObject(g_TemperatureProcess,0)!=WAIT_OBJECT_0) return;
 	DWORD code=0;
 	GetExitCodeProcess(g_TemperatureProcess,&code);
 	CloseHandle(g_TemperatureProcess);
@@ -833,7 +851,23 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		return 0;
 	}
 
+	// Profiling is opt-in. The launcher supplies its Stopwatch/QPC start
+	// value so the tray and controller can use the same elapsed timeline.
+	wchar_t profileTicks[32]={};
+	DWORD profileLen=GetEnvironmentVariable(L"LEGIONSHELL_STARTUP_TICKS",profileTicks,_countof(profileTicks));
+	LONGLONG origin=(profileLen && profileLen<_countof(profileTicks))?_wtoi64(profileTicks):0;
+	LARGE_INTEGER frequency={};
+	if (origin>0) QueryPerformanceFrequency(&frequency);
+	auto elapsedUs=[&]() -> ULONG_PTR
+	{
+		LARGE_INTEGER now;
+		if (!frequency.QuadPart || !QueryPerformanceCounter(&now) || now.QuadPart<=origin) return 0;
+		double us=double(now.QuadPart-origin)*1000000.0/frequency.QuadPart;
+		return us<3600000000.0?(ULONG_PTR)us:0;
+	};
+	ULONG_PTR initStart=elapsedUs();
 	WaitDllInitThread();
+	ULONG_PTR initEnd=elapsedUs();
 	int open=CMD_NONE;
 	if (wcsstr(lpstrCmdLine,L"-togglenew")!=NULL) open=CMD_TOGGLE_NEW;
 	else if (wcsstr(lpstrCmdLine,L"-toggle")!=NULL) open=MSG_TOGGLE;
@@ -1040,6 +1074,12 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 			window.PostMessage(WM_OPEN,open,MSG_OPEN);
 		if (bHookExplorer && open==CMD_NONE && IsWin11())
 			LaunchTemperatureMonitor();
+		if (initStart && initEnd)
+		{
+			SetProp(window,L"LegionShell.InitStartUs",(HANDLE)initStart);
+			SetProp(window,L"LegionShell.InitEndUs",(HANDLE)initEnd);
+			SetProp(window,L"LegionShell.PumpUs",(HANDLE)elapsedUs());
+		}
 		DllLogToFile(STARTUP_LOG,L"StartMenu: start message loop");
 		while ((bHookExplorer || IsWindow(menu)) && GetMessage(&msg,0,0,0))
 		{
@@ -1048,7 +1088,11 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		}
 	}
 	DllLogToFile(STARTUP_LOG,L"StartMenu: end message loop");
-	if (g_TemperatureProcess) CloseHandle(g_TemperatureProcess);
+	if (FinishTemperatureLaunch())
+	{
+		if (g_TemperatureProcess) CloseHandle(g_TemperatureProcess);
+	}
+	else CloseHandle(g_TemperatureLauncher);
 	window.DestroyWindow();
 	if (!bHookExplorer)
 	{

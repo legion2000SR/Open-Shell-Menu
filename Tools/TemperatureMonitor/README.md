@@ -239,3 +239,9 @@ Current development installers default to `C:\Program Files\LegionShell`. On x64
 ### System Information beta hotfix (v0.0.11)
 
 The Graphics tab lists each adapter and its driver version without a redundant processor row. **Copy tab** copies only the current pane. Explicit opening requests receive short, bounded activation retries; real Windows desktop foreground behaviour still needs testing. The selected-tab formatting regression is included in Windows CI.
+
+## Recovery
+
+The active tray retries failed service connections with delays of 1, 2, 4, 8, 16 and then 30 seconds. It uses local sensing where available until reconnection. The local backend follows the same retry schedule after exceptions. Successful reads reset the corresponding retry delay. Disabled monitoring does not start a recovery timer.
+
+After at least three missing samples spanning 15 seconds, the backend probes the affected CPU or GPU group again. Repeated probes back off from 30 seconds to five minutes. A valid reading resets this interval. Recovery does not install drivers, request additional permissions or synthesize readings. A blocked service request times out after 12 seconds on the client. A permanently hung driver can still require intervention.

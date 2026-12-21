@@ -15,6 +15,18 @@ using LibreHardwareMonitor.Hardware;
 internal sealed class TemperatureTray : ApplicationContext
 {
     private readonly int parentPid;
+    private readonly long profileOrigin = GetProfileOrigin();
+
+    private static long GetProfileOrigin() => long.TryParse(
+        Environment.GetEnvironmentVariable("LEGIONSHELL_STARTUP_TICKS"), out long ticks) ? ticks : 0;
+
+    private void ProfileStartup(string stage)
+    {
+        if (profileOrigin <= 0 || profileOrigin >= Stopwatch.GetTimestamp()) return;
+        double elapsed = Stopwatch.GetElapsedTime(profileOrigin).TotalMilliseconds;
+        TemperatureDiagnostics.Log(FormattableString.Invariant(
+            $"Startup {profileOrigin} {stage} {elapsed:F2} ms"));
+    }
     private readonly bool verifyIconsOnly;
     // This lightweight, private per-session event lets the native Start
     // button request the viewer on the tray thread, even before the first
@@ -421,6 +433,7 @@ internal sealed class TemperatureTray : ApplicationContext
         TemperatureDiagnostics.Log(
             $"Tray starting with Enabled={settings.Enabled}, ShowCpu={settings.ShowCpu}, ShowGpu={settings.ShowGpu}, parent={parentPid}");
         UpdateDisplay();
+        ProfileStartup("tray-ready");
         sensorThread = new Thread(ReadSensors)
         {
             Name = "Open-Shell temperature sensor worker",
@@ -1417,7 +1430,9 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         Computer? computer = null;
         int activeMask = 0;
-        long retryAfter = 0;
+        bool firstPoll = true, firstReading = true;
+        var localRetry = new SensorRetry();
+        var recovery = new SensorRecovery();
         long nextCpuDiagnostic = 0;
         long nextGpuDiagnostic = 0;
         int cpuNoReadingCount = 0;
@@ -1436,7 +1451,8 @@ internal sealed class TemperatureTray : ApplicationContext
                         try { computer.Close(); } catch { }
                     computer = null;
                     activeMask = 0;
-                    retryAfter = 0;
+                    localRetry.Reset();
+                    recovery = new SensorRecovery();
                     polling.Reset();
                 }
                 int requestedMask = options.Enabled
@@ -1457,14 +1473,14 @@ internal sealed class TemperatureTray : ApplicationContext
                         try { computer.Close(); } catch { }
                     computer = null;
                     activeMask = 0;
-                    retryAfter = 0;
+                    localRetry.Reset();
                     cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
                         ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
                     Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
                 }
                 else if (requestedMask != 0)
                 {
-                    if (computer == null && Environment.TickCount64 >= retryAfter)
+                    if (computer == null && localRetry.Ready(Environment.TickCount64))
                     {
                         var candidate = new Computer
                         {
@@ -1476,14 +1492,13 @@ internal sealed class TemperatureTray : ApplicationContext
                             candidate.Open();
                             computer = candidate;
                             activeMask = requestedMask;
-                            retryAfter = 0;
                             TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
                         }
                         catch (Exception error)
                         {
                             TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
                             try { candidate.Close(); } catch { }
-                            retryAfter = Environment.TickCount64 + 30000;
+                            localRetry.Failed(Environment.TickCount64);
                         }
                     }
 
@@ -1491,7 +1506,8 @@ internal sealed class TemperatureTray : ApplicationContext
                     {
                         try
                         {
-                            next = SensorReader.Read(computer);
+                            next = recovery.Read(computer);
+                            localRetry.Reset();
                             if (options.ShowCpu && !next.Cpu.HasValue)
                                 cpuNoReadingCount = Math.Min(cpuNoReadingCount + 1, 3);
                             else
@@ -1521,20 +1537,31 @@ internal sealed class TemperatureTray : ApplicationContext
                             try { computer.Close(); } catch { }
                             computer = null;
                             activeMask = 0;
-                            retryAfter = Environment.TickCount64 + 30000;
+                            localRetry.Failed(Environment.TickCount64);
                         }
                     }
                 }
                 else
                 {
-                    retryAfter = 0;
+                    localRetry.Reset();
                     cpuNoReadingCount = 0;
                     Volatile.Write(ref missingCpuReadings, 0);
                 }
 
+                if (requestedMask != 0 && firstPoll)
+                {
+                    ProfileStartup("first-poll");
+                    firstPoll = false;
+                }
+                if (firstReading && (next.Cpu.HasValue || next.Gpu.HasValue))
+                {
+                    ProfileStartup("first-reading");
+                    firstReading = false;
+                }
                 long now = Environment.TickCount64;
                 int delay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
                     historyPollingDemand, requestedMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
+                delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
                 TemperatureHistory.Live.Record(now,
                     (requestedMask & 1) != 0 ? next.Cpu : null,
                     (requestedMask & 2) != 0 ? next.Gpu : null,

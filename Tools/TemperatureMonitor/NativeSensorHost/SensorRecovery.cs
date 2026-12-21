@@ -1,0 +1,96 @@
+using LibreHardwareMonitor.Hardware;
+
+// Each backend owns its own recovery state. No extra timer or polling thread.
+internal sealed class SensorRecovery
+{
+    private sealed class Channel
+    {
+        private int misses;
+        private long due;
+        private int cooldown = 30000;
+
+        internal bool NeedsProbe(bool enabled, bool available, long now)
+        {
+            if (!enabled || available)
+            {
+                misses = 0;
+                due = 0;
+                cooldown = 30000;
+                return false;
+            }
+            if (misses == 0) due = now + 15000;
+            misses = Math.Min(3, misses + 1);
+            if (misses < 3 || now < due) return false;
+            due = now + cooldown;
+            cooldown = Math.Min(300000, cooldown * 2);
+            return true;
+        }
+    }
+
+    private readonly Channel cpu = new(), gpu = new();
+
+    internal SensorSnapshot Read(Computer computer)
+    {
+        var sample = SensorReader.Read(computer);
+        long now = Environment.TickCount64;
+        bool refreshCpu = cpu.NeedsProbe(computer.IsCpuEnabled, sample.Cpu.HasValue, now);
+        bool refreshGpu = gpu.NeedsProbe(computer.IsGpuEnabled, sample.Gpu.HasValue, now);
+        // Re-enumerate only the affected group, preserving the other reading.
+        // The next normal poll reads the new group. Never fabricate a sample.
+        if (refreshCpu)
+        {
+            computer.IsCpuEnabled = false;
+            computer.IsCpuEnabled = true;
+        }
+        if (refreshGpu)
+        {
+            computer.IsGpuEnabled = false;
+            computer.IsGpuEnabled = true;
+        }
+        return sample;
+    }
+
+    internal static bool Verify()
+    {
+        var channel = new Channel();
+        bool Missing(long at) => channel.NeedsProbe(true, false, at);
+        if (Missing(0) || Missing(10000) || Missing(14999) || !Missing(15000)) return false;
+        if (Missing(44999) || !Missing(45000) || Missing(104999) || !Missing(105000)) return false;
+        if (channel.NeedsProbe(true, true, 110000) || Missing(111000) ||
+            Missing(126000) || !Missing(127000)) return false;
+        return !channel.NeedsProbe(false, false, 200000) && !Missing(300000);
+    }
+}
+
+internal sealed class SensorRetry
+{
+    private int delay = 1000;
+    private long due;
+    internal bool Ready(long now) => now >= due;
+    internal void Failed(long now)
+    {
+        due = now + delay;
+        delay = Math.Min(30000, delay * 2);
+    }
+    internal void Reset() { delay = 1000; due = 0; }
+    internal int LimitDelay(int normal, long now) =>
+        due == 0 || normal == Timeout.Infinite ? normal :
+            Math.Min(normal, (int)Math.Clamp(due - now, 1, 30000));
+
+    internal static bool Verify()
+    {
+        var retry = new SensorRetry();
+        long now = 0;
+        foreach (int ms in new[] { 1000, 2000, 4000, 8000, 16000, 30000, 30000 })
+        {
+            retry.Failed(now);
+            if (retry.Ready(now + ms - 1) || retry.LimitDelay(30000, now) != ms ||
+                retry.LimitDelay(Timeout.Infinite, now) != Timeout.Infinite) return false;
+            now += ms;
+            if (!retry.Ready(now)) return false;
+        }
+        retry.Reset();
+        retry.Failed(now);
+        return retry.LimitDelay(30000, now) == 1000;
+    }
+}

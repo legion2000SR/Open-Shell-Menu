@@ -42,3 +42,15 @@ powershell.exe -NoProfile -File .\Tools\Performance\Measure-OpenShell.ps1 -Build
 Repeat with label legionshell-0.0.9 and then the candidate build. Copy results out before restoring snapshots. Run each version at least three times, alternating order where practical. The added fields record the StartMenu executable SHA-256 and file version, CPU, Windows build, install directory footprint and idle CPU percentage normalized by logical processor count. CSV now includes individual measured latencies.
 
 Compare median and p95 latency, idle private bytes, working set, idle CPU and installed footprint across runs. These are measurements of the core StartMenu process and directory, not total Explorer overhead, logon delay, cold launch, search latency or sensor usage. Those need separate instrumented tests; do not claim measurements of them from this script. No benchmark result is inferred from a successful build.
+
+## Measuring startup
+
+Exit the LegionShell Start menu first. From the repository root run this in PowerShell.
+
+```powershell
+.\Tools\Performance\Measure-Startup.ps1 -TrayWaitSeconds 15
+```
+
+The script launches the installed Start menu and leaves it running. Use `-Executable` for a custom installation. The optional `-CloseAfterTest` switch closes the test instance. Timings include launch through settings initialisation, settings and translation loading, controller setup, elapsed time to the message loop, and elapsed time to a successful window response. The response check polls every 10 ms. These figures do not measure the first painted menu frame.
+
+On Windows 11 with the tray installed, the helper logs tray setup, first poll and first valid reading against the same stopwatch origin in `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`. Disabled monitoring or missing sensors can leave later events absent. Compare repeated runs on the same machine, keeping the first cold run separate.
