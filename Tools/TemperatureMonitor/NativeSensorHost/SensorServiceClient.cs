@@ -13,7 +13,7 @@ internal sealed class SensorServiceClient : IDisposable
     private readonly SensorRetry retry = new();
     private long checkInstallation;
     internal int LimitDelay(int normal, long now) => retry.LimitDelay(normal, now);
-    private readonly byte[] request = new byte[1], response = new byte[8];
+    private readonly byte[] request = new byte[1], response = new byte[Indicator.Defaults.Length * 4];
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafePipeHandle CreateFile(string path, PipeAccessRights access,
@@ -85,14 +85,9 @@ internal sealed class SensorServiceClient : IDisposable
             timeout.CancelAfter(12000);
             request[0] = (byte)mask;
             pipe.WriteAsync(request, timeout.Token).AsTask().GetAwaiter().GetResult();
-            pipe.ReadExactlyAsync(response, timeout.Token).AsTask().GetAwaiter().GetResult();
-            float? Value(int offset)
-            {
-                float value = BitConverter.ToSingle(response, offset);
-                return float.IsFinite(value) ? value : null;
-            }
+            pipe.ReadExactlyAsync(response.AsMemory(0, mask >= 128 ? response.Length : 8), timeout.Token).AsTask().GetAwaiter().GetResult();
             retry.Reset();
-            sample = new SensorSnapshot(Value(0), Value(4), "CPU", "GPU");
+            sample = Indicator.Decode(response, mask);
             return true;
         }
         catch (Exception error)
@@ -127,7 +122,8 @@ internal sealed class SensorServiceClient : IDisposable
         if (service.Status != ServiceControllerStatus.Stopped) return false;
         // Break a live connection and keep the same client through fallback
         // and demand restart. This command runs on an isolated Windows runner.
-        if (!client.TryRead(1, default, out _)) return false;
+        if (!client.TryRead(1, default, out _) || !client.TryRead(129, default, out var expanded) ||
+            expanded.Metrics?.Length != Indicator.Defaults.Length) return false;
         service.Refresh();
         service.Stop();
         service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));

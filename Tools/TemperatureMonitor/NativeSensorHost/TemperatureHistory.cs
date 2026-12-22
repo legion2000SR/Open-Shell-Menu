@@ -9,10 +9,14 @@ internal sealed class TemperatureHistory
     private const int Capacity = 3601; // Both endpoints at the fastest (1 s) poll rate.
     internal readonly record struct Sample(long Time, float? Cpu, float? Gpu, int Interval);
     internal static readonly TemperatureHistory Live = new();
+    internal static readonly TemperatureHistory[] Groups = { Live, new(true), new(true), new(true), new(true), new(true) };
+    private readonly bool extended;
+    internal TemperatureHistory(bool extended = false) => this.extended = extended;
     private const int InitialCapacity = 64;
     private readonly Queue<Sample> samples = new(InitialCapacity);
 
-    private static float? Valid(float? value) => value is >= 0 and <= 150 ? value : null;
+    private float? Valid(float? value) => value is float v && float.IsFinite(v) && v >= 0 &&
+        (extended || v <= 150) ? v : null;
 
     internal void Record(long now, float? cpu, float? gpu, int interval)
     {
@@ -104,7 +108,17 @@ internal sealed class TemperatureHistory
 
 internal sealed class TemperatureGraphs : Control
 {
-    private readonly TemperatureHistory history;
+    private TemperatureHistory history;
+    private int group;
+    internal void SelectGroup(int index)
+    {
+        group = index;
+        history = TemperatureHistory.Groups[group];
+        AccessibleName = First.Name + " and " + Second.Name;
+        Invalidate();
+    }
+    private Indicator First => options.Indicators[group * 2];
+    private Indicator Second => options.Indicators[group * 2 + 1];
     internal int Minutes { get; set; } = 5;
     private int Duration => Minutes * 60_000;
     private MonitorOptions options = MonitorOptions.Load();
@@ -129,12 +143,12 @@ internal sealed class TemperatureGraphs : Control
 
     private static float? Reading(TemperatureHistory.Sample s, bool cpu) => cpu ? s.Cpu : s.Gpu;
     private static bool Stale(long age, int interval) => age > interval * 2 + 1500;
-    private static string Degrees(float? value) => value is float t ? $"{t:0.#} °C" : "N/A";
+
 
     internal string CopyText()
     {
         long now = Environment.TickCount64;
-        var lines = new List<string> { "Seconds ago\tCPU (°C)\tGPU (°C)" };
+        var lines = new List<string> { $"Seconds ago\t{First.Name} ({First.Unit})\t{Second.Name} ({Second.Unit})" };
         foreach (var s in history.Snapshot(now, Duration))
             lines.Add($"{(now - s.Time) / 1000.0:0.0}\t{s.Cpu?.ToString("0.#") ?? "N/A"}\t{s.Gpu?.ToString("0.#") ?? "N/A"}");
         return string.Join(Environment.NewLine, lines);
@@ -148,7 +162,7 @@ internal sealed class TemperatureGraphs : Control
         var data = history.Snapshot(now, Duration);
         float scale = DeviceDpi / 96f;
         int line = Font.Height + 4;
-        int left = TextRenderer.MeasureText("150°", Font).Width + 4;
+        int left = TextRenderer.MeasureText("10000", Font).Width + 4;
         int right = Width - 12;
         int tickWidth = TextRenderer.MeasureText("60 min", Font).Width + 8;
         int height = (Height - line - 4) / 2;
@@ -163,21 +177,29 @@ internal sealed class TemperatureGraphs : Control
                 color, align | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
 
-        int ceiling = data.Any(s => s.Cpu > 100 || s.Gpu > 100) ? 150 : 100;
+    
         var descriptions = new List<string>();
         for (int row = 0; row < 2; row++)
         {
             bool cpu = row == 0;
-            string name = cpu ? "CPU" : "GPU";
-            bool enabled = options.Enabled && (cpu ? options.ShowCpu : options.ShowGpu);
-            Color color = cpu ? options.CpuNumberColor : options.GpuNumberColor;
+            var indicator = cpu ? First : Second;
+            string name = group == 0 ? (cpu ? "CPU" : "GPU") : indicator.Name;
+            string Degrees(float? value) => value is float t ? $"{t:0.#} {indicator.Unit}" : "N/A";
+            bool enabled = indicator.Enabled && indicator.History;
+            Color color = MonitorOptions.FromColorRef(indicator.ColorRef);
+            var stats = enabled ? TemperatureHistory.Statistics(data, cpu) : default;
+            float peak = stats.Max ?? 0;
+            float ceiling = indicator.Unit switch
+            {
+                "%" => 100, "°C" => peak > 100 ? 150 : 100,
+                _ => Math.Max(2, MathF.Ceiling(peak * 0.55f) * 2)
+            };
             if (contrast) color = ForeColor;
             else if (color.GetBrightness() < 0.25f) color = MonitorOptions.Mix(color, Color.White, 45);
             int y = row * height;
             int top = y + line + 5, bottom = y + height - 6;
             float? current = enabled && data.Length > 0 && !Stale(now - data[^1].Time, data[^1].Interval)
                 ? Reading(data[^1], cpu) : null;
-            var stats = TemperatureHistory.Statistics(data, cpu);
             string heading = name + "   " + (enabled ? Degrees(current) : "Off");
             string range = !stats.Average.HasValue ? "" : $"Min  {Degrees(stats.Min)}    Max  {Degrees(stats.Max)}    Avg  {Degrees(stats.Average)}";
             descriptions.Add(heading + " " + range);
@@ -189,7 +211,7 @@ internal sealed class TemperatureGraphs : Control
                 int py = bottom - (bottom - top) * i / 2;
                 g.DrawLine(grid, left, py, right, py);
                 if (i != 1 || bottom - top >= 3 * line)
-                    Label($"{ceiling * i / 2}°", 0, py - line / 2, left - 4, muted, false, TextFormatFlags.Right);
+                    Label($"{ceiling * i / 2:0}", 0, py - line / 2, left - 4, muted, false, TextFormatFlags.Right);
             }
             for (int i = 0; i <= 5; i++)
             {
@@ -201,8 +223,8 @@ internal sealed class TemperatureGraphs : Control
             }
             if (!stats.Average.HasValue)
             {
-                Label(!enabled ? "Enable this sensor in Temperature Monitor settings" :
-                    "Waiting for readings from the temperature monitor", left, (top + bottom - line) / 2,
+                Label(!enabled ? "Enable this indicator and its history in Hardware Monitor settings" :
+                    "Waiting for a supported reading", left, (top + bottom - line) / 2,
                     right - left, muted, false, TextFormatFlags.HorizontalCenter);
                 continue;
             }
@@ -236,6 +258,9 @@ internal sealed class TemperatureGraphs : Control
 internal sealed class TemperatureHistoryForm : Form
 {
     private readonly TemperatureGraphs chart;
+    private readonly ComboBox groups = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 185,
+        AccessibleName = "History group" };
+    internal void SelectGroup(int index) => groups.SelectedIndex = index;
     private readonly Icon windowIcon;
     private readonly FlowLayoutPanel toolbar = new()
     {
@@ -286,6 +311,15 @@ internal sealed class TemperatureHistoryForm : Form
             return button;
         }
 
+        groups.Items.AddRange(new object[] { "CPU / GPU temperatures", "CPU / GPU utilisation",
+            "RAM / VRAM", "CPU / GPU power", "Download / upload", "GPU fan / drive temperature" });
+        groups.SelectedIndexChanged += (_, _) =>
+        {
+            chart.SelectGroup(groups.SelectedIndex);
+            Text = groups.SelectedIndex == 0 ? "Temperature History - LegionShell" : "Performance History - LegionShell";
+        };
+        toolbar.Controls.Add(groups);
+        groups.SelectedIndex = 0;
         foreach (int minutes in new[] { 5, 15, 30, 60 })
         {
             AddButton($"{minutes} min", () =>
@@ -305,7 +339,7 @@ internal sealed class TemperatureHistoryForm : Form
         });
         AddButton("Reset history", () =>
         {
-            history.Reset();
+            TemperatureHistory.Groups[groups.SelectedIndex].Reset();
             chart.Invalidate();
         });
         Activated += (_, _) => StyleButtons();
@@ -323,7 +357,7 @@ internal sealed class TemperatureHistoryForm : Form
         accent = MonitorOptions.ReadAccent();
         bool contrast = SystemInformation.HighContrast;
         Color highlight = contrast ? SystemColors.Highlight : MonitorOptions.VisibleAccent(accent, false);
-        foreach (Button button in toolbar.Controls)
+        foreach (Button button in toolbar.Controls.OfType<Button>())
         {
             bool selected = button.Tag is int period && period == chart.Minutes;
             button.AccessibleDescription = selected ? "Selected time range" : null;

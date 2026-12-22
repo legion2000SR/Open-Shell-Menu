@@ -109,7 +109,7 @@
 				<ComponentRef Id="MenuSettingsLink" />
 			</Feature>
 			<?if $(var.x64)=1 ?>
-			<Feature Id="TemperatureMonitor" Level="1" Title="Temperature Monitor" AllowAdvertise="no" Description="CPU and GPU tray icons, temperature history and optional PawnIO setup. System Information works without this feature.">
+			<Feature Id="TemperatureMonitor" Level="1" Title="Hardware Monitor" AllowAdvertise="no" Description="Optional hardware indicators, history and optional PawnIO setup. System Information works without this feature.">
 				<Condition Level="2">PREVIOUSVERSIONSINSTALLED AND HAD_SENSOR_OPTIONS AND NOT HAD_MONITOR</Condition>
 				<ComponentRef Id="PawnIoSetup" />
 			</Feature>

@@ -4624,7 +4624,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 								temperatureKey.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
 							UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
 							if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
-							AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+							AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Enable Hardware Monitor");
 						}
 						// A second path to the same L2K hardware information window;
 						// useful when the temperature tray icons are hidden or disabled.

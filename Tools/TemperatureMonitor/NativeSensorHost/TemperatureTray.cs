@@ -12,7 +12,7 @@ using Microsoft.Win32.SafeHandles;
 using LibreHardwareMonitor.Hardware;
 
 // Actual Windows notification-area icons; no overlay, and no CLR in Explorer.
-internal sealed class TemperatureTray : ApplicationContext
+internal sealed partial class TemperatureTray : ApplicationContext
 {
     private readonly int parentPid;
     private readonly long profileOrigin = GetProfileOrigin();
@@ -288,7 +288,7 @@ internal sealed class TemperatureTray : ApplicationContext
         tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
-            new ToolStripSeparator(), cpuItem, gpuItem, adaptiveItem,
+            new ToolStripSeparator(), adaptiveItem,
             new ToolStripMenuItem("Restore missing CPU icon", null, (_, _) => RestoreCpuIcon()),
             new ToolStripMenuItem("Refresh temperature tray icons", null, (_, _) => RefreshTrayIcons()),
             pawnIoItem
@@ -298,7 +298,8 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("LegionShell Settings", null, (_, _) => OpenSettings()),
             new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
-            new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
+            new ToolStripMenuItem("Performance History...", null, (_, _) => ShowTemperatureHistory(1)),
+            CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
         // Both tray icons use this menu. Update colours on demand, without a timer.
@@ -306,6 +307,9 @@ internal sealed class TemperatureTray : ApplicationContext
         {
             RefreshServiceMenu();
             TemperatureMenuRenderer.Apply(menu);
+            indicatorMenu.DropDown.Renderer = menu.Renderer;
+            indicatorMenu.DropDown.BackColor = menu.BackColor;
+            indicatorMenu.DropDown.ForeColor = menu.ForeColor;
             tools.DropDown.Renderer = menu.Renderer;
             tools.DropDown.BackColor = menu.BackColor;
             tools.DropDown.ForeColor = menu.ForeColor;
@@ -717,7 +721,7 @@ internal sealed class TemperatureTray : ApplicationContext
         settingsChanged.Set(); // interrupt even the longest adaptive wait
     }
 
-    private void ShowTemperatureHistory()
+    private void ShowTemperatureHistory(int group = 0)
     {
         if (exiting) return;
         try
@@ -755,6 +759,7 @@ internal sealed class TemperatureTray : ApplicationContext
             }
 
             var viewer = historyWindow;
+            viewer.SelectGroup(group);
             // An existing visible window on a different display used to be
             // considered "already opened" (including screens above the primary
             // at negative Y). Each explicit tray request returns it to the primary
@@ -1438,6 +1443,7 @@ internal sealed class TemperatureTray : ApplicationContext
         int cpuNoReadingCount = 0;
         using var service = new SensorServiceClient();
         var polling = new AdaptiveTemperaturePolling();
+        var sampler = new IndicatorSampler();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -1455,9 +1461,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     recovery = new SensorRecovery();
                     polling.Reset();
                 }
-                int requestedMask = options.Enabled
-                    ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0)
-                    : 0;
+                int requestedMask = Indicator.Mask(options.Indicators);
                 if (computer != null && requestedMask != activeMask)
                 {
                     try { computer.Close(); } catch { }
@@ -1485,7 +1489,8 @@ internal sealed class TemperatureTray : ApplicationContext
                         var candidate = new Computer
                         {
                             IsCpuEnabled = (requestedMask & 1) != 0,
-                            IsGpuEnabled = (requestedMask & 2) != 0
+                            IsGpuEnabled = (requestedMask & 2) != 0,
+                            IsStorageEnabled = (requestedMask & 4) != 0
                         };
                         try
                         {
@@ -1506,7 +1511,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     {
                         try
                         {
-                            next = recovery.Read(computer);
+                            next = recovery.Read(computer, requestedMask >= 128);
                             localRetry.Reset();
                             if (options.ShowCpu && !next.Cpu.HasValue)
                                 cpuNoReadingCount = Math.Min(cpuNoReadingCount + 1, 3);
@@ -1559,18 +1564,16 @@ internal sealed class TemperatureTray : ApplicationContext
                     firstReading = false;
                 }
                 long now = Environment.TickCount64;
-                int delay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
-                    historyPollingDemand, requestedMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
+                int temperatureMask = options.Enabled ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0) : 0;
+                int adaptiveDelay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
+                    historyPollingDemand, temperatureMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
+                next = sampler.Publish(options, next, now, adaptiveDelay, out int delay);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
-                TemperatureHistory.Live.Record(now,
-                    (requestedMask & 1) != 0 ? next.Cpu : null,
-                    (requestedMask & 2) != 0 ? next.Gpu : null,
-                    delay == Timeout.Infinite ? Math.Clamp(options.RefreshSeconds, 1, 30) * 1000 : delay);
                 Volatile.Write(ref latest, next);
                 QueueDisplayRefresh();
                 int wake = WaitHandle.WaitAny(waits, delay);
                 if (wake == 0) break;
-                if (wake == 1) polling.Reset(); // settings, viewer, or driver change
+                if (wake == 1) { polling.Reset(); sampler.Reset(); } // settings, viewer, or driver change
 
             }
         }
@@ -1607,6 +1610,8 @@ internal sealed class TemperatureTray : ApplicationContext
         if (exiting) return;
         cpuIcon.Visible = false;
         gpuIcon.Visible = false;
+        foreach (var icon in additional) icon?.Dispose();
+        Array.Clear(additional);
         cpuState = gpuState = null;
         cpuTooltip = gpuTooltip = null;
         UpdateDisplay();
@@ -1623,8 +1628,16 @@ internal sealed class TemperatureTray : ApplicationContext
     {
         bool BothVisible() => cpuIcon.Visible && gpuIcon.Visible &&
             cpuState.HasValue && gpuState.HasValue;
-        if (!BothVisible())
-            return false;
+        if (!BothVisible() || indicatorMenu.DropDownItems.Count != Indicator.Defaults.Length ||
+            additional.Any(x => x != null)) return false;
+        for (int i = 2; i < Indicator.Defaults.Length; i++)
+        {
+            using var extra = new ExtraIcon(menu, Indicator.Defaults[i].Name, () => { });
+            extra.Paint(Indicator.Defaults[i], 57, 16, true);
+            if (!extra.Tray.Visible || !extra.Tray.Text.Contains("57")) return false;
+            extra.Paint(Indicator.Defaults[i], null, 16, true);
+            if (!extra.Tray.Text.Contains("N/A")) return false;
+        }
         var command = MenuCommands
             .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
         var restore = MenuCommands
@@ -1661,11 +1674,11 @@ internal sealed class TemperatureTray : ApplicationContext
             if (optionsWatcher.NeedsReload(forceSettings))
                 settings = MonitorOptions.Load();
         }
-        if (previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
+        if (!previous.Indicators.SequenceEqual(settings.Indicators) || previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
             previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds ||
             previous.AdaptivePolling != settings.AdaptivePolling || previous.WarningThreshold != settings.WarningThreshold)
             settingsChanged.Set();
-        enabledItem.Text = settings.Enabled ? "Disable Temperature Monitor" : "Enable Temperature Monitor";
+        enabledItem.Text = settings.Enabled ? "Disable Hardware Monitor" : "Enable Hardware Monitor";
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
         adaptiveItem.Checked = settings.AdaptivePolling;
@@ -1681,11 +1694,12 @@ internal sealed class TemperatureTray : ApplicationContext
         var reading = Volatile.Read(ref latest);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
-        int pixelSize = settings.Enabled && (settings.ShowCpu || settings.ShowGpu) ? GetSmallIconSize() : 16;
+        int pixelSize = settings.Indicators.Any(x => x.Enabled) ? GetSmallIconSize() : 16;
         UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState, ref cpuTooltip,
             "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu, pixelSize);
         UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState, ref gpuTooltip,
             "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu, pixelSize);
+        RefreshIndicators(reading, pixelSize);
     }
 
     private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref TrayIconState? previous,
@@ -1705,10 +1719,8 @@ internal sealed class TemperatureTray : ApplicationContext
         // Per-device colours apply only to the glyphs; the translucent
         // outline and fully transparent icon background stay unchanged.
         // Critical temperatures still take the existing warning colour.
-        Color baseColor = kind == "CPU"
-            ? settings.CpuNumberColor : settings.GpuNumberColor;
-        Color textColor = degrees >= settings.WarningThreshold
-            ? settings.WarningColor : baseColor;
+        var indicator = settings.Indicators[kind == "CPU" ? 0 : 1];
+        Color textColor = MonitorOptions.FromColorRef(indicator.Warn(value) ? indicator.Alert : indicator.ColorRef);
         var state = new TrayIconState(degrees, textColor.ToArgb(), pixelSize);
         if (state != previous)
         {
@@ -1857,6 +1869,7 @@ internal sealed class TemperatureTray : ApplicationContext
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;
+            foreach (var extra in additional) extra?.Dispose();
             cpuIcon.Dispose();
             gpuIcon.Dispose();
             ownedCpuIcon?.Dispose();

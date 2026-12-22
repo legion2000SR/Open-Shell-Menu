@@ -1,0 +1,79 @@
+internal sealed record Indicator(string Key, string Name, string Unit, int ColorRef, int Limit,
+    int Backend, bool Enabled = false, int Seconds = 0, int Alert = 0x6060FF, bool History = true)
+{
+    internal static readonly Indicator[] Defaults = {
+        new("Cpu", "CPU temperature", "°C", 0xf6823b, 85, 1, true),
+        new("Gpu", "GPU temperature", "°C", 0x14ff39, 85, 2, true),
+        new("CpuLoad", "CPU utilisation", "%", 0x3399ff, 95, 1),
+        new("GpuLoad", "GPU utilisation", "%", 0xff88cc, 95, 2),
+        new("Ram", "RAM usage", "%", 0x33ddff, 90, 0),
+        new("Vram", "VRAM usage", "%", 0x99ee44, 90, 2),
+        new("CpuPower", "CPU package power", "W", 0x6688ff, 0, 1),
+        new("GpuPower", "GPU power", "W", 0x7777ff, 0, 2),
+        new("Download", "Network download", "MB/s", 0xffcc55, 0, 0),
+        new("Upload", "Network upload", "MB/s", 0xff99ee, 0, 0),
+        new("Fan", "GPU fan speed", "RPM", 0xffffff, 0, 2),
+        new("Drive", "Hottest drive", "°C", 0x55ddff, 70, 4),
+    };
+    internal bool Warn(float? value) => Enabled && Limit > 0 && value is float v &&
+        (Key == "Fan" ? v <= Limit : v >= Limit);
+    internal int Period(int normal) => (Seconds == 0 ? normal : Seconds) * 1000;
+    internal static int Mask(Indicator[] items)
+    {
+        int mask = 0;
+        for (int i = 0; i < items.Length; i++)
+            if (items[i].Enabled && items[i].Backend != 0)
+                mask |= items[i].Backend | (i >= 2 ? 128 : 0);
+        return mask;
+    }
+
+    // Old clients request one or both temperatures and receive exactly two floats.
+    internal static bool ValidRequest(int mask) => mask is >= 1 and <= 3 or >= 129 and <= 135;
+    internal static int Encode(SensorSnapshot sample, byte[] bytes, int mask)
+    {
+        int count = mask >= 128 ? Defaults.Length : 2;
+        for (int i = 0; i < count; i++)
+            BitConverter.TryWriteBytes(bytes.AsSpan(i * 4), sample.At(i) ?? float.NaN);
+        return count * 4;
+    }
+    internal static SensorSnapshot Decode(byte[] bytes, int mask)
+    {
+        float? Value(int i)
+        {
+            float v = BitConverter.ToSingle(bytes, i * 4);
+            return float.IsFinite(v) && v >= 0 ? v : null;
+        }
+        var sample = new SensorSnapshot(Value(0), Value(1), "CPU", "GPU");
+        if (mask < 128) return sample;
+        var values = new float?[Defaults.Length];
+        for (int i = 2; i < values.Length; i++) values[i] = Value(i);
+        return sample with { Metrics = values };
+    }
+
+    internal static bool Verify()
+    {
+        if (Mask(Defaults) != 3 || Defaults.Skip(2).Any(d => d.Enabled)) return false;
+        var only = Defaults.Select(d => d with { Enabled = false }).ToArray();
+        if (Mask(only) != 0 || ValidRequest(128) || ValidRequest(4) || ValidRequest(136)) return false;
+        for (int i = 0; i < only.Length; i++)
+        {
+            var d = only[i] with { Enabled = true, Limit = 70, Seconds = 5 };
+            only[i] = d;
+            int expected = d.Backend == 0 ? 0 : d.Backend | (i >= 2 ? 128 : 0);
+            if (Mask(only) != expected || (expected != 0 && !ValidRequest(expected)) ||
+                d.Warn(null) || !d.Warn(70) || d.Warn(69) != (i == 10) || d.Period(1) != 5000) return false;
+            only[i] = d with { Enabled = false };
+        }
+        var bytes = new byte[Defaults.Length * 4];
+        var values = new float?[Defaults.Length];
+        values[6] = 240; values[10] = 1750;
+        var sample = new SensorSnapshot(51, null, "CPU", "GPU") { Metrics = values };
+        if (Encode(sample, bytes, 3) != 8 || Decode(bytes, 3).At(6) != null ||
+            Encode(sample, bytes, 135) != bytes.Length) return false;
+        var copy = Decode(bytes, 135);
+        var history = new TemperatureHistory(true);
+        history.Record(0, copy.At(6), copy.At(10), 1000);
+        return copy.Cpu == 51 && copy.Gpu == null && history.Snapshot(0)[0].Gpu == 1750 &&
+            history.Snapshot(0)[0].Cpu == 240;
+    }
+}

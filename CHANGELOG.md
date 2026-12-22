@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Hardware Monitor beta
+
+- Select 12 tray indicators independently in Settings or the Show indicators submenu. Existing CPU and GPU temperature preferences are preserved. The other ten indicators default to off.
+- Add per-indicator colour, refresh interval, warning colour, threshold, history controls and optional notifications.
+- Add paired graphs for utilisation, memory, power, network and cooling/storage using the existing history window. Keep hardware monitoring optional and reuse the existing service with a backwards-compatible temperature response.
+
 ## Unreleased — Taskbar folders, jump lists and sizing
 
 - Pin Taskbar Folders (LegionShell) to the Windows taskbar or open it from Start's context menu. Add folder and app shortcuts and expand nested folders on demand. Optional middle-click access is available under Taskbar.
