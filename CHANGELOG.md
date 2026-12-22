@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Sensor recovery and startup profiling
+
+- Reconnect after service interruptions. Retry service and local sensor failures with increasing delays capped at 30 seconds. Re-enumerate a missing sensor group after sustained missing readings and back off on unsupported hardware.
+- Launch the tray on a separate thread so image loading no longer blocks the Start menu controller. Add an opt-in startup profiler and check the installed controller with and without Temperature Monitor.
+
 ## v0.0.13 beta — Optional monitoring, startup fixes and performance (21 December 2026)
 
 [Release notes](RELEASE_NOTES.md) · [Changes since v0.0.12](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.12...v0.0.13)

@@ -10,7 +10,9 @@ internal sealed class SensorServiceClient : IDisposable
     internal const PipeAccessRights Access = PipeAccessRights.ReadData | PipeAccessRights.WriteData |
         PipeAccessRights.ReadAttributes | PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
     private NamedPipeClientStream? pipe;
-    private long nextAttempt;
+    private readonly SensorRetry retry = new();
+    private long checkInstallation;
+    internal int LimitDelay(int normal, long now) => retry.LimitDelay(normal, now);
     private readonly byte[] request = new byte[1], response = new byte[8];
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -65,14 +67,16 @@ internal sealed class SensorServiceClient : IDisposable
     {
         sample = SensorSnapshot.Unavailable;
         if (mask == 0) { Reset(); return false; }
-        if (Environment.TickCount64 < nextAttempt) return false;
+        long now = Environment.TickCount64;
+        if (now < checkInstallation || !retry.Ready(now)) return false;
         try
         {
             if (pipe == null)
             {
                 if (!SensorServiceSetup.Installed)
                 {
-                    nextAttempt = Environment.TickCount64 + 30000;
+                    retry.Reset();
+                    checkInstallation = Environment.TickCount64 + 30000;
                     return false;
                 }
                 pipe = Connect(stop);
@@ -87,13 +91,14 @@ internal sealed class SensorServiceClient : IDisposable
                 float value = BitConverter.ToSingle(response, offset);
                 return float.IsFinite(value) ? value : null;
             }
+            retry.Reset();
             sample = new SensorSnapshot(Value(0), Value(4), "CPU", "GPU");
             return true;
         }
         catch (Exception error)
         {
-            Reset();
-            nextAttempt = Environment.TickCount64 + 5000;
+            Dispose();
+            retry.Failed(Environment.TickCount64);
             if (!stop.IsCancellationRequested)
                 TemperatureDiagnostics.Log("Sensor service unavailable, using local sensors: " + error.Message);
             return false;
@@ -103,7 +108,8 @@ internal sealed class SensorServiceClient : IDisposable
     internal void Reset()
     {
         Dispose();
-        nextAttempt = 0;
+        retry.Reset();
+        checkInstallation = 0;
     }
 
     public void Dispose()
@@ -115,9 +121,20 @@ internal sealed class SensorServiceClient : IDisposable
     internal static bool Verify()
     {
         using var client = new SensorServiceClient();
-        if (client.TryRead(0, default, out _)) return false;
+        if (!SensorRetry.Verify() || !SensorRecovery.Verify() ||
+            client.TryRead(0, default, out _)) return false;
         using var service = new ServiceController(SensorServiceSetup.Name);
         if (service.Status != ServiceControllerStatus.Stopped) return false;
+        // Break a live connection and keep the same client through fallback
+        // and demand restart. This command runs on an isolated Windows runner.
+        if (!client.TryRead(1, default, out _)) return false;
+        service.Refresh();
+        service.Stop();
+        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
+        if (client.TryRead(1, default, out _)) return false;
+        int delay = client.LimitDelay(30000, Environment.TickCount64);
+        if (delay < 1 || delay > 1000) return false;
+        Thread.Sleep(delay + 50);
         for (int pass = 0; pass < 2; pass++)
         {
             if (!client.TryRead(1, default, out _) || client.TryRead(0, default, out _)) return false;

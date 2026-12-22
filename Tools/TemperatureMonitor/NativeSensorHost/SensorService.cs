@@ -12,6 +12,7 @@ internal sealed class SensorService : ServiceBase
     private readonly object hardware = new();
     private Computer? computer;
     private int activeMask;
+    private readonly SensorRecovery recovery = new();
     private Task? listener;
 
     public SensorService()
@@ -137,7 +138,7 @@ internal sealed class SensorService : ServiceBase
                 computer.Open();
                 activeMask = mask;
             }
-            return SensorReader.Read(computer);
+            return recovery.Read(computer);
         }
         catch { CloseComputer(); throw; }
     }
