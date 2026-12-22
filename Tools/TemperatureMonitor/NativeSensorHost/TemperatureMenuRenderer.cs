@@ -191,6 +191,7 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         var item = e.Item;
         e.TextColor = item.Enabled ? ink : muted;
         base.OnRenderItemText(e);
+        if (item.Image != null) return;
         int margin = Px(item, 30);
         int left = item.RightToLeft == RightToLeft.Yes ? item.Width - margin : 0;
         var bounds = new Rectangle(left, 0, margin, item.Height);

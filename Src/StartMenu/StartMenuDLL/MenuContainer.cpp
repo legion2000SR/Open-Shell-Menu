@@ -2232,10 +2232,9 @@ void CMenuContainer::AddJumpListItems( std::vector<MenuItem> &items )
 		GetJumplist(appid,s_JumpList,GetSettingInt(L"MaxJumplists"),maxHeight,sepHeight,itemHeight);
 	}
 
-	for (int g=0;g<(int)s_JumpList.groups.size();g++)
+	for (int g:s_JumpList.DisplayOrder(GetSettingBool(L"EnhancedJumpLists")))
 	{
 		const CJumpGroup &group=s_JumpList.groups[g];
-		if (group.bHidden) continue;
 		{
 			MenuItem item(MENU_SEPARATOR);
 			item.SetName(group.name,false);

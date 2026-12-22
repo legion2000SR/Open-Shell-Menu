@@ -2,6 +2,41 @@ using System.Windows.Forms;
 using System.Security.Principal;
 using LibreHardwareMonitor.Hardware;
 
+// Shell tools have their own short-lived STA and never start sensor polling.
+if (args.Length > 0 && args[0] == "--apply-taskbar-widths")
+{
+    try { Environment.ExitCode = TaskbarLayout.ApplyWidths(args); }
+    catch { Environment.ExitCode = 1; }
+    return;
+}
+if (args is ["--folder-menu"] or ["--taskbar-layout"] or ["--verify-taskbar-tools"])
+{
+    string mode = args[0];
+    var toolsThread = new Thread(() =>
+    {
+        try
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (mode == "--verify-taskbar-tools")
+                Environment.ExitCode = TaskbarFolders.Verify() && TaskbarLayout.Verify() ? 0 : 1;
+            else if (mode == "--folder-menu") TaskbarFolders.Show();
+            else TaskbarLayout.ShowDialog();
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Taskbar tools: " + error);
+            if (mode != "--verify-taskbar-tools") MessageBox.Show(error.Message,"LegionShell");
+            Environment.ExitCode = 1;
+        }
+    });
+    toolsThread.SetApartmentState(ApartmentState.STA);
+    toolsThread.Start();
+    toolsThread.Join();
+    return;
+}
+
 if (args is ["--sensor-service"])
 {
     System.ServiceProcess.ServiceBase.Run(new SensorService());

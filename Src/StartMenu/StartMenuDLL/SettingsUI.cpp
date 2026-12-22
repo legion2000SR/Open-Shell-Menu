@@ -4315,6 +4315,7 @@ CSetting g_Settings[]={
 		{L"Digits",CSetting::TYPE_RADIO,IDS_KEY_DIGITS,IDS_KEY_DIGITS_TIP,0,0,L"RecentPrograms"},
 		{L"HiddenDigits",CSetting::TYPE_RADIO,IDS_KEY_HIDDEN,IDS_KEY_HIDDEN_TIP,0,0,L"RecentPrograms"},
 	{L"EnableJumplists",CSetting::TYPE_BOOL,IDS_JUMPLISTS,IDS_JUMPLISTS_TIP,1},
+	{L"EnhancedJumpLists",CSetting::TYPE_BOOL,IDS_LS_JUMP_ENHANCED,IDS_LS_JUMP_ENHANCED_TIP,0,0,L"EnableJumplists",L"EnableJumplists"},
 	{L"MaxJumplists",CSetting::TYPE_INT,IDS_MAX_JUMPLISTS,IDS_MAX_JUMPLISTS_TIP,10,0,L"EnableJumplists",L"EnableJumplists"},
 	{L"JumplistKeys",CSetting::TYPE_INT,IDS_JUMPLIST_KEYS,IDS_JUMPLISTS_KEY_TIP,0,0,L"EnableJumplists",L"EnableJumplists"},
 		{L"Select",CSetting::TYPE_RADIO,IDS_KEY_SELECT,IDS_KEY_SELECT_TIP,0,0,L"EnableJumplists"},
@@ -4484,6 +4485,7 @@ CSetting g_Settings[]={
 	{L"StartButtonText",CSetting::TYPE_STRING,IDS_BUTTON_TEXT,IDS_BUTTON_TEXT_TIP,L"$Menu.Start",0,L"#StartButtonType=1",L"ClasicButton"},
 
 {L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"TaskbarTintEnabled",CSetting::TYPE_BOOL,IDS_LS_TINT_0,IDS_LS_TINT_1,0,CSetting::FLAG_CALLBACK},
 	{L"TaskbarWindowOpacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
 	{L"TaskbarTintColor",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},

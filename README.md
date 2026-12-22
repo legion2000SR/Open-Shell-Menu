@@ -68,6 +68,16 @@ Right-click the **LegionShell Start button** to open its custom context menu. In
 
 The same context menu also provides **Check for LegionShell updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Show CPU/GPU temperatures**. These entries appear in the **LegionShell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **LegionShell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
 
+### Taskbar folders and layout (x64)
+
+Right-click Start and choose **Taskbar Folders...**. Add folders or app shortcuts. Hover over a folder to browse it or choose **Open folder**. **Remove shortcut** only removes the entry from this menu. Each level lists up to 80 entries and the menu opens deeper levels in Explorer after ten levels.
+
+For one-click access, find **Taskbar Folders (LegionShell)** in Start and choose **Pin to taskbar**. The shortcut requires the installer’s Start menu folder option. You can also enable **Middle-click Start for Taskbar Folders** in Settings → Taskbar. The menu runs on demand, independently of temperature monitoring.
+
+Right-click Start → **Taskbar icon layout...** to change LegionShell shortcut icon size and spacing. The separate Windows control uses the smaller taskbar buttons preference on compatible Windows 11 24H2 and later builds. Sign out and back in if Explorer delays the change. Exact Windows icon and button widths require the installed and enabled Windhawk **Taskbar height and icon size** module and the default LegionShell install folder. The separate apply button requests elevation to change those four machine-wide module values. LegionShell does not install Windhawk.
+
+In Settings → Main Menu, turn on **Enhanced application jump lists** to prioritise pinned items and tasks. Right-click a file in an application’s Start menu jump list to copy its path or open its location.
+
 ### Integrated CPU/GPU temperatures (x64; experimental)
 
 **Temperature Monitor** is optional and selected by default in x64 setup. Deselect it to skip the CPU/GPU tray icons and bundled PawnIO installer. System Information remains available from Start.

@@ -27,6 +27,7 @@
 #include <Thumbcache.h>
 #include <tlhelp32.h>
 #include "StartContextMenu.h"
+#include "JumpLists.h"
 
 #define HOOK_DROPTARGET // define this to replace the IDropTarget of the start button
 #define START_TOUCH // touch support for the start button
@@ -4076,6 +4077,16 @@ static LRESULT CALLBACK HookDesktopThreadMouse(int code, WPARAM wParam, LPARAM l
 }
 
 // WH_GETMESSAGE hook for the taskbar thread
+static bool ShowTaskbarTools( bool layout )
+{
+	wchar_t exe[MAX_PATH];
+	DWORD len=GetModuleFileName(g_Instance,exe,_countof(exe));
+	if (!len || len>=_countof(exe) || !PathRemoveFileSpec(exe) ||
+		!PathAppend(exe,L"NativeSensorHost.exe") || !PathFileExists(exe)) return false;
+	return (INT_PTR)ShellExecute(NULL,L"open",exe,layout?L"--taskbar-layout":L"--folder-menu",
+		NULL,SW_SHOWNORMAL)>32;
+}
+
 static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lParam )
 {
 	if (code==HC_ACTION && wParam && !g_bInMenu)
@@ -4296,6 +4307,12 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					{
 						return CallNextHookEx(NULL,code,wParam,lParam);
 					}
+				}
+				if (bMiddle && IsWin11() && GetSettingBool(L"FolderMenuMiddle") &&
+					GetSettingBool(L"EnableExplorer") && ShowTaskbarTools(false))
+				{
+					msg->message=WM_NULL;
+					return CallNextHookEx(NULL,code,wParam,lParam);
 				}
 				// left or middle click on start button
 				FindWindowsMenu();
@@ -4618,6 +4635,8 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 							PathFileExists(sensorHost))
 						{
 							AppendMenu(menu,MF_STRING,CMD_SYSTEM_INFORMATION,L"System Information...");
+							if (bExplorer) AppendMenu(menu,MF_STRING,CMD_TASKBAR_FOLDERS,L"Taskbar Folders...");
+							if (GetSettingBool(L"EnableSettings")) AppendMenu(menu,MF_STRING,CMD_TASKBAR_LAYOUT,L"Taskbar icon layout...");
 						}
 					}
 					if (HasHelp())
@@ -4687,6 +4706,8 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 								ShellExecute(NULL,L"open",updateExe,L"-checknow",NULL,SW_SHOWNORMAL);
 							}
 						}
+						if (res==CMD_TASKBAR_FOLDERS || res==CMD_TASKBAR_LAYOUT)
+							ShowTaskbarTools(res==CMD_TASKBAR_LAYOUT);
 						if (res==CMD_SYSTEM_INFORMATION)
 						{
 							// Launch from the *foreground Start-menu process* on
@@ -4959,7 +4980,7 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 
 STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void )
 {
-	return TaskbarRenderPolicy::Verify() &&
+	return CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
 		SelectTintState(true,true,true)==TINT_MENU &&
 		SelectTintState(false,true,true)==TINT_HOVER &&
 		SelectTintState(false,false,true)==TINT_MAXIMISED &&

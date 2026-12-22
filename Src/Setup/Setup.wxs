@@ -627,6 +627,11 @@
 				<Shortcut Id="SystemInformationLink" Name="System Information (LegionShell)" Advertise="no"
 					Description="View local CPU, GPU, memory, motherboard, disk and network details"
 					Target="[APPLICATIONFOLDER]NativeSensorHost.exe" Arguments="--system-info" WorkingDirectory="APPLICATIONFOLDER" />
+				<Shortcut Id="TaskbarFoldersLink" Name="Taskbar Folders (LegionShell)" Advertise="no"
+					Description="Browse pinned folders and open app shortcuts. Pin this shortcut to the taskbar for quick access."
+					Target="[APPLICATIONFOLDER]NativeSensorHost.exe" Arguments="--folder-menu" WorkingDirectory="APPLICATIONFOLDER">
+					<ShortcutProperty Key="System.AppUserModel.ID" Value="LegionShell.TaskbarFolders" />
+				</Shortcut>
 				<CreateFolder />
 				<Condition>START_MENU_FOLDER=1</Condition>
 			</Component>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Taskbar folders, jump lists and sizing
+
+- Pin Taskbar Folders (LegionShell) to the Windows taskbar or open it from Start's context menu. Add folder and app shortcuts and expand nested folders on demand. Optional middle-click access is available under Taskbar.
+- Enhanced application jump lists put pinned entries and tasks first and offer Copy path and Open file location for files. Enable this under Main Menu.
+- Configure LegionShell shortcut size and spacing separately from Windows 11 button size. Exact Windows widths require the compatible installed Windhawk taskbar size module.
+
 ## Unreleased — Sensor recovery and startup profiling
 
 - Skip duplicate settings and translation loading in the normal Start menu controller. At sign-in, read AutoStart and AutoStartDelay with the existing policy-aware loader. Keep full initialisation for Explorer, legacy migration, settings and standalone mode.
