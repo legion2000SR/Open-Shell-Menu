@@ -74,7 +74,7 @@ Right-click Start and choose **Taskbar Folders...**. Add folders or app shortcut
 
 For one-click access, find **Taskbar Folders (LegionShell)** in Start and choose **Pin to taskbar**. The shortcut requires the installer’s Start menu folder option. You can also enable **Middle-click Start for Taskbar Folders** in Settings → Taskbar. The menu runs on demand, independently of temperature monitoring.
 
-Right-click Start → **Taskbar icon layout...** to change LegionShell shortcut icon size and spacing. The separate Windows control uses the smaller taskbar buttons preference on compatible Windows 11 24H2 and later builds. Sign out and back in if Explorer delays the change. Exact Windows icon and button widths require the installed and enabled Windhawk **Taskbar height and icon size** module and the default LegionShell install folder. The separate apply button requests elevation to change those four machine-wide module values. LegionShell does not install Windhawk.
+Open **LegionShell Settings → Taskbar** or right-click Start → **Taskbar icon layout...**. Set folder icon size (16–40) and row spacing (0–16) in logical pixels. On Windows 11 builds supporting smaller taskbar buttons, choose standard, small, small when full, or Windows default. Windows determines app button spacing for each preset. Sign out and back in if Explorer delays the change. No additional software or administrator access is required.
 
 In Settings → Main Menu, turn on **Enhanced application jump lists** to prioritise pinned items and tasks. Right-click a file in an application’s Start menu jump list to copy its path or open its location.
 

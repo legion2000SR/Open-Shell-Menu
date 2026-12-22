@@ -39,7 +39,6 @@ internal sealed class TaskbarFolders : IDisposable
             foreach (string pin in paths)
                 Command(remove.DropDownItems, Escape(pin[2..]), () => { pins.Remove(pin); Save(); });
         }
-        Command(menu.Items, "Taskbar icon layout...", TaskbarLayout.ShowDialog);
     }
 
     private static string Escape(string s) => s.Replace("&", "&&");
@@ -166,8 +165,8 @@ internal sealed class TaskbarFolders : IDisposable
             new[] { "D|" + Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) })
             .Where(x => (x.StartsWith("D|") || x.StartsWith("F|")) && Path.IsPathFullyQualified(x[2..]))
             .Take(24).ToList();
-        using var popup = new TaskbarFolders(pins, key?.GetValue("IconSize") as int? ?? 24,
-            key?.GetValue("Spacing") as int? ?? 4);
+        var layout = TaskbarLayout.Read();
+        using var popup = new TaskbarFolders(pins, layout.Size, layout.Gap);
         void Display(object? sender, EventArgs args)
         {
             Application.Idle -= Display;

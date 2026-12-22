@@ -4,7 +4,7 @@
 
 - Pin Taskbar Folders (LegionShell) to the Windows taskbar or open it from Start's context menu. Add folder and app shortcuts and expand nested folders on demand. Optional middle-click access is available under Taskbar.
 - Enhanced application jump lists put pinned entries and tasks first and offer Copy path and Open file location for files. Enable this under Main Menu.
-- Configure LegionShell shortcut size and spacing separately from Windows 11 button size. Exact Windows widths require the compatible installed Windhawk taskbar size module.
+- Configure LegionShell shortcut size and spacing separately from Windows 11 button size. Choose both in Settings → Taskbar. Windows controls app button spacing within each preset.
 
 ## Unreleased — Sensor recovery and startup profiling
 

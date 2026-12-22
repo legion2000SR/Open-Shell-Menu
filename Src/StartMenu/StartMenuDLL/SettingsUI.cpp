@@ -4486,6 +4486,13 @@ CSetting g_Settings[]={
 
 {L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
 	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
+	{L"FolderMenuIconSize",CSetting::TYPE_INT,IDS_LS_FOLDER_ICON,IDS_LS_FOLDER_ICON_TIP,24,CSetting::FLAG_BASIC,L"EnableExplorer"},
+	{L"FolderMenuSpacing",CSetting::TYPE_INT,IDS_LS_FOLDER_GAP,IDS_LS_FOLDER_GAP_TIP,4,CSetting::FLAG_BASIC,L"EnableExplorer"},
+	{L"WindowsButtonMode",CSetting::TYPE_INT,IDS_LS_WIN_BUTTONS,IDS_LS_WIN_BUTTONS_TIP,0,CSetting::FLAG_BASIC|CSetting::FLAG_NOSAVE},
+		{L"WindowsDefaultButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_DEFAULT,IDS_LS_WIN_BUTTONS_TIP},
+		{L"WindowsSmallButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_SMALL,IDS_LS_WIN_BUTTONS_TIP},
+		{L"WindowsNormalButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_NORMAL,IDS_LS_WIN_BUTTONS_TIP},
+		{L"WindowsAutoButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_AUTO,IDS_LS_WIN_BUTTONS_TIP},
 	{L"TaskbarTintEnabled",CSetting::TYPE_BOOL,IDS_LS_TINT_0,IDS_LS_TINT_1,0,CSetting::FLAG_CALLBACK},
 	{L"TaskbarWindowOpacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
 	{L"TaskbarTintColor",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
@@ -5160,12 +5167,60 @@ static void UpdateButtons( bool bForce )
 	StoreButtonSettings();
 }
 
+static const wchar_t kExplorerAdvanced[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+static const wchar_t kIconPreference[]=L"IconSizePreference";
+
+static bool CanChooseButtonSize()
+{
+	if (!IsWin11()) return false;
+	DWORD value;
+	DWORD size=sizeof(value);
+	const wchar_t *policy=L"Software\\Policies\\Microsoft\\Windows\\Explorer";
+	for (HKEY root : {HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER})
+		if (RegGetValue(root,policy,L"ConfigureTaskbarSmallButtonBehavior",RRF_RT_REG_DWORD,NULL,&value,&size)==ERROR_SUCCESS)
+			return false;
+	return true;
+}
+
+static void ReadButtonSize()
+{
+	DWORD value=0, size=sizeof(value);
+	int mode=0;
+	if (RegGetValue(HKEY_CURRENT_USER,kExplorerAdvanced,kIconPreference,RRF_RT_REG_DWORD,NULL,&value,&size)==ERROR_SUCCESS && value<=2)
+		mode=(int)value+1;
+	const bool locked=!CanChooseButtonSize();
+	CSettingsLockWrite lock;
+	CSetting *item=FindSetting(L"WindowsButtonMode");
+	if (!(item->flags&CSetting::FLAG_LOCKED_REG))
+	{
+		item->flags|=CSetting::FLAG_DEFAULT;
+		UpdateSetting(L"WindowsButtonMode",CComVariant(mode),locked);
+	}
+}
+
+static void SaveButtonSize( HWND owner )
+{
+	const CSetting *item=FindSetting(L"WindowsButtonMode");
+	if (item->value==item->tempValue || !CanChooseButtonSize() || IsSettingLocked(L"WindowsButtonMode")) return;
+	int mode=GetSettingInt(L"WindowsButtonMode");
+	if (mode<0 || mode>3) return;
+	CRegKey key;
+	LONG result=key.Open(HKEY_CURRENT_USER,kExplorerAdvanced,KEY_SET_VALUE);
+	if (result==ERROR_SUCCESS)
+		result=mode ? key.SetDWORDValue(kIconPreference,mode-1) : key.DeleteValue(kIconPreference);
+	if (result==ERROR_SUCCESS)
+		SendMessageTimeout(HWND_BROADCAST,WM_SETTINGCHANGE,0,(LPARAM)L"TraySettings",SMTO_ABORTIFHUNG,100,NULL);
+	else if (result!=ERROR_FILE_NOT_FOUND || mode)
+		MessageBox(owner,LoadStringEx(IDS_LS_WIN_ERROR),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONWARNING);
+}
+
 void ClosingSettings( HWND hWnd, int flags, int command )
 {
 	EnableHotkeys(HOTKEYS_NORMAL);
 	bool bRecreate=false;
 	if (command==IDOK)
 	{
+		SaveButtonSize(hWnd);
 		if (flags&CSetting::FLAG_COLD)
 			MessageBox(hWnd,LoadStringEx(IDS_NEW_SETTINGS),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONWARNING);
 	}
@@ -5228,6 +5283,7 @@ void EditSettings( bool bModal, int tab )
 		bModal=true;
 #endif
 	EnableHotkeys(HOTKEYS_SETTINGS);
+	ReadButtonSize();
 	StoreButtonSettings();
 	g_bTaskbarsChanged=false;
 	g_bTaskbarsUpdated=true;

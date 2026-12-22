@@ -2583,7 +2583,7 @@ void CMenuContainer::ActivateItem( int index, TActivateType type, const POINT *p
 					{
 						memcpy(dst,target,bytes);
 						GlobalUnlock(data);
-						if (OpenClipboard(g_OwnerWindow))
+						if (::OpenClipboard(g_OwnerWindow))
 						{
 							if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,data)) data=NULL;
 							CloseClipboard();

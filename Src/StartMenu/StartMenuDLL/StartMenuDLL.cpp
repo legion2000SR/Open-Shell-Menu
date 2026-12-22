@@ -4077,13 +4077,13 @@ static LRESULT CALLBACK HookDesktopThreadMouse(int code, WPARAM wParam, LPARAM l
 }
 
 // WH_GETMESSAGE hook for the taskbar thread
-static bool ShowTaskbarTools( bool layout )
+static bool ShowTaskbarFolders()
 {
 	wchar_t exe[MAX_PATH];
 	DWORD len=GetModuleFileName(g_Instance,exe,_countof(exe));
 	if (!len || len>=_countof(exe) || !PathRemoveFileSpec(exe) ||
 		!PathAppend(exe,L"NativeSensorHost.exe") || !PathFileExists(exe)) return false;
-	return (INT_PTR)ShellExecute(NULL,L"open",exe,layout?L"--taskbar-layout":L"--folder-menu",
+	return (INT_PTR)ShellExecute(NULL,L"open",exe,L"--folder-menu",
 		NULL,SW_SHOWNORMAL)>32;
 }
 
@@ -4309,7 +4309,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					}
 				}
 				if (bMiddle && IsWin11() && GetSettingBool(L"FolderMenuMiddle") &&
-					GetSettingBool(L"EnableExplorer") && ShowTaskbarTools(false))
+					GetSettingBool(L"EnableExplorer") && ShowTaskbarFolders())
 				{
 					msg->message=WM_NULL;
 					return CallNextHookEx(NULL,code,wParam,lParam);
@@ -4706,8 +4706,10 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 								ShellExecute(NULL,L"open",updateExe,L"-checknow",NULL,SW_SHOWNORMAL);
 							}
 						}
-						if (res==CMD_TASKBAR_FOLDERS || res==CMD_TASKBAR_LAYOUT)
-							ShowTaskbarTools(res==CMD_TASKBAR_LAYOUT);
+						if (res==CMD_TASKBAR_FOLDERS)
+							ShowTaskbarFolders();
+						if (res==CMD_TASKBAR_LAYOUT)
+							EditSettings(false,IDS_TASKBAR_SETTINGS);
 						if (res==CMD_SYSTEM_INFORMATION)
 						{
 							// Launch from the *foreground Start-menu process* on
