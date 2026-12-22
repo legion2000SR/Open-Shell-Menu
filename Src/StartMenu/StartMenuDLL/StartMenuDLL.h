@@ -25,6 +25,7 @@ STARTMENUAPI HWND ToggleStartMenu( int taskbarId, bool bKeyboard );
 STARTMENUAPI void InitManagers( bool bNohook );
 STARTMENUAPI void CloseManagers( bool bNohook );
 STARTMENUAPI void WaitDllInitThread( void );
+STARTMENUAPI bool DllReadStartupOptions( int &delay );
 
 STARTMENUAPI bool DllVerifySearchMatching( void );
 STARTMENUAPI bool DllVerifyIconOptimisation( void );

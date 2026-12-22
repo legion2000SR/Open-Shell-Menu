@@ -651,6 +651,13 @@ static bool TakeOverFromRunningMenu( HANDLE hMutex )
 
 int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrCmdLine, int nCmdShow )
 {
+	if (wcscmp(lpstrCmdLine,L"--verify-startup-options")==0)
+	{
+		int delay=0;
+		bool enabled=DllReadStartupOptions(delay);
+		WaitDllInitThread();
+		return enabled==DllGetSettingBool(L"AutoStart") && delay==DllGetSettingInt(L"AutoStartDelay")?0:1;
+	}
 	if (wcscmp(lpstrCmdLine,L"--verify-explorer-recovery")==0)
 		return VerifyExplorerRecoveryIdentity()?0:1;
 	if (wcscmp(lpstrCmdLine,L"--verify-search-optimisation")==0)
@@ -728,40 +735,55 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 
 	DllLogToFile(STARTUP_LOG,L"StartMenu: start '%s'",lpstrCmdLine);
 
-	if (wcsstr(lpstrCmdLine,L"-startup") || (wcsstr(lpstrCmdLine,L"-autorun") && HIWORD(g_winVer)<WIN_VER_WIN8))
+	// Profiling is opt-in. The launcher supplies its Stopwatch/QPC start
+	// value so the tray and controller can use the same elapsed timeline.
+	wchar_t profileTicks[32]={};
+	DWORD profileLen=GetEnvironmentVariable(L"LEGIONSHELL_STARTUP_TICKS",profileTicks,_countof(profileTicks));
+	LONGLONG origin=(profileLen && profileLen<_countof(profileTicks))?_wtoi64(profileTicks):0;
+	LARGE_INTEGER frequency={};
+	if (origin>0) QueryPerformanceFrequency(&frequency);
+	auto elapsedUs=[&]() -> ULONG_PTR
 	{
-		WaitDllInitThread();
-		if (!DllGetSettingBool(L"AutoStart"))
+		LARGE_INTEGER now;
+		if (!frequency.QuadPart || !QueryPerformanceCounter(&now) || now.QuadPart<=origin) return 0;
+		double us=double(now.QuadPart-origin)*1000000.0/frequency.QuadPart;
+		return us<3600000000.0?(ULONG_PTR)us:0;
+	};
+	ULONG_PTR initStart=elapsedUs();
+	const bool startup=wcsstr(lpstrCmdLine,L"-startup")!=NULL;
+	const bool autorun=wcsstr(lpstrCmdLine,L"-autorun")!=NULL;
+	const bool controllerOnly=(!*lpstrCmdLine || !wcscmp(lpstrCmdLine,L"-startup") ||
+		!wcscmp(lpstrCmdLine,L"-autorun") || !wcscmp(lpstrCmdLine,L"-exit"));
+	const bool compareFull=initStart && GetEnvironmentVariable(L"LEGIONSHELL_PROFILE_FULL",NULL,0)>0;
+	if (compareFull) WaitDllInitThread();
+	int delay=0;
+	if (startup || autorun)
+	{
+		bool oldStartup=startup || HIWORD(g_winVer)<WIN_VER_WIN8;
+		if (!oldStartup && WasOsUpgrade())
+		{
+			WaitDllInitThread();
+			MessageBox(NULL, DllLoadStringEx(IDS_UPGRADE_WIN), DllLoadStringEx(IDS_APP_TITLE), MB_OK);
+			RunOsUpgradeTaskAsAdmin();
+		}
+		bool enabled;
+		if (compareFull)
+		{
+			enabled=DllGetSettingBool(L"AutoStart");
+			delay=DllGetSettingInt(L"AutoStartDelay");
+		}
+		else enabled=DllReadStartupOptions(delay);
+		if (!enabled)
 		{
 			DllLogToFile(STARTUP_LOG,L"StartMenu: quit - no AutoStart");
 			return 0;
 		}
 #ifdef BUILD_BETA
-		if (GetKeyState(VK_SHIFT)<0)
-			return 0;
+		if (oldStartup && GetKeyState(VK_SHIFT)<0) return 0;
 #endif
-		int sleep=DllGetSettingInt(L"AutoStartDelay");
-		if (sleep>0)
-			Sleep(sleep);
 	}
-	else if (wcsstr(lpstrCmdLine,L"-autorun")) // on Win8+
-	{
-		WaitDllInitThread();
-		if (WasOsUpgrade())
-		{
-			// this is an upgrade
-			MessageBox(NULL, DllLoadStringEx(IDS_UPGRADE_WIN), DllLoadStringEx(IDS_APP_TITLE), MB_OK);
-			RunOsUpgradeTaskAsAdmin();
-		}
-		if (!DllGetSettingBool(L"AutoStart"))
-		{
-			DllLogToFile(STARTUP_LOG,L"StartMenu: quit - no AutoStart");
-			return 0;
-		}
-		int sleep=DllGetSettingInt(L"AutoStartDelay");
-		if (sleep>0)
-			Sleep(sleep);
-	}
+	ULONG_PTR initEnd=elapsedUs();
+	if (delay>0) Sleep(delay);
 
 	if (wcsstr(lpstrCmdLine,L"-upgrade"))
 	{
@@ -851,23 +873,10 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		return 0;
 	}
 
-	// Profiling is opt-in. The launcher supplies its Stopwatch/QPC start
-	// value so the tray and controller can use the same elapsed timeline.
-	wchar_t profileTicks[32]={};
-	DWORD profileLen=GetEnvironmentVariable(L"LEGIONSHELL_STARTUP_TICKS",profileTicks,_countof(profileTicks));
-	LONGLONG origin=(profileLen && profileLen<_countof(profileTicks))?_wtoi64(profileTicks):0;
-	LARGE_INTEGER frequency={};
-	if (origin>0) QueryPerformanceFrequency(&frequency);
-	auto elapsedUs=[&]() -> ULONG_PTR
-	{
-		LARGE_INTEGER now;
-		if (!frequency.QuadPart || !QueryPerformanceCounter(&now) || now.QuadPart<=origin) return 0;
-		double us=double(now.QuadPart-origin)*1000000.0/frequency.QuadPart;
-		return us<3600000000.0?(ULONG_PTR)us:0;
-	};
-	ULONG_PTR initStart=elapsedUs();
-	WaitDllInitThread();
-	ULONG_PTR initEnd=elapsedUs();
+	// Explorer initializes its own settings before attaching the taskbar.
+	// Keep full initialization for command modes and the standalone editor.
+	if (!controllerOnly)
+		WaitDllInitThread();
 	int open=CMD_NONE;
 	if (wcsstr(lpstrCmdLine,L"-togglenew")!=NULL) open=CMD_TOGGLE_NEW;
 	else if (wcsstr(lpstrCmdLine,L"-toggle")!=NULL) open=MSG_TOGGLE;
@@ -923,6 +932,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 #ifndef BUILD_SETUP
 	if (wcsstr(lpstrCmdLine,L"-testsettings")!=NULL || GetKeyState(VK_SHIFT)<0)
 	{
+		WaitDllInitThread();
 		CoInitialize(NULL);
 		InitManagers(true);
 		EditSettings(true,0);

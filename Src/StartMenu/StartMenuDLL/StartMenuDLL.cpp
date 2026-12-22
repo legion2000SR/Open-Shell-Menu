@@ -4981,6 +4981,29 @@ STARTMENUAPI bool DllVerifySearchMatching( void )
 	return CSearchManager::VerifySearchMatching();
 }
 
+// The controller needs just these two values at sign-in. Use the regular
+// policy-aware loader, without constructing the settings UI in this process.
+STARTMENUAPI bool DllReadStartupOptions( int &delay )
+{
+	CRegKey machine,user,machinePolicy,userPolicy;
+	if (OpenSettingsKeys(COMPONENT_MENU,machine,user,machinePolicy,userPolicy))
+	{
+		// Legacy settings still need the normal upgrade pass.
+		WaitDllInitThread();
+		delay=GetSettingInt(L"AutoStartDelay");
+		return GetSettingBool(L"AutoStart");
+	}
+	CSetting values[]={
+		{L"AutoStart",CSetting::TYPE_BOOL,0,0,1,CSetting::FLAG_BASIC},
+		{L"AutoStartDelay",CSetting::TYPE_INT,0,0,0,CSetting::FLAG_HIDDEN|CSetting::FLAG_NOSAVE},
+		{} // ReadValue inspects the following entry for radio groups.
+	};
+	values[0].LoadValue(machine,user,machinePolicy,userPolicy);
+	values[1].LoadValue(machine,user,machinePolicy,userPolicy);
+	delay=values[1].value.intVal;
+	return GetSettingBool(values[0]);
+}
+
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name )
 {
 	return GetSettingBool(name);

@@ -54,3 +54,7 @@ Exit the LegionShell Start menu first. From the repository root run this in Powe
 The script launches the installed Start menu and leaves it running. Use `-Executable` for a custom installation. The optional `-CloseAfterTest` switch closes the test instance. Timings include launch through settings initialisation, settings and translation loading, controller setup, elapsed time to the message loop, and elapsed time to a successful window response. The response check polls every 10 ms. These figures do not measure the first painted menu frame.
 
 On Windows 11 with the tray installed, the helper logs tray setup, first poll and first valid reading against the same stopwatch origin in `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`. Disabled monitoring or missing sensors can leave later events absent. Compare repeated runs on the same machine, keeping the first cold run separate.
+
+### Comparing startup settings costs
+
+Run the profiler with `-SignIn -CloseAfterTest` to exercise the controller's `-startup` path. Repeat with `-FullSettings` for the previous full settings and translation load. The switches only affect the launched process. Use an account with AutoStart enabled and no configured delay for timing comparisons. SettingsAndTranslationsMs measures the controller's settings work. It excludes Explorer's separate initialisation and the configured delay. MessageLoopMs includes that delay. Alternate modes and compare medians on the same machine.

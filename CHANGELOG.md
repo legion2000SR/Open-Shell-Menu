@@ -2,6 +2,8 @@
 
 ## Unreleased — Sensor recovery and startup profiling
 
+- Skip duplicate settings and translation loading in the normal Start menu controller. At sign-in, read AutoStart and AutoStartDelay with the existing policy-aware loader. Keep full initialisation for Explorer, legacy migration, settings and standalone mode.
+
 - Reconnect after service interruptions. Retry service and local sensor failures with increasing delays capped at 30 seconds. Re-enumerate a missing sensor group after sustained missing readings and back off on unsupported hardware.
 - Launch the tray on a separate thread so image loading no longer blocks the Start menu controller. Add an opt-in startup profiler and check the installed controller with and without Temperature Monitor.
 

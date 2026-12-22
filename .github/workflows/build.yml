@@ -878,6 +878,39 @@ jobs:
           Write-Host 'OPTIONAL MONITOR REMOVAL AND SYSTEM INFORMATION VERIFIED'
           Test-InstalledMenu 'monitor removed'
 
+          # Check the full settings path as well as the small sign-in reader.
+          $exe = Join-Path $appFolder 'StartMenu.exe'
+          function Check-StartupOptions {
+            $check = Start-Process $exe -ArgumentList '--verify-startup-options' -PassThru
+            if (!$check.WaitForExit(15000) -or $check.ExitCode -ne 0) { throw 'Startup settings differ from full loader' }
+          }
+          Check-StartupOptions
+          $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\OpenShell\StartMenu\Settings')
+          $saved = @{}
+          foreach ($name in 'AutoStart','AutoStartDelay') { $saved[$name] = $key.GetValue($name) }
+          try {
+            $key.SetValue('AutoStart', 0)
+            $key.SetValue('AutoStartDelay', 125)
+            Check-StartupOptions
+            $disabled = Start-Process $exe -ArgumentList '-startup' -PassThru
+            if (!$disabled.WaitForExit(5000) -or $disabled.ExitCode -ne 0) { throw 'Disabled AutoStart ignored' }
+            $key.SetValue('AutoStart', 1)
+            $key.SetValue('AutoStartDelay', 0)
+            Check-StartupOptions
+            Write-Host 'STARTUP OPTIONS AND DISABLED AUTOSTART VERIFIED'
+            # Alternate full and focused loads after removing the tray feature.
+            foreach ($full in @($true,$false,$false,$true,$true,$false)) {
+              $timing = & ./Tools/Performance/Measure-Startup.ps1 -Executable $exe -SignIn -FullSettings:$full -CloseAfterTest
+              Write-Host "STARTUP COMPARISON full=$full $($timing | ConvertTo-Json -Compress)"
+            }
+          } finally {
+            foreach ($name in $saved.Keys) {
+              if ($null -eq $saved[$name]) { $key.DeleteValue($name, $false) }
+              else { $key.SetValue($name, $saved[$name]) }
+            }
+            $key.Dispose()
+          }
+
       - name: Upload symbols
         uses: actions/upload-artifact@v7
         with:
