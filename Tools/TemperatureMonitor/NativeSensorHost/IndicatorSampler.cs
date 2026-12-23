@@ -61,16 +61,16 @@ internal sealed class IndicatorSampler
         int adaptiveDelay, out int delay)
     {
         var config = options.Indicators;
-        bool traffic = config[8].Enabled || config[9].Enabled;
+        bool traffic = config[8].Active || config[9].Active;
         if (!traffic) previous.Clear();
         (float? Rx,float? Tx) network = default;
-        if ((config[8].Enabled && now >= due[8]) || (config[9].Enabled && now >= due[9]))
+        if ((config[8].Active && now >= due[8]) || (config[9].Active && now >= due[9]))
             network = Network(now);
         delay = Timeout.Infinite;
         for (int i = 0; i < config.Length; i++)
         {
             var d = config[i];
-            if (!d.Enabled) { values[i] = null; due[i] = 0; continue; }
+            if (!d.Active) { values[i] = null; due[i] = 0; continue; }
             if (now >= due[i])
             {
                 values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
@@ -90,6 +90,6 @@ internal sealed class IndicatorSampler
                     second ? values[i+1] : null, delay);
         }
         return new SensorSnapshot(values[0], values[1], raw.CpuName, raw.GpuName)
-            { Metrics = config.Skip(2).Any(d => d.Enabled) ? (float?[])values.Clone() : null };
+            { Metrics = config.Skip(2).Any(d => d.Active) ? (float?[])values.Clone() : null };
     }
 }

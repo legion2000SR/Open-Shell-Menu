@@ -4614,6 +4614,32 @@ CSetting g_Settings[]={
     {L"HardwareDriveAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDRIVEALERT,IDS_HW_HARDWAREDRIVEALERT_TIP,0x6060FF,(27<<24),L"TempShowDrive",L"TempShowDrive"},
     {L"HardwareDriveHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREDRIVEHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowDrive",L"TempShowDrive"},
 
+{L"StartWidgets",CSetting::TYPE_GROUP,IDS_LS_WIDGETS,0,0,CSetting::FLAG_BASIC},
+    {L"WidgetCpu",CSetting::TYPE_BOOL,IDS_LS_WIDGET_CPU,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetCpuColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xf6823b,(28<<24),L"WidgetCpu",L"WidgetCpu"},
+    {L"WidgetGpu",CSetting::TYPE_BOOL,IDS_LS_WIDGET_GPU,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetGpuColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x14ff39,(29<<24),L"WidgetGpu",L"WidgetGpu"},
+    {L"WidgetCpuLoad",CSetting::TYPE_BOOL,IDS_LS_WIDGET_CPULOAD,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetCpuLoadColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x3399ff,(30<<24),L"WidgetCpuLoad",L"WidgetCpuLoad"},
+    {L"WidgetGpuLoad",CSetting::TYPE_BOOL,IDS_LS_WIDGET_GPULOAD,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetGpuLoadColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xff88cc,(31<<24),L"WidgetGpuLoad",L"WidgetGpuLoad"},
+    {L"WidgetRam",CSetting::TYPE_BOOL,IDS_LS_WIDGET_RAM,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetRamColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x33ddff,(32<<24),L"WidgetRam",L"WidgetRam"},
+    {L"WidgetVram",CSetting::TYPE_BOOL,IDS_LS_WIDGET_VRAM,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetVramColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x99ee44,(33<<24),L"WidgetVram",L"WidgetVram"},
+    {L"WidgetCpuPower",CSetting::TYPE_BOOL,IDS_LS_WIDGET_CPUPOWER,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetCpuPowerColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x6688ff,(34<<24),L"WidgetCpuPower",L"WidgetCpuPower"},
+    {L"WidgetGpuPower",CSetting::TYPE_BOOL,IDS_LS_WIDGET_GPUPOWER,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetGpuPowerColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x7777ff,(35<<24),L"WidgetGpuPower",L"WidgetGpuPower"},
+    {L"WidgetDownload",CSetting::TYPE_BOOL,IDS_LS_WIDGET_DOWNLOAD,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetDownloadColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xffcc55,(36<<24),L"WidgetDownload",L"WidgetDownload"},
+    {L"WidgetUpload",CSetting::TYPE_BOOL,IDS_LS_WIDGET_UPLOAD,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetUploadColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xff99ee,(37<<24),L"WidgetUpload",L"WidgetUpload"},
+    {L"WidgetFan",CSetting::TYPE_BOOL,IDS_LS_WIDGET_FAN,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetFanColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xffffff,(38<<24),L"WidgetFan",L"WidgetFan"},
+    {L"WidgetDrive",CSetting::TYPE_BOOL,IDS_LS_WIDGET_DRIVE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetDriveColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x55ddff,(39<<24),L"WidgetDrive",L"WidgetDrive"},
+
 {L"Metro",CSetting::TYPE_GROUP,IDS_METRO_SETTINGS},
 	{L"SkipMetro",CSetting::TYPE_BOOL,IDS_SKIP_METRO,IDS_SKIP_METRO_TIP,1,CSetting::FLAG_BASIC},
 	{L"SkipMetroCount",CSetting::TYPE_INT,0,0,10,CSetting::FLAG_HIDDEN|CSetting::FLAG_NOSAVE},
@@ -4982,6 +5008,7 @@ void UpdateSettings( void )
 		monitorKey.QueryDWORDValue(L"TemperatureMonitorInstalled",monitorInstalled);
 	// TYPE_GROUP is excluded from FindSetting, which backs HideSetting.
 	HideSettingGroup(L"TemperatureMonitor",monitorInstalled==0);
+	HideSettingGroup(L"StartWidgets",monitorInstalled==0);
 
 	{
 		if (IsWin11())

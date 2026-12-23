@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add 12 individually optional Start menu hardware widgets with independent colours and 24-sample graphs. Selecting a widget does not enable its tray icon. Requires Hardware Monitor on x64.
+
 ## v0.0.14 beta — Hardware Monitor and Taskbar Folders (23 December 2026)
 
 [Release notes](docs/releases/v0.0.14.md) · [Changes since v0.0.13](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.13...v0.0.14)

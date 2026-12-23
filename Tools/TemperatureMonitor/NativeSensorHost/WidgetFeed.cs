@@ -1,0 +1,99 @@
+using System.IO.MemoryMappedFiles;
+
+// Single writer on the existing sensor worker. No sensor code runs in Explorer.
+// Layout matches HardwareWidgets.h: sequence, version, tick, mask, then
+// 12 rows of COLORREF + 24 readings in tenths (-1 means missing).
+internal sealed class WidgetFeed : IDisposable
+{
+    internal const string Name = @"Local\LegionShell.StartWidgets.v1";
+    private const int Row = 25, Length = 4 + 12 * Row;
+    private readonly string name;
+    private MemoryMappedFile? file;
+    private MemoryMappedViewAccessor? view;
+    private int[]? frame;
+    private long retry;
+
+    internal WidgetFeed(string name = Name) => this.name = name;
+
+    internal void Publish(Indicator[] config, SensorSnapshot sample, long now)
+    {
+        int mask = 0;
+        for (int i = 0; i < config.Length; i++)
+            if (config[i].Widget) mask |= 1 << i;
+        if (mask == 0) { if (file != null) Dispose(); return; }
+        if (now < retry) return;
+        try
+        {
+            if (view == null)
+            {
+                file = MemoryMappedFile.CreateNew(name, Length * 4);
+                view = file.CreateViewAccessor(0, Length * 4, MemoryMappedFileAccess.Write);
+                frame = new int[Length];
+            }
+            var data = frame!;
+            for (int i = 0; i < config.Length; i++)
+            {
+                int start = 4 + i * Row;
+                if (!config[i].Widget) { Array.Clear(data, start, Row); continue; }
+                data[start] = config[i].WidgetColor;
+                if ((data[3] & (1 << i)) == 0)
+                    Array.Fill(data, -1, start + 1, Row - 2);
+                else
+                    Array.Copy(data, start + 2, data, start + 1, Row - 2);
+                data[start + Row - 1] = sample.At(i) is float v && v is >= 0 and <= 1000000
+                    ? (int)Math.Round(v * 10) : -1;
+            }
+            data[1] = 1;
+            data[2] = unchecked((int)now);
+            data[3] = mask;
+            view.Write(0, unchecked(++data[0]));
+            Thread.MemoryBarrier();
+            view.WriteArray(4, data, 1, Length - 1);
+            Thread.MemoryBarrier();
+            view.Write(0, unchecked(++data[0]));
+        }
+        catch (Exception error)
+        {
+            Dispose();
+            retry = now + 30000;
+            TemperatureDiagnostics.Log("Start widget feed: " + error.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        view?.Dispose();
+        view = null;
+        file?.Dispose();
+        file = null;
+        frame = null;
+    }
+
+    internal static bool Verify()
+    {
+        using var feed = new WidgetFeed(Name + "." + Guid.NewGuid());
+        var config = Indicator.Defaults.Select(d => d with { Enabled = false }).ToArray();
+        if (config.Any(x => x.Widget)) return false;
+        feed.Publish(config, SensorSnapshot.Unavailable, 0);
+        if (feed.file != null) return false;
+        for (int i = 0; i < config.Length; i++)
+        {
+            var d = config[i];
+            config[i] = d with { Widget = true, WidgetColor = 123 };
+            if (Indicator.Mask(config) != (d.Backend == 0 ? 0 : d.Backend | (i < 2 ? 0 : 128)) ||
+                config[i].Enabled || config[i].Warn(100)) return false;
+            var metrics = Enumerable.Repeat<float?>(42, config.Length).ToArray();
+            feed.Publish(config, new SensorSnapshot(42,42,"","") { Metrics = metrics }, 1000);
+            feed.Publish(config, SensorSnapshot.Unavailable, 2000);
+            using var reader = MemoryMappedFile.OpenExisting(feed.name, MemoryMappedFileRights.Read);
+            using var map = reader.CreateViewAccessor(0, Length * 4, MemoryMappedFileAccess.Read);
+            int start = (4 + i * Row) * 4;
+            if ((map.ReadInt32(0) & 1) != 0 || map.ReadInt32(12) != (1 << i) ||
+                map.ReadInt32(start) != 123 || map.ReadInt32(start + 92) != 420 ||
+                map.ReadInt32(start + 96) != -1) return false;
+            config[i] = d;
+        }
+        feed.Publish(config, SensorSnapshot.Unavailable, 3000);
+        return feed.file == null;
+    }
+}
