@@ -333,6 +333,12 @@ int MenuSkin::ScaleSkinElement( int num, int scale ) const
 
 COLORREF MenuSkin::GetMetroColor( const wchar_t *names ) const
 {
+	if (wcscmp(names,L"LegionAccent")==0)
+	{
+		COLORREF color=GetSettingInt(L"LegionAccentColor");
+		return 0xFF000000u|RGB(GetBValue(color),GetGValue(color),GetRValue(color));
+	}
+
 	unsigned int crc=CalcFNVHash(names);
 	std::map<unsigned int,MetroColor>::const_iterator it=MetroColors.find(crc);
 	if (it!=MetroColors.end())
@@ -3100,6 +3106,7 @@ bool MenuSkin::LoadMenuSkin( const wchar_t *fname, const wchar_t *variation, con
 	int settings[]={
 		(bAeroGlass?1:0)|(bEnableGlass?2:0)|(bSearchBox?4:0),
 		GetSettingInt(L"FontSmoothing"),
+		GetSettingInt(L"LegionAccentColor"),
 		bTheme,
 		bComp,
 		bEnableTouch

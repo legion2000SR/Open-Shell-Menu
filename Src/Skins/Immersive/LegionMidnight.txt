@@ -1,0 +1,362 @@
+
+About=Legion Midnight\nDark surfaces with the LegionShell accent colour.
+AboutIcon=1
+Version=3
+
+Main_opacity=region
+Main2_opacity=region
+Main_large_icons=1
+
+Main_bitmap=#101115
+Main_bitmap_tint1=#101115
+Main_bitmap_tint2=#13151A
+Main_bitmap_tint3=#808080
+Main_bitmap_mask=1
+Main_bitmap_slices_X=2,1,2,2,1,2
+Main_bitmap_slices_Y=2,8,2
+Main_padding=7,7,7,7,100%
+
+Main_text_padding=5,2,8,2,100%
+Main_icon_padding=4,4,4,4,100%
+
+Main_font="Segoe UI",normal,-9
+
+Main_text_color=#ECEEF4,#FFFFFF,#9297A3,#ACB1BC
+
+Main_selection=#30343E
+Main_selection_mask=100
+Main_selection_tint1=$LegionAccent
+Main_selection_slices_X=2,2,2
+Main_selection_slices_Y=2,2,2
+
+Main_split_selection=#30343E
+Main_split_selection_mask=101
+Main_split_selection_tint1=$LegionAccent
+Main_split_selection_tint2=#424854
+Main_split_selection_slices_X=2,2,2,2,2,2
+Main_split_selection_slices_Y=2,2,2
+
+Caption_font="Segoe UI",normal,18
+Caption_text_color=#ECEEF4
+Caption_padding=3,3,3,12,100%
+
+Main_pager=#181A20
+Main_pager_tint1=#ECEEF4
+Main_pager_tint2=#ECEEF4
+Main_pager_mask=4
+Main_pager_slices_X=3,10,3
+Main_pager_slices_Y=3,9,3
+Main_pager_arrows=#181A20
+Main_pager_arrows_tint1=#ECEEF4
+Main_pager_arrows_tint2=#ECEEF4
+Main_pager_arrows_mask=5
+
+Main_arrow=8
+Main_arrow_mask=38
+Main_arrow_tint1=#ECEEF4
+Main_arrow_tint2=#000000
+Main_arrow_padding=6,9,100%
+Main_split_arrow_padding=8,9,100%
+
+Main_separator=#181A20
+Main_separator_tint1=#ECEEF4
+Main_separator_mask=7
+Main_separator_slices_X=12,9,12
+Main_search_indent=16
+Main_new_selection=#181A20
+Main_new_selection_tint1=#43303A
+Main_new_selection_mask=19
+Main_new_selection_slices_X=2,2,2
+Main_new_selection_slices_Y=2,2,2
+
+Main2_text_color=#ECEEF4,#FFFFFF,#9297A3,#ACB1BC
+Main2_text_padding=5,2,8,2,100%
+Main2_padding=6,7,5,7,84%,100%,100%,100%
+Main2_icon_padding=4,4,4,4,100%
+Main2_arrow=8
+Main2_arrow_mask=38
+Main2_arrow_tint1=#ECEEF4
+Main2_arrow_tint2=#000000
+Main2_arrow_padding=6,7,100%
+Main2_selection=#30343E
+Main2_selection_mask=100
+Main2_selection_tint1=$LegionAccent
+Main2_selection_slices_X=2,2,2
+Main2_selection_slices_Y=2,2,2
+Main2_split_selection=#30343E
+Main2_split_selection_mask=101
+Main2_split_selection_tint1=$LegionAccent
+Main2_split_selection_tint2=#424854
+Main2_split_selection_slices_X=2,2,2,2,2,2
+Main2_split_selection_slices_Y=2,2,2
+Main2_new_selection=#181A20
+Main2_new_selection_tint1=#43303A
+Main2_new_selection_mask=19
+Main2_new_selection_slices_X=2,2,2
+Main2_new_selection_slices_Y=2,2,2
+Main2_separator_mask=7
+Main2_separator_slices_X=12,9,12
+Main2_separator=#181A20
+Main2_separator_tint1=#ECEEF4
+
+More_bitmap=none
+Pin_bitmap=11
+Pin_bitmap_tint1=#ECEEF4
+Pin_bitmap_mask=#FF0000
+
+Search_padding=0,5,0,5,100%
+Search_hint_font="Segoe UI",normal,-9
+Search_text_color=#F4F5F8,#A9AEBB
+Search_text_background=#181A20
+Search_text_background_tint1=#20232B
+Search_text_background_tint2=#444956
+Search_text_background_mask=#FF1700
+Search_bitmap=9
+Search_bitmap_tint1=#ECEEF4
+Search_bitmap_tint2=#000000
+Search_bitmap_mask=#DF2000
+
+Search_arrow=24
+Search_arrow_mask=38
+Search_arrow_tint1=#ECEEF4
+Search_arrow_tint2=#13151A
+
+Submenu_padding=3,5,3,5,100%
+Submenu_text_padding=0,2,8,2,100%
+Submenu_icon_padding=8,3,8,3,100%
+
+Submenu_opacity=region
+Submenu_bitmap=#13151A
+Submenu_bitmap_tint1=#383C46
+Submenu_bitmap_tint2=#17191E
+Submenu_bitmap_tint3=#17191E
+Submenu_bitmap_mask=2
+Submenu_bitmap_slices_X=4,4,4
+Submenu_bitmap_slices_Y=4,4,4
+
+Submenu_font="Segoe UI",normal,-9
+Submenu_text_color=#ECEEF4,#FFFFFF,#9297A3,#ACB1BC
+Submenu_selection=#30343E
+Submenu_selection_mask=100
+Submenu_selection_slices_X=2,2,2
+Submenu_selection_slices_Y=2,2,2
+Submenu_selection_tint1=$LegionAccent
+
+Submenu_split_selection=#30343E
+Submenu_split_selection_mask=101
+Submenu_split_selection_slices_X=2,2,2,2,2,2
+Submenu_split_selection_slices_Y=2,2,2
+Submenu_split_selection_tint1=$LegionAccent
+Submenu_split_selection_tint2=#424854
+
+Submenu_pager=#13151A
+Submenu_pager_tint1=#ECEEF4
+Submenu_pager_tint2=#ECEEF4
+Submenu_pager_mask=23
+Submenu_pager_slices_X=3,10,3
+Submenu_pager_slices_Y=3,9,3
+Submenu_pager_arrows=#181A20
+Submenu_pager_arrows_tint1=#ECEEF4
+Submenu_pager_arrows_tint2=#ECEEF4
+Submenu_pager_arrows_mask=5
+
+Submenu_arrow=8
+Submenu_arrow_mask=38
+Submenu_arrow_tint1=#ECEEF4
+Submenu_arrow_tint2=#13151A
+Submenu_arrow_padding=3,6,100%
+Submenu_split_arrow_padding=5,6,100%
+Submenu_separator=#181A20
+Submenu_separator_tint1=#ECEEF4
+Submenu_separator_mask=7
+Submenu_separator_slices_X=12,9,12
+Submenu_separator_font="Segoe UI Semibold",normal,-9
+Submenu_separator_text_padding=8,3,0,5,100%
+Submenu_separator_text_color=#ECEEF4,#ECEEF4
+Submenu_separator_icon_padding=10,0,2,0,100%
+Submenu_separator_split_font="Segoe UI Semibold",normal,-9
+Submenu_new_selection=#181A20
+Submenu_new_selection_tint1=#43303A
+Submenu_new_selection_mask=19
+Submenu_new_selection_slices_X=2,2,2
+Submenu_new_selection_slices_Y=2,2,2
+
+Submenu_separatorV=#181A20
+Submenu_separatorV_tint1=#ECEEF4
+Submenu_separatorV_mask=3
+Submenu_separatorV_slices_Y=12,9,12
+
+OPTION NO_ICONS=#7008,1, TWO_COLUMNS
+OPTION CAPTION=#7003,0, NOT TWO_COLUMNS, 0
+OPTION USER_IMAGE=#7014,0
+OPTION USER_NAME=#7015,0
+OPTION CENTER_NAME=#7004,0, USER_NAME, 0
+OPTION SMALL_ICONS=#7011,0
+
+OPTION_NUMBER CUSTOM_TEXT_SIZE=#7038,0,TRUE,12
+
+Classic1_options=CAPTION, USER_IMAGE, USER_NAME, CENTER_NAME, SMALL_ICONS, CUSTOM_TEXT_SIZE
+Classic2_options=NO_ICONS, USER_IMAGE, USER_NAME, CENTER_NAME, SMALL_ICONS, CUSTOM_TEXT_SIZE
+AllPrograms_options=CUSTOM_TEXT_SIZE
+
+[NOT CAPTION]
+Main_bitmap_mask=14
+Main_bitmap_slices_X=0,0,0,4,4,4
+
+[SMALL_ICONS]
+Main_large_icons=0
+
+[TWO_COLUMNS]
+Main_bitmap_mask=14
+Main_bitmap_slices_X=2,2,2,2,2,2
+Main_separatorV=#181A20
+Main_separatorV_tint1=#ECEEF4
+Main_separatorV_mask=27
+Main_separatorV_slices_Y=12,9,12
+
+[USER_IMAGE]
+
+User_image_size=48
+User_mask=12
+
+User_frame_position=10,10,100%
+
+[USER_NAME]
+User_name_position=75,10,-10,50,100%
+User_name_align=left
+User_text_color=#ECEEF4
+User_font="Segoe UI Semibold",normal,18,100%
+User_glow_size=0
+
+[120_DPI]
+Main_pager_arrows_mask=30
+Submenu_pager_arrows_mask=30
+Main_arrow=32
+Main2_arrow=32
+Submenu_arrow=32
+Search_arrow=36
+Pin_bitmap=34
+Search_bitmap=33
+Main_arrow_mask=39
+Main2_arrow_mask=39
+Search_arrow_mask=39
+Submenu_arrow_mask=39
+
+[120_DPI AND USER_IMAGE]
+User_mask=37
+User_image_size=60
+
+[HIGH_DPI]
+Main_pager_arrows_mask=6
+Submenu_pager_arrows_mask=6
+Main_arrow=22
+Main2_arrow=22
+Submenu_arrow=22
+Search_arrow=25
+Pin_bitmap=26
+Main_separator_mask=28
+Main2_separator_mask=28
+Submenu_separator_mask=28
+Submenu_separatorV_mask=29
+Main_arrow_mask=40
+Main2_arrow_mask=40
+Search_arrow_mask=40
+Submenu_arrow_mask=40
+User_frame_position=10,15,100%,0%
+
+[HIGH_DPI AND USER_IMAGE]
+User_mask=13
+User_image_size=72
+
+[USER_NAME AND HIGH_DPI]
+User_name_position=75,15,-10,75,100%,0%,100%,0%
+
+[USER_IMAGE]
+Main_padding=7,73,7,7,100%
+User_name_position=70,15,-15,55,100%
+
+[USER_NAME AND NOT USER_IMAGE]
+Main_padding=7,47,7,7,100%
+User_name_position=15,5,-15,45,100%
+
+[USER_IMAGE AND HIGH_DPI]
+Main_padding=7,110,7,7,100%,0%,100%,100%
+User_name_position=90,23,-15,83,31%,0%,100%,0%
+
+[USER_NAME AND NOT USER_IMAGE AND HIGH_DPI]
+Main_padding=7,71,7,7,100%,0%,100%,100%
+User_name_position=15,8,-15,68,100%,0%,100%,0%
+
+[USER_IMAGE AND NOT TWO_COLUMNS AND CAPTION]
+User_frame_position=39,10,100%
+User_name_position=99,15,-15,55,100%
+Main_padding=7,73,7,7,100%
+
+[USER_NAME AND NOT USER_IMAGE AND NOT TWO_COLUMNS AND CAPTION]
+User_name_position=44,5,-15,45,100%
+Main_padding=7,47,7,7,100%
+
+[USER_IMAGE AND NOT TWO_COLUMNS AND CAPTION AND HIGH_DPI]
+User_frame_position=39,15,100%,0%
+User_name_position=117,23,-15,83,51%,0%,100%,0%
+Main_padding=7,110,7,7,100%,0%,100%,100%
+
+[USER_NAME AND NOT USER_IMAGE AND NOT TWO_COLUMNS AND CAPTION AND HIGH_DPI]
+User_name_position=44,8,-15,68,100%,0%,100%,0%
+Main_padding=7,71,7,7,100%,0%,100%,100%
+
+[USER_IMAGE AND TWO_COLUMNS]
+Main2_padding=6,73,5,7,84%,100%,100%,100%
+
+[USER_NAME AND NOT USER_IMAGE AND TWO_COLUMNS]
+Main2_padding=6,47,5,7,84%,100%,100%,100%
+
+[USER_IMAGE AND TWO_COLUMNS AND HIGH_DPI]
+Main2_padding=6,110,5,7,84%,0%,100%,100%
+
+[USER_NAME AND NOT USER_IMAGE AND TWO_COLUMNS AND HIGH_DPI]
+Main2_padding=6,71,5,7,84%,0%,100%,100%
+
+[CENTER_NAME]
+User_name_align=center
+
+[NOT USER_NAME]
+User_name_position=0,0,0,0
+
+[USER_NAME AND 240_DPI]
+User_font="Segoe UI Semibold",normal,45
+
+[NO_ICONS]
+Main_no_icons2=1
+Main2_text_padding=1,8,8,9,100%
+Main2_icon_padding=4,4,3,4,100%
+
+[NO_ICONS AND SMALL_ICONS]
+Main2_text_padding=1,4,8,5,100%
+
+[TOUCH_ENABLED AND NOT SMALL_ICONS]
+Submenu_separator_icon_padding=10,8,2,8,100%
+Main_arrow_padding=7,10,100%
+Main_split_arrow_padding=9,10,100%
+Main2_arrow_padding=9,10,100%
+
+[CUSTOM_TEXT_SIZE]
+Main_font="Segoe UI",normal,@CUSTOM_TEXT_SIZE@
+Search_hint_font="Segoe UI",normal,@CUSTOM_TEXT_SIZE@
+Submenu_font="Segoe UI",normal,@CUSTOM_TEXT_SIZE@
+Submenu_separator_font="Segoe UI Semibold",normal,@CUSTOM_TEXT_SIZE@
+Submenu_separator_split_font="Segoe UI Semibold",normal,@CUSTOM_TEXT_SIZE@
+
+[HIGH_DPI AND NOT 144_DPI AND NOT 168_DPI]
+Pin_bitmap=78
+Main_arrow=79
+Main2_arrow=79
+Submenu_arrow=79
+Main_arrow_mask=80
+Main2_arrow_mask=80
+Submenu_arrow_mask=80
+Main_pager_arrows_mask=81
+Submenu_pager_arrows_mask=81
+Search_arrow=82
+Search_arrow_mask=80
+Search_bitmap=83

@@ -104,7 +104,9 @@
 				<ComponentRef Id="Metro.skin7" />
 				<ComponentRef Id="Metallic.skin7" />
 				<ComponentRef Id="Immersive.skin" />
+				<ComponentRef Id="LegionMidnight.skin" />
 				<ComponentRef Id="Immersive.skin7" />
+				<ComponentRef Id="LegionMidnight.skin7" />
 				<ComponentRef Id="AutoRun" />
 				<ComponentRef Id="MenuSettingsLink" />
 			</Feature>
@@ -561,8 +563,14 @@
 			<Component Id="Immersive.skin" Guid="045C48C3-FE11-4C66-AD7F-3F3EE35B4DEA" Win64="$(var.CS_WIN64)">
 				<File Id="Immersive.skin" KeyPath="yes" Checksum="yes" Source="Output\Immersive.skin" Vital="yes" />
 			</Component>
+			<Component Id="LegionMidnight.skin" Guid="1C6E2E91-98A5-4392-915F-43745D9D45D4" Win64="$(var.CS_WIN64)">
+				<File Id="LegionMidnight.skin" KeyPath="yes" Checksum="yes" Source="Output\Legion Midnight.skin" Vital="yes" />
+			</Component>
 			<Component Id="Immersive.skin7" Guid="FFECA17A-C005-4D84-9F7C-DBC8EA2E1B5A" Win64="$(var.CS_WIN64)">
 				<File Id="Immersive.skin7" KeyPath="yes" Checksum="yes" Source="Output\Immersive.skin7" Vital="yes" />
+			</Component>
+			<Component Id="LegionMidnight.skin7" Guid="53062014-9FFD-4E37-88C2-E9AB8496F965" Win64="$(var.CS_WIN64)">
+				<File Id="LegionMidnight.skin7" KeyPath="yes" Checksum="yes" Source="Output\Legion Midnight.skin7" Vital="yes" />
 			</Component>
 		</DirectoryRef>
 		<DirectoryRef Id="TARGETDIR">
