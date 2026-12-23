@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "DisplayTint.h"
 #include "OptionalSystemApis.h"
 #include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
@@ -2068,7 +2069,9 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 	static const wchar_t *const opacityKeys[]={L"TaskbarWindowOpacity",L"TaskbarTintDesktopOpacity",L"TaskbarTintMaxOpacity",L"TaskbarTintHoverOpacity",L"TaskbarTintMenuOpacity"};
 	static const wchar_t *const colorKeys[]={L"TaskbarTintColor",L"TaskbarTintDesktopColor",L"TaskbarTintMaxColor",L"TaskbarTintHoverColor",L"TaskbarTintMenuColor"};
 	int state=g_DynamicTint?bar.tintState:TINT_STATIC;
-	ApplyTaskbarOpacity(bar,GetSettingInt(opacityKeys[state]));
+	const auto *display=DisplayTint::ForMonitor(MonitorFromWindow(bar.taskBar,MONITOR_DEFAULTTONULL));
+	if (display && !GetSettingBool(display->enabled)) display=NULL;
+	ApplyTaskbarOpacity(bar,GetSettingInt(display?display->opacity:opacityKeys[state]));
 	BYTE alpha=TaskbarTintAlpha(GetSettingInt(L"TaskbarTintStrength"));
 	if (!alpha || rc.right<=0 || rc.bottom<=0 || rc.right>32768 || rc.bottom>32768 ||
 		(ULONGLONG)rc.right*rc.bottom>8388608)
@@ -2079,7 +2082,7 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 	TaskbarRenderPolicy::PixelKey wanted;
 	wanted.width=rc.right;
 	wanted.height=rc.bottom;
-	wanted.color=GetSettingInt(colorKeys[state])&0xffffff;
+	wanted.color=GetSettingInt(display?display->color:colorKeys[state])&0xffffff;
 	wanted.alpha=alpha;
 	wanted.imageRevision=g_TintImageRevision;
 	wanted.valid=true;
@@ -2245,7 +2248,7 @@ static LRESULT CALLBACK SubclassTaskBarProc( HWND hWnd, UINT uMsg, WPARAM wParam
 		}
 	}
 	TaskbarInfo *taskBar=GetTaskbarInfo((int)dwRefData);
-	if (taskBar && (uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE) &&
+	if (taskBar && (uMsg==WM_SIZE || uMsg==WM_DPICHANGED || uMsg==WM_SETTINGCHANGE || uMsg==WM_DISPLAYCHANGE || uMsg==WM_MOVE) &&
 		(taskBar->tintWindow || GetProp(hWnd,L"LegionShell.OwnsTaskbarAlpha") ||
 			(IsWin11() && GetSettingBool(L"TaskbarTintEnabled"))))
 		UpdateTaskbarTint(*taskBar,false);
@@ -4982,7 +4985,7 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 
 STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void )
 {
-	return CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
+	return DisplayTint::Verify() && CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
 		SelectTintState(true,true,true)==TINT_MENU &&
 		SelectTintState(false,true,true)==TINT_HOVER &&
 		SelectTintState(false,false,true)==TINT_MAXIMISED &&

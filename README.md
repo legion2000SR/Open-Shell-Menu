@@ -131,6 +131,12 @@ Double-click either CPU or GPU tray icon to open **Temperature History**. You ca
 
 The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Hardware Monitor**.
 
+## Per-monitor taskbar appearance
+
+Open **Settings → Show all settings → Taskbar → Windows 11 taskbar effects**. Enable **Display N – custom taskbar appearance** for each screen you want to customise. Choose a fixed opacity (50–100%) and colour, then click **Apply**. Leave the other displays unchecked to keep their shared or dynamic settings. Tint strength and the optional image are shared. Clear the image and set a non-zero tint strength to see the colour.
+
+The controls follow connected Windows display names DISPLAY1 through DISPLAY8. Reopen Settings after connecting a monitor. If Windows renumbers a display after docking, check its settings again. Unrecognised displays use the shared appearance.
+
 ## Dynamic taskbar transparency
 
 On Windows 11, enable **Settings → Taskbar → Windows 11 taskbar effects → Dynamic taskbar transparency**. Each monitor selects its own state using the same four profiles. The open LegionShell menu takes priority over pointer hover, then a visible maximised window, then the desktop.

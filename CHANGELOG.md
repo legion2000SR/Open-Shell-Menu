@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose a fixed Windows 11 taskbar colour and opacity per display. Other monitors can continue using dynamic transparency.
+
 - Add 12 individually optional Start menu hardware widgets with independent colours and 24-sample graphs. Selecting a widget does not enable its tray icon. Requires Hardware Monitor on x64.
 
 ## v0.0.14 beta — Hardware Monitor and Taskbar Folders (23 December 2026)
