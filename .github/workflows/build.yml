@@ -252,7 +252,7 @@ jobs:
           output-artifact-directory: 'Src/Setup/Output/'
 
       - name: Set up .NET for bundled sensor monitor
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
 

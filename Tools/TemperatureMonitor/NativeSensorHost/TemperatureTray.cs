@@ -879,7 +879,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
 
     internal bool VerifySystemInformationClick()
     {
-        if (!menu.Items.Contains(serviceItem) || !serviceItem.Text.Contains("Sensor Service") ||
+        if (!menu.Items.Contains(serviceItem) || serviceItem.Text?.Contains("Sensor Service") != true ||
             !HasSystemInformationMenu || !HasShowWindowMenu ||
             !SystemInformationForm.IsUninitialised)
         {
