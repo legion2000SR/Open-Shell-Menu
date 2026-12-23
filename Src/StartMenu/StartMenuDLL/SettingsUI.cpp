@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "DisplayTint.h"
 #include "StartButton.h"
 #include "Settings.h"
 #include "SkinManager.h"
@@ -4507,6 +4508,30 @@ CSetting g_Settings[]={
 		{L"TaskbarTintHoverColor",CSetting::TYPE_COLOR,IDS_LS_DYN_HOVERCOLOR,IDS_LS_TINT_5,0x242424,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
 		{L"TaskbarTintMenuOpacity",CSetting::TYPE_INT,IDS_LS_DYN_MENUOPACITY,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
 		{L"TaskbarTintMenuColor",CSetting::TYPE_COLOR,IDS_LS_DYN_MENUCOLOR,IDS_LS_TINT_5,0x181818,CSetting::FLAG_CALLBACK,L"TaskbarTintDynamic",L"TaskbarTintDynamic"},
+	{L"TaskbarTintDisplay1",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_1,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay1Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay1",L"TaskbarTintDisplay1"},
+		{L"TaskbarTintDisplay1Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(6<<24),L"TaskbarTintDisplay1",L"TaskbarTintDisplay1"},
+	{L"TaskbarTintDisplay2",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_2,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay2Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay2",L"TaskbarTintDisplay2"},
+		{L"TaskbarTintDisplay2Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(7<<24),L"TaskbarTintDisplay2",L"TaskbarTintDisplay2"},
+	{L"TaskbarTintDisplay3",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_3,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay3Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay3",L"TaskbarTintDisplay3"},
+		{L"TaskbarTintDisplay3Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(8<<24),L"TaskbarTintDisplay3",L"TaskbarTintDisplay3"},
+	{L"TaskbarTintDisplay4",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_4,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay4Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay4",L"TaskbarTintDisplay4"},
+		{L"TaskbarTintDisplay4Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(9<<24),L"TaskbarTintDisplay4",L"TaskbarTintDisplay4"},
+	{L"TaskbarTintDisplay5",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_5,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay5Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay5",L"TaskbarTintDisplay5"},
+		{L"TaskbarTintDisplay5Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(10<<24),L"TaskbarTintDisplay5",L"TaskbarTintDisplay5"},
+	{L"TaskbarTintDisplay6",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_6,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay6Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay6",L"TaskbarTintDisplay6"},
+		{L"TaskbarTintDisplay6Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(11<<24),L"TaskbarTintDisplay6",L"TaskbarTintDisplay6"},
+	{L"TaskbarTintDisplay7",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_7,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay7Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay7",L"TaskbarTintDisplay7"},
+		{L"TaskbarTintDisplay7Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(12<<24),L"TaskbarTintDisplay7",L"TaskbarTintDisplay7"},
+	{L"TaskbarTintDisplay8",CSetting::TYPE_BOOL,IDS_LS_DISPLAY_8,IDS_LS_OVERRIDE_TIP,0,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
+		{L"TaskbarTintDisplay8Opacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintDisplay8",L"TaskbarTintDisplay8"},
+		{L"TaskbarTintDisplay8Color",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK|(13<<24),L"TaskbarTintDisplay8",L"TaskbarTintDisplay8"},
 	{L"CustomTaskbar",CSetting::TYPE_BOOL,IDS_TASK_CUSTOM,IDS_TASK_CUSTOM_TIP,0,CSetting::FLAG_CALLBACK},
 	{L"TaskbarLook",CSetting::TYPE_INT,IDS_TASK_LOOK,IDS_TASK_LOOK_TIP,1,CSetting::FLAG_CALLBACK,L"CustomTaskbar",L"CustomTaskbar"},
 		{L"Opaque",CSetting::TYPE_RADIO,IDS_TASK_OPAQUE,IDS_TASK_OPAQUE_TIP},
@@ -5347,6 +5372,28 @@ void SettingChangedCallback( const CSetting *pSetting )
 	}*/
 }
 
+static BOOL CALLBACK CollectTintDisplays( HMONITOR monitor, HDC, LPRECT, LPARAM data )
+{
+	const auto *display=DisplayTint::ForMonitor(monitor);
+	if (display) reinterpret_cast<bool*>(data)[display-DisplayTint::profiles]=true;
+	return TRUE;
+}
+
+static void ShowConnectedTintDisplays()
+{
+	bool connected[_countof(DisplayTint::profiles)]={};
+	if (IsWin11())
+		EnumDisplayMonitors(NULL,NULL,CollectTintDisplays,reinterpret_cast<LPARAM>(connected));
+	CSettingsLockWrite lock;
+	for (size_t i=0;i<_countof(connected);i++)
+	{
+		const auto &profile=DisplayTint::profiles[i];
+		HideSetting(profile.enabled,!connected[i]);
+		HideSetting(profile.opacity,!connected[i]);
+		HideSetting(profile.color,!connected[i]);
+	}
+}
+
 void EditSettings( bool bModal, int tab )
 {
 #ifndef BUILD_SETUP
@@ -5357,6 +5404,7 @@ void EditSettings( bool bModal, int tab )
 #endif
 	EnableHotkeys(HOTKEYS_SETTINGS);
 	ReadButtonSize();
+	ShowConnectedTintDisplays();
 	StoreButtonSettings();
 	g_bTaskbarsChanged=false;
 	g_bTaskbarsUpdated=true;

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Choose a fixed Windows 11 taskbar colour and opacity per display. Other monitors can continue using dynamic transparency.
+
 ## v0.0.14 beta — Hardware Monitor and Taskbar Folders (23 December 2026)
 
 [Release notes](docs/releases/v0.0.14.md) · [Changes since v0.0.13](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.13...v0.0.14)
