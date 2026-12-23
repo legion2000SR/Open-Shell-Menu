@@ -2,6 +2,9 @@
 
 ## Unreleased — Hardware Monitor beta
 
+- Use Apply to save settings and continue editing the current page. Cancel discards only edits since the last Apply when you choose not to save.
+- CPU/GPU utilisation and RAM/VRAM tray readings include %. CPU and GPU power readings include W.
+
 - Select 12 tray indicators independently in Settings or the Show indicators submenu. Existing CPU and GPU temperature preferences are preserved. The other ten indicators default to off.
 - Add per-indicator colour, refresh interval, warning colour, threshold, history controls and optional notifications.
 - Add paired graphs for utilisation, memory, power, network and cooling/storage using the existing history window. Keep hardware monitoring optional and reuse the existing service with a backwards-compatible temperature response.

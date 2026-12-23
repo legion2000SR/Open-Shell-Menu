@@ -751,6 +751,8 @@ jobs:
             Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
           }
 
+          & ./Tools/Performance/Test-SettingsApply.ps1 -Executable (Join-Path $appFolder 'StartMenu.exe')
+
           # Exercise real HWND identities and rejected stale acknowledgements
           # in a private message-only fixture, without stopping Explorer.
           $recoveryCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-explorer-recovery' -Wait -PassThru

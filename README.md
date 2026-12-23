@@ -80,6 +80,8 @@ In Settings → Main Menu, turn on **Enhanced application jump lists** to priori
 
 ### Hardware Monitor (x64)
 
+**Apply** saves changes without closing Settings or clearing the search. **OK** saves and closes. **Cancel** lets you discard edits since the last Apply. Utilisation and memory indicators show a percentage (e.g. 57%). Power indicators show watts (e.g. 285W).
+
 Right-click an indicator → **Show indicators** to toggle individual readings. If you hide every icon, reopen **LegionShell Settings → Hardware Monitor**. The master switch preserves individual choices. Only CPU and GPU temperature are selected on a fresh installation.
 
 - Available indicators include CPU and GPU temperatures, utilisation and power, RAM and VRAM usage, download and upload rates, GPU fan speed and the highest reported drive temperature. Unsupported readings show `--`. GPU fan speed uses the first reported GPU fan. Zero RPM can be normal on a cool GPU.

@@ -1542,6 +1542,7 @@ public:
 		MESSAGE_HANDLER( WM_SYSCOMMAND, OnSysCommand )
 		MESSAGE_HANDLER( WM_CLEAR, OnResetUI )
 		COMMAND_HANDLER( IDOK, BN_CLICKED, OnOK )
+		COMMAND_HANDLER( SETTINGS_APPLY, BN_CLICKED, OnOK )
 		COMMAND_HANDLER( IDCANCEL, BN_CLICKED, OnCancel )
 		COMMAND_HANDLER( IDC_BUTTONBACKUP, BN_CLICKED, OnBackup )
 		COMMAND_HANDLER( IDC_CHECKALL, BN_CLICKED, OnCheckAll )
@@ -1621,6 +1622,8 @@ private:
 	void AddTabs( int name, const CSetting *pSelect=NULL );
 	void SetCurTab( int index, bool bReset, const CSetting *pSelect=NULL, bool bFocusPanel=true );
 	bool IsTabValid( void );
+	void CaptureSettings( void );
+	void LayoutApplyButton( bool create );
 	void StorePlacement( void );
 
 	struct Placement
@@ -1852,6 +1855,7 @@ LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOO
 		}
 	}
 
+	LayoutApplyButton(true);
 	InitResize(MOVE_MODAL);
 	HMENU menu=GetSystemMenu(FALSE);
 	bool bAdded=false;
@@ -1991,14 +1995,7 @@ LRESULT CSettingsDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOO
 		InitResize(MOVE_MODAL|MOVE_REINITIALIZE);
 	}
 
-	{
-		CSettingsLockWrite lock;
-		for (CSetting *pSetting=m_pSettings;pSetting->name;pSetting++)
-		{
-			pSetting->tempValue=pSetting->value;
-			pSetting->tempFlags=pSetting->flags;
-		}
-	}
+	CaptureSettings();
 
 	m_Dark=g_SettingsManager.IsMenuSettings() && !SettingsHighContrast();
 	if (m_Dark) SettingsPalette::Apply(m_hWnd,TRUE);
@@ -2118,6 +2115,7 @@ void CSettingsDlg::AddTabs( int name, const CSetting *pSelect )
 LRESULT CSettingsDlg::OnSize( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	CResizeableDlg<CSettingsDlg>::OnSize();
+	LayoutApplyButton(false);
 	RECT rc;
 	if (!m_Tabs || IsIconic()) return 0;
 	GetPageArea(rc);
@@ -2194,8 +2192,63 @@ void CSettingsDlg::StorePlacement( void )
 	regSettings.SetBinaryValue(L"CSettingsDlg",&pos,sizeof(pos));
 }
 
+// Use the loaded template's button sizes so translated dialogs and high DPI
+// have the same spacing. Only Start menu settings support an in-place commit.
+void CSettingsDlg::LayoutApplyButton( bool create )
+{
+	if (!g_SettingsManager.IsMenuSettings()) return;
+	CWindow apply=GetDlgItem(SETTINGS_APPLY);
+	if (!create && !apply) return;
+	CWindow ok=GetDlgItem(IDOK), cancel=GetDlgItem(IDCANCEL);
+	if (!ok || !cancel) return;
+	auto bounds=[&](CWindow control) {
+		RECT r;
+		control.GetWindowRect(&r);
+		::MapWindowPoints(NULL,m_hWnd,(POINT*)&r,2);
+		return r;
+	};
+	RECT r=bounds(cancel);
+	int step=r.left-bounds(ok).left;
+	if (create)
+	{
+		apply=::CreateWindowEx(0,L"BUTTON",L"&Apply",WS_CHILD|WS_TABSTOP|BS_PUSHBUTTON,
+			0,0,0,0,m_hWnd,(HMENU)(INT_PTR)SETTINGS_APPLY,g_Instance,NULL);
+		if (!apply) return;
+		apply.SendMessage(WM_SETFONT,cancel.SendMessage(WM_GETFONT));
+		// Reserve room before InitResize captures the footer positions.
+		for (int id : {IDC_BUTTONBACKUP,IDOK,IDCANCEL})
+		{
+			CWindow button=GetDlgItem(id);
+			RECT pos=bounds(button);
+			button.SetWindowPos(NULL,pos.left-step,pos.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+		}
+		CWindow link=GetDlgItem(IDC_SYSLINKLOC);
+		if (link)
+		{
+			RECT pos=bounds(link);
+			int width=pos.right-pos.left-step;
+			link.SetWindowPos(NULL,0,0,width>0?width:0,pos.bottom-pos.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+		}
+	}
+	else
+		OffsetRect(&r,step,0);
+	apply.SetWindowPos(cancel,&r,SWP_SHOWWINDOW|SWP_NOACTIVATE);
+}
+
+void CSettingsDlg::CaptureSettings( void )
+{
+	CSettingsLockWrite lock;
+	for (CSetting *pSetting=m_pSettings;pSetting->name;pSetting++)
+	{
+		pSetting->tempValue=pSetting->value;
+		pSetting->tempFlags=pSetting->flags;
+	}
+	m_bDirty=false;
+}
+
 LRESULT CSettingsDlg::OnOK( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled )
 {
+	if (wID==SETTINGS_APPLY && !g_SettingsManager.IsMenuSettings()) return TRUE;
 	if (IsTabValid())
 	{
 		int flags=0;
@@ -2208,7 +2261,13 @@ LRESULT CSettingsDlg::OnOK( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHan
 		}
 		g_SettingsManager.SaveSettings(false);
 		g_SettingsManager.SaveSettings(true);
-		ClosingSettings(m_hWnd,flags,IDOK);
+		ClosingSettings(m_hWnd,flags,wID);
+		if (wID==SETTINGS_APPLY)
+		{
+			// The callback compares the old snapshot when applying Windows preferences.
+			CaptureSettings();
+			return TRUE;
+		}
 		StorePlacement();
 		DestroyWindow();
 	}
@@ -2226,25 +2285,7 @@ LRESULT CSettingsDlg::OnCancel( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& 
 		}
 
 		if (res==IDYES)
-		{
-			if (IsTabValid())
-			{
-				int flags=0;
-				for (const CSetting *pSetting=m_pSettings;pSetting->name;pSetting++)
-				{
-					if (pSetting->type==CSetting::TYPE_GROUP || pSetting->type==CSetting::TYPE_RADIO || pSetting->pLinkTo)
-						continue;
-					if (pSetting->value!=pSetting->tempValue)
-						flags|=pSetting->flags&(CSetting::FLAG_WARM|CSetting::FLAG_COLD);
-				}
-				g_SettingsManager.SaveSettings(false);
-				g_SettingsManager.SaveSettings(true);
-				ClosingSettings(m_hWnd,flags,IDOK);
-				StorePlacement();
-				DestroyWindow();
-			}
-			return TRUE;
-		}
+			return OnOK(wNotifyCode,IDOK,hWndCtl,bHandled);
 	}
 
 	StorePlacement();
@@ -2452,6 +2493,7 @@ bool CSettingsDlg::NavigateTab( bool bPrevious )
 		firstPanel,
 		GetDlgItem(IDOK),
 		GetDlgItem(IDCANCEL),
+		GetDlgItem(SETTINGS_APPLY),
 		GetDlgItem(IDC_LINKHELP),
 		GetDlgItem(IDC_LINKWEB),
 	};

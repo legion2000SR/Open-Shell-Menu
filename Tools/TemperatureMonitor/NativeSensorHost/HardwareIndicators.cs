@@ -20,6 +20,17 @@ internal sealed partial class TemperatureTray
         return indicatorMenu;
     }
 
+    private static string IndicatorText(Indicator d, float? value)
+    {
+        if (value is not float v || !float.IsFinite(v) || v < 0) return "--";
+        return d.Unit switch
+        {
+            "%" => $"{v:0}%",
+            "W" => $"{v:0}W",
+            _ => v >= 1000 ? $"{v / 1000:0.#}k" : $"{v:0}"
+        };
+    }
+
     private sealed class ExtraIcon : IDisposable
     {
         internal readonly NotifyIcon Tray;
@@ -34,7 +45,7 @@ internal sealed partial class TemperatureTray
         internal void Paint(Indicator d, float? value, int pixels, bool tooltip)
         {
             int color = d.Warn(value) ? d.Alert : d.ColorRef;
-            string digits = value is float v ? v >= 1000 ? $"{v / 1000:0.#}k" : $"{v:0}" : "--";
+            string digits = IndicatorText(d, value);
             var state = (digits, color, pixels);
             if (state != last)
             {

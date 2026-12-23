@@ -1633,6 +1633,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
         for (int i = 2; i < Indicator.Defaults.Length; i++)
         {
             using var extra = new ExtraIcon(menu, Indicator.Defaults[i].Name, () => { });
+            var d = Indicator.Defaults[i];
+            if (IndicatorText(d, null) != "--" ||
+                (i is 2 or 3 or 4 or 5 && IndicatorText(d, 100) != "100%") ||
+                (i is 6 or 7 && IndicatorText(d, 285) != "285W")) return false;
+            foreach (int pixels in new[] { 16, 20, 24, 32 })
+                extra.Paint(d, d.Unit == "W" ? 285 : 100, pixels, true);
             extra.Paint(Indicator.Defaults[i], 57, 16, true);
             if (!extra.Tray.Visible || !extra.Tray.Text.Contains("57")) return false;
             extra.Paint(Indicator.Defaults[i], null, 16, true);
@@ -1824,11 +1830,15 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 float scale = Math.Min(
                     (size - 2 * padding) / Math.Max(bounds.Width, referenceBounds.Width),
                     (size - 2 * padding) / Math.Max(bounds.Height, referenceBounds.Height));
+                // Keep the numbers tall when a suffix makes the icon four
+                // characters wide. Use the actual text bounds to fit 100% and 285W.
+                float scaleY = digits.EndsWith('%') || digits.EndsWith('W')
+                    ? Math.Min((size - 2 * padding) / bounds.Height, scale * 1.8f) : scale;
                 float x = (size - bounds.Width * scale) / 2f - bounds.X * scale;
-                float y = (size - bounds.Height * scale) / 2f - bounds.Y * scale;
+                float y = (size - bounds.Height * scaleY) / 2f - bounds.Y * scaleY;
 
                 graphics.TranslateTransform(x, y);
-                graphics.ScaleTransform(scale, scale);
+                graphics.ScaleTransform(scale, scaleY);
                 using var outline = new Pen(Color.FromArgb(220, 0, 0, 0),
                     0.75f / Math.Max(scale, 0.01f)) { LineJoin = LineJoin.Round };
                 graphics.DrawPath(outline, glyphs);

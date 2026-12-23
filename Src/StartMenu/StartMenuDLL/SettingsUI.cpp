@@ -5285,9 +5285,9 @@ static void SaveButtonSize( HWND owner )
 
 void ClosingSettings( HWND hWnd, int flags, int command )
 {
-	EnableHotkeys(HOTKEYS_NORMAL);
-	bool bRecreate=false;
-	if (command==IDOK)
+	const bool apply=command==SETTINGS_APPLY;
+	if (!apply) EnableHotkeys(HOTKEYS_NORMAL);
+	if (command==IDOK || apply)
 	{
 		SaveButtonSize(hWnd);
 		if (flags&CSetting::FLAG_COLD)
@@ -5300,12 +5300,16 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 	UpdateButtons(false);
 	ResetHotCorners();
 	RedrawTaskbars();
-	if (command==IDOK)
+	if (apply) g_bTaskbarsChanged=false;
+	if (command==IDOK || apply)
 	{
 		// The settings dialog can run in StartMenu.exe; reload the values
 		// inside Explorer once they have been committed to the registry.
 		HWND taskbar=FindWindowEx(NULL,NULL,L"Shell_TrayWnd",NULL);
-		if (taskbar)
+		DWORD owner=0;
+		if (taskbar) GetWindowThreadProcessId(taskbar,&owner);
+		// Reloading this same settings model asynchronously could overwrite the next edit.
+		if (taskbar && (!apply || owner!=GetCurrentProcessId()))
 			PostMessage(taskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),MSG_RELOADSETTINGS,0);
 	}
 }

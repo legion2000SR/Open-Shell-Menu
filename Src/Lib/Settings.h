@@ -136,6 +136,8 @@ void SetSettingsDirty( void );
 void SelectSettingsTab( int tab, bool bAdvanced, const CSetting *pSelect );
 void UpdateSettings( void ); // implemented by the user
 void UpgradeSettings( bool bShared ); // implemented by the user (called when converting 3.0 settings to 4.0)
+// The Start menu can commit the current edits without ending the session.
+enum { SETTINGS_APPLY=1012 };
 void ClosingSettings( HWND hWnd, int flags, int command ); // implemented by the user
 void SettingChangedCallback( const CSetting *pSetting ); // implemented by the user
 bool IsSettingsMessage( MSG *msg );
