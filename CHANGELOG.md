@@ -2,6 +2,8 @@
 
 ## Unreleased — Hardware Monitor beta
 
+- Keep Show indicators and Monitor Options on the same display as the parent tray menu, including monitors above or to the left of the primary display.
+
 - Use Apply to save settings and continue editing the current page. Cancel discards only edits since the last Apply when you choose not to save.
 - CPU/GPU utilisation and RAM/VRAM tray readings include %. CPU and GPU power readings include W.
 

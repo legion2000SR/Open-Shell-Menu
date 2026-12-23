@@ -302,6 +302,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
             CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
+        KeepOnMenuScreen(tools);
+        KeepOnMenuScreen(indicatorMenu);
+
         // Both tray icons use this menu. Update colours on demand, without a timer.
         menu.Opening += (_, _) =>
         {
@@ -463,6 +466,41 @@ internal sealed partial class TemperatureTray : ApplicationContext
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
+    }
+
+    private static Point SubmenuLocation(Rectangle area, Rectangle parent, int rowY, Size child, bool rtl)
+    {
+        int left = parent.Left - child.Width + 1;
+        int right = parent.Right - 1;
+        bool fitsLeft = left >= area.Left, fitsRight = right + child.Width <= area.Right;
+        bool openLeft = fitsLeft && fitsRight ? rtl : fitsLeft ||
+            (!fitsRight && parent.Left - area.Left > area.Right - parent.Right);
+        return new Point(
+            Math.Clamp(openLeft ? left : right, area.Left, Math.Max(area.Left, area.Right - child.Width)),
+            Math.Clamp(rowY, area.Top, Math.Max(area.Top, area.Bottom - child.Height)));
+    }
+
+    private void KeepOnMenuScreen(ToolStripMenuItem item)
+    {
+        // A menu opened from the tray can be on any monitor. Decide the side
+        // before showing, then account for WinForms' final DPI-scaled bounds.
+        var child = item.DropDown;
+        Point Position(Size size) => SubmenuLocation(Screen.FromControl(menu).WorkingArea,
+            menu.Bounds, menu.PointToScreen(item.Bounds.Location).Y, size,
+            menu.RightToLeft == RightToLeft.Yes);
+        item.DropDownOpening += (_, _) =>
+        {
+            var area = Screen.FromControl(menu).WorkingArea;
+            child.MaximumSize = area.Size;
+            var point = Position(child.GetPreferredSize(Size.Empty));
+            item.DropDownDirection = point.X < menu.Left
+                ? ToolStripDropDownDirection.Left : ToolStripDropDownDirection.Right;
+        };
+        item.DropDownOpened += (_, _) =>
+        {
+            var point = Position(child.Size);
+            if (child.Location != point) child.Location = point;
+        };
     }
 
     // Wait callbacks do not touch WinForms state; they enqueue one STA
@@ -851,6 +889,26 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 SystemInformationForm.IsUninitialised);
             return false;
         }
+
+        var above = new Rectangle(0, -1400, 3440, 1400);
+        var left = new Rectangle(-1920, 32, 1920, 1048);
+        var childSize = new Size(320, 460);
+        if (SubmenuLocation(above, new Rectangle(3160,-380,280,380), -100, childSize, false) != new Point(2841,-460) ||
+            SubmenuLocation(left, new Rectangle(-1920,32,280,380), 60, childSize, true) != new Point(-1641,60))
+            return false;
+        var work = Screen.PrimaryScreen!.WorkingArea;
+        menu.Show(new Point(work.Right - 4, work.Bottom - 4));
+        Application.DoEvents();
+        foreach (var item in menu.Items.OfType<ToolStripMenuItem>().Where(x => x.HasDropDownItems))
+        {
+            item.ShowDropDown();
+            Application.DoEvents();
+            bool inside = item.DropDown.Visible && Screen.FromControl(menu).WorkingArea.Contains(item.DropDown.Bounds);
+            item.HideDropDown();
+            if (!inside) return false;
+        }
+        menu.Close();
+        Application.DoEvents();
 
         var history = MenuCommands.Single(item => item.Text == "Temperature History...");
         if (CenterHistoryBounds(new Rectangle(0, 0, 3440, 1400), new Size(776, 479)) !=
