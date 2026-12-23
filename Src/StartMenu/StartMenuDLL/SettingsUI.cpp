@@ -4186,7 +4186,8 @@ public:
 			int id=order.ids[i];
 			if (!GetSettingBool(keys[id])) continue;
 			slots[count++]=i;
-			SendDlgItemMessage(IDC_WIDGET_LIST,LB_ADDSTRING,0,(LPARAM)LoadStringEx(IDS_LS_WIDGET_CPU+id));
+			CString label=LoadStringEx(IDS_LS_WIDGET_CPU+id);
+			SendDlgItemMessage(IDC_WIDGET_LIST,LB_ADDSTRING,0,(LPARAM)label.GetString());
 		}
 		if (count) SendDlgItemMessage(IDC_WIDGET_LIST,LB_SETCURSEL,selected);
 		UpdateButtons();
