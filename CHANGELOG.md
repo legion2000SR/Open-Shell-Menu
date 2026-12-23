@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.0.15 beta — Legion Midnight, live widgets and per-display taskbars (23 December 2026)
 
-- Choose a fixed Windows 11 taskbar colour and opacity per display. Other monitors can continue using dynamic transparency.
+[Release notes](docs/releases/v0.0.15.md) · [Changes since v0.0.14](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.14...v0.0.15)
 
-- Add 12 individually optional Start menu hardware widgets with independent colours and 24-sample graphs. Selecting a widget does not enable its tray icon. Requires Hardware Monitor on x64.
+### What’s new
+
+- **Legion Midnight** brings dark menus, a matching search box and a selection stripe in your LegionShell accent colour. Choose **Settings → Skin → Legion Midnight** in Classic, Classic with two columns or Windows 7 style. Your existing skin stays selected.
+- **12 optional live Start menu widgets** show temperatures, utilisation, power, RAM, VRAM, network speeds, GPU fan speed and drive temperature. Each has its own colour and 24-sample graph. On x64, install and enable Hardware Monitor, open **Settings → Start menu widgets**, choose readings and click **Apply**. Reopen Start to see them. All are off by default and independent of the tray icons.
+- **Per-display taskbar controls** let you set a fixed colour and opacity (50–100%) for Windows displays 1–8. Open **Show all settings → Taskbar → Windows 11 taskbar effects**. Unchecked screens retain their shared or dynamic settings. Tint strength and the background image remain shared.
 
 ## v0.0.14 beta — Hardware Monitor and Taskbar Folders (23 December 2026)
 

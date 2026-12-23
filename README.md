@@ -9,7 +9,7 @@ A classic Windows Start menu, Explorer enhancements and integrated CPU/GPU monit
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
 
-The latest [v0.0.14 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.14) offers 12 configurable hardware indicators, performance graphs, pinnable Taskbar Folders, enhanced jump lists and an Apply button in Settings. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
+The latest [v0.0.15 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.15) adds Legion Midnight, 12 optional live Start menu widgets and per-display taskbar colour and opacity. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
@@ -77,6 +77,10 @@ For one-click access, find **Taskbar Folders (LegionShell)** in Start and choose
 Open **LegionShell Settings → Taskbar** or right-click Start → **Taskbar icon layout...**. Set folder icon size (16–40) and row spacing (0–16) in logical pixels. On Windows 11 builds supporting smaller taskbar buttons, choose standard, small, small when full, or Windows default. Windows determines app button spacing for each preset. Sign out and back in if Explorer delays the change. No additional software or administrator access is required.
 
 In Settings → Main Menu, turn on **Enhanced application jump lists** to prioritise pinned items and tasks. Right-click a file in an application’s Start menu jump list to copy its path or open its location.
+
+### Legion Midnight
+
+Choose **Settings → Skin → Legion Midnight** in any of the three Start menu styles. The selection stripe follows your LegionShell accent colour. Switching skins leaves your widget choices intact.
 
 ### Start menu widgets (x64)
 

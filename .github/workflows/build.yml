@@ -134,8 +134,8 @@ jobs:
           }
           if ("${{ github.event_name }}" -eq "push" -and
               "${{ github.ref }}" -eq "refs/heads/master" -and
-              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.14]') }}" -eq "true") {
-            $releaseBaseline = 14
+              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.15]') }}" -eq "true") {
+            $releaseBaseline = 15
           }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
@@ -1603,11 +1603,12 @@ jobs:
             [[ "$remote" == "sha256:$digest" ]]
           done
 
-  publish-legionshell-v014:
+  publish-legionshell-v015:
     if: >-
+      github.repository == 'legion2000SR/Open-Shell-Menu' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/master' &&
-      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.14]')
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.15]')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -1637,21 +1638,48 @@ jobs:
             echo "Beta setup is unexpectedly small" >&2
             exit 1
           fi
-          cp "${installers[0]}" release/LegionShell-v0.0.14-Windows-x64.exe
-          ( cd release && sha256sum LegionShell-v0.0.14-Windows-x64.exe > SHA256SUMS.txt )
+          cp "${installers[0]}" release/LegionShell-v0.0.15-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.15-Windows-x64.exe > SHA256SUMS.txt )
           cat release/SHA256SUMS.txt
 
-      - name: Publish and verify LegionShell v0.0.14 beta
+      - name: Publish and verify LegionShell v0.0.15 beta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release create v0.0.14 --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "LegionShell v0.0.14 beta — Hardware Monitor and Taskbar Folders" \
-            --notes-file docs/releases/v0.0.14.md \
-            release/LegionShell-v0.0.14-Windows-x64.exe release/SHA256SUMS.txt
-          gh release view v0.0.14 --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
-          gh release download v0.0.14 --dir verified
+          gh release create v0.0.15 --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "LegionShell v0.0.15 beta — Legion Midnight, live widgets and per-display taskbars" \
+            --notes-file docs/releases/v0.0.15.md \
+            release/LegionShell-v0.0.15-Windows-x64.exe release/SHA256SUMS.txt
+          gh release view v0.0.15 --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
+          gh release download v0.0.15 --dir verified
           cmp release/SHA256SUMS.txt verified/SHA256SUMS.txt
           (cd verified && sha256sum -c SHA256SUMS.txt)
+
+      - name: Retire the previous beta releases after download verification, preserving tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$repo/git/ref/tags/v0.0.15" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh api "$repo/releases/tags/v0.0.15" | jq -e '.prerelease and (.draft | not) and (.assets | length == 2)'
+          while read -r id tag; do
+            gh api "$repo/releases/$id" | jq -e --arg tag "$tag" '.prerelease and (.draft | not) and .tag_name == $tag'
+            gh api --method DELETE "$repo/releases/$id" </dev/null
+            echo "Removed beta release $tag"
+          done <<'BETAS'
+          479018046 v0.0.4
+          480694285 v0.0.5
+          480849744 v0.0.6
+          481390745 v0.0.7
+          481415734 v0.0.8
+          481656747 v0.0.9
+          482966113 v0.0.10
+          483203362 v0.0.11
+          488000497 v0.0.12
+          491969397 v0.0.13
+          494643933 v0.0.14
+          BETAS
