@@ -78,6 +78,12 @@ Open **LegionShell Settings → Taskbar** or right-click Start → **Taskbar ico
 
 In Settings → Main Menu, turn on **Enhanced application jump lists** to prioritise pinned items and tasks. Right-click a file in an application’s Start menu jump list to copy its path or open its location.
 
+### Start menu widgets (x64)
+
+Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 12 readings, click **Apply** and reopen Start. All widgets default to off. Enable **Show all settings** to customise each widget colour. The corresponding tray icons can stay off.
+
+The panel shows the latest reading and a 24-sample trend. Monitoring continues while Start is closed to keep the trends ready. Only an open menu draws them. The helper shares a small in-memory snapshot with the menu, so Explorer never opens hardware sensors. Missing values show `--`. Widget-only readings do not trigger tray alerts or full history logging. The panel uses up to a third of the available menu height and hides when there isn’t enough room.
+
 ### Hardware Monitor (x64)
 
 **Apply** saves changes without closing Settings or clearing the search. **OK** saves and closes. **Cancel** lets you discard edits since the last Apply. Utilisation and memory indicators show a percentage (e.g. 57%). Power indicators show watts (e.g. 285W).

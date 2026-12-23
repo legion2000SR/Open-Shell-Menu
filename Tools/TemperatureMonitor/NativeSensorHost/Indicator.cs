@@ -1,5 +1,6 @@
 internal sealed record Indicator(string Key, string Name, string Unit, int ColorRef, int Limit,
-    int Backend, bool Enabled = false, int Seconds = 0, int Alert = 0x6060FF, bool History = true)
+    int Backend, bool Enabled = false, int Seconds = 0, int Alert = 0x6060FF, bool History = true,
+    bool Widget = false, int WidgetColor = 0)
 {
     internal static readonly Indicator[] Defaults = {
         new("Cpu", "CPU temperature", "°C", 0xf6823b, 85, 1, true),
@@ -15,6 +16,7 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
         new("Fan", "GPU fan speed", "RPM", 0xffffff, 0, 2),
         new("Drive", "Hottest drive", "°C", 0x55ddff, 70, 4),
     };
+    internal bool Active => Enabled || Widget;
     internal bool Warn(float? value) => Enabled && Limit > 0 && value is float v &&
         (Key == "Fan" ? v <= Limit : v >= Limit);
     internal int Period(int normal) => (Seconds == 0 ? normal : Seconds) * 1000;
@@ -22,7 +24,7 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
     {
         int mask = 0;
         for (int i = 0; i < items.Length; i++)
-            if (items[i].Enabled && items[i].Backend != 0)
+            if (items[i].Active && items[i].Backend != 0)
                 mask |= items[i].Backend | (i >= 2 ? 128 : 0);
         return mask;
     }

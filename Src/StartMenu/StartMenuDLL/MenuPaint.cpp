@@ -497,6 +497,7 @@ void CMenuContainer::CreateBackground( int width1, int width2, int height1, int 
 		menuPadding[0]=s_Skin.Main_padding;
 		menuPadding[1]=s_Skin.Main2_padding;
 	}
+	menuPadding[0].top+=WidgetInset();
 
 	int totalWidth1=textHeight+width1;
 	totalWidth1+=menuPadding[0].left+menuPadding[0].right;
@@ -1455,6 +1456,7 @@ void CMenuContainer::CreateContentRects( int width1, int width2, int height1, in
 		menuPadding[0]=s_Skin.Main_padding;
 		menuPadding[1]=s_Skin.Main2_padding;
 	}
+	menuPadding[0].top+=WidgetInset();
 
 	int totalWidth1=width1+menuPadding[0].left+menuPadding[0].right;
 	int totalWidth2=width2+menuPadding[1].left+menuPadding[1].right;
@@ -2538,6 +2540,82 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 	DeleteDC(hdc2);
 }
 
+// Only the main menu consumes the immutable sensor snapshot. Use ordinary
+// GDI inside the existing buffered paint, with no child windows or UI thread I/O.
+static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi )
+{
+	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
+	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
+	int count=HardwareWidgets::Count(frame.mask);
+	if (!count || area.right<=area.left || area.bottom<=area.top) return;
+	int saved=SaveDC(dc);
+	if (!saved) return;
+	IntersectClipRect(dc,area.left,area.top,area.right,area.bottom);
+	HIGHCONTRAST contrast={sizeof(contrast)};
+	bool hc=SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON);
+	int pad=MulDiv(4,dpi,96), rows=(count+1)/2;
+	int height=(area.bottom-area.top)/rows;
+	int fontSize=MulDiv(12,dpi,96);
+	if (height<fontSize*3) fontSize=height/3;
+	HFONT font=CreateFont(-fontSize,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+		OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+	if (font) SelectObject(dc,font);
+	SetBkMode(dc,TRANSPARENT);
+	SelectObject(dc,GetStockObject(DC_PEN));
+	SelectObject(dc,GetStockObject(DC_BRUSH));
+	int slot=0;
+	for (int i=0;i<12;i++)
+	{
+		if (!(frame.mask&(1u<<i))) continue;
+		int mid=(area.left+area.right)/2;
+		bool single=slot==count-1 && !(slot&1);
+		int top=area.top+(slot/2)*height;
+		RECT tile={(slot&1)?mid+pad:area.left,top,(slot&1)||single?area.right:mid,top+height-pad};
+		slot++;
+		const auto &line=frame.lines[i];
+		COLORREF accent=hc?GetSysColor(COLOR_WINDOWTEXT):line.color&0xffffff;
+		COLORREF back=hc?GetSysColor(COLOR_WINDOW):RGB(29,31,36);
+		if (!hc && GetRValue(accent)*3+GetGValue(accent)*6+GetBValue(accent)<760)
+			back=RGB(242,244,248);
+		COLORREF caption=hc?accent:(back==RGB(29,31,36)?RGB(232,234,240):RGB(36,38,46));
+		SetDCBrushColor(dc,back);
+		FillRect(dc,&tile,(HBRUSH)GetStockObject(DC_BRUSH));
+		int current=frame.sequence?line.samples[23]:-1;
+		wchar_t value[48];
+		if (current<0 || current>10000000) wcscpy_s(value,L"--");
+		else if (i==8 || i==9) swprintf_s(value,L"%d.%d%s",current/10,current%10,units[i]);
+		else swprintf_s(value,L"%d%s",(current+5)/10,units[i]);
+		int left=tile.left+pad*2, right=tile.right-pad*2;
+		int textHeight=fontSize+pad/2;
+		RECT label={left,top+1,right,top+1+textHeight};
+		UINT flags=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX;
+		SetTextColor(dc,caption);
+		DrawText(dc,names[i],-1,&label,flags);
+		OffsetRect(&label,0,textHeight);
+		SetTextColor(dc,accent);
+		DrawText(dc,value,-1,&label,flags);
+		int bottom=tile.bottom-2, graphTop=label.bottom+1;
+		if (!frame.sequence || bottom<=graphTop || right<=left) continue;
+		int peak=(i<6 || i==11)?1000:10;
+		for (int v : line.samples)
+			if (v>peak && v<=10000000) peak=v;
+		SetDCPenColor(dc,accent);
+		bool connected=false;
+		for (int j=0;j<24;j++)
+		{
+			int v=line.samples[j];
+			if (v<0 || v>peak) { connected=false; continue; }
+			int x=left+MulDiv(j,right-left,23), y=bottom-MulDiv(v,bottom-graphTop,peak);
+			if (connected) LineTo(dc,x,y);
+			else MoveToEx(dc,x,y,NULL);
+			SetPixelV(dc,x,y,accent);
+			connected=true;
+		}
+	}
+	RestoreDC(dc,saved);
+	if (font) DeleteObject(font);
+}
+
 LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	// handles both WM_PAINT and WM_PRINTCLIENT
@@ -2698,6 +2776,15 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 				RECT rc;
 				IntersectRect(&rc,&ps.rcPaint,&rcSearch);
 				BufferedPaintSetAlpha(hBufferedPaint,&rc,255);
+			}
+		}
+		if (m_Widgets && WidgetInset() && s_OldMenuState.mode==MODE_UNKNOWN)
+		{
+			RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset()), dirty;
+			if (IntersectRect(&dirty,&area,&ps.rcPaint))
+			{
+				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi);
+				BufferedPaintSetAlpha(hBufferedPaint,&dirty,255);
 			}
 		}
 		// The layered window supplies the final constant alpha. Do not also
@@ -3084,7 +3171,27 @@ public:
 
 STARTMENUAPI bool DllVerifyMenuRendering( void )
 {
-	return MenuPaintRange::Verify();
+	if (!MenuPaintRange::Verify() || !HardwareWidgets::Verify()) return false;
+	HardwareWidgets::Frame frame={};
+	frame.mask=0xfff;
+	frame.sequence=2;
+	for (auto &line : frame.lines)
+	{
+		line.color=RGB(74,200,230);
+		for (int i=0;i<24;i++) line.samples[i]=i==3?-1:i*35;
+	}
+	HDC screen=GetDC(NULL), dc=CreateCompatibleDC(screen);
+	HBITMAP bitmap=CreateCompatibleBitmap(screen,260,312);
+	ReleaseDC(NULL,screen);
+	HGDIOBJ old=SelectObject(dc,bitmap);
+	RECT area={0,0,260,312};
+	PatBlt(dc,0,0,260,312,WHITENESS);
+	DrawHardwareWidgets(dc,area,frame,96);
+	bool valid=old && GetPixel(dc,1,1)!=CLR_INVALID && GetPixel(dc,1,1)==GetPixel(dc,140,261);
+	SelectObject(dc,old);
+	DeleteObject(bitmap);
+	DeleteDC(dc);
+	return valid;
 }
 
 void CMenuContainer::AnimateMenu( int flags, int speed, const RECT &rect )

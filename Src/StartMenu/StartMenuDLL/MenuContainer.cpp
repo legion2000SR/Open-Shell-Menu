@@ -3152,6 +3152,14 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 		menuPadding[1]=s_Skin.Main2_padding;
 	}
 
+	m_WidgetHeight=0;
+	if (m_Widgets && s_MenuMode!=MODE_SEARCH)
+	{
+		int available=(m_Options&CONTAINER_TOP)?s_MainMenuLimits.bottom-corner.y:corner.y-s_MainMenuLimits.top;
+		m_WidgetHeight=HardwareWidgets::Height(m_Widgets->mask,s_Skin.Dpi,available);
+		menuPadding[0].top+=m_WidgetHeight;
+	}
+
 	// calculate maximum height
 	int maxHeight[2]; // excluding padding
 	int maxWidth=m_MaxWidth;
@@ -3551,6 +3559,12 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 			columnWidths[0]=fixedWidth[0];
 		if (fixedWidth[1]>=0)
 			columnWidths[1]=fixedWidth[1];
+	}
+
+	if (m_WidgetHeight && !s_bWin7Style)
+	{
+		int minimum=MulDiv(212,s_Skin.Dpi,96);
+		if (minimum<=maxWidth && columnWidths[0]<minimum) columnWidths[0]=minimum;
 	}
 
 	if (s_ScrollMenus==2 && columnWidths.size()>1 && m_bSubMenu)
@@ -5301,6 +5315,29 @@ LRESULT CMenuContainer::OnWorkAreaChanged( UINT uMsg, WPARAM wParam, LPARAM lPar
 
 LRESULT CMenuContainer::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (wParam==TIMER_WIDGETS)
+	{
+		if (!m_Widgets || !WidgetInset() || !IsWindowVisible()) return 0;
+		HardwareWidgets::Frame next;
+		if (!HardwareWidgets::Read(next))
+		{
+			if (!m_Widgets->sequence) return 0;
+			m_Widgets->sequence=0;
+		}
+		else
+		{
+			if (next.sequence==m_Widgets->sequence && next.tick==m_Widgets->tick) return 0;
+			// Reserve a stable layout until the next menu opening.
+			DWORD mask=m_Widgets->mask;
+			*m_Widgets=next;
+			m_Widgets->mask=mask;
+			for (int i=0;i<12;i++)
+				if (!(next.mask&(1u<<i))) memset(&m_Widgets->lines[i],0xff,sizeof(HardwareWidgets::Line));
+		}
+		RECT rc=HardwareWidgets::Bounds(m_rContent,m_WidgetHeight);
+		InvalidateRect(&rc,FALSE);
+		return 0;
+	}
 	if (wParam==TIMER_HOVER)
 	{
 		LOG_MENU(LOG_MOUSE,L"End Hover, hover=%d%s, hot=%d, submenu=%d",m_HoverItem,m_bHoverArrow?L"(arrow)":L"",m_HotItem,m_Submenu);
@@ -6246,6 +6283,7 @@ LRESULT CMenuContainer::OnChar( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	LOG_MENU(LOG_OPEN,L"Close Menu, ptr=%p",this);
+	if (m_Widgets) KillTimer(TIMER_WIDGETS);
 	if (m_pAccessible)
 	{
 		NotifyWinEvent(EVENT_SYSTEM_MENUPOPUPEND,m_hWnd,OBJID_CLIENT,CHILDID_SELF);
@@ -8656,6 +8694,15 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		animFlags|=AW_TOPMOST;
 	pStartMenu->SetWindowPos((animFlags&AW_TOPMOST)?HWND_TOPMOST:HWND_TOP,corner.x,corner.y,0,0,((initialMonitor!=s_MenuMonitor && !bAllPrograms)?SWP_NOMOVE|SWP_NOSIZE:0)|SWP_NOACTIVATE);
 
+	if (!bAllPrograms)
+	{
+		HardwareWidgets::Frame frame;
+		if (HardwareWidgets::Read(frame))
+		{
+			pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
+			pStartMenu->SetTimer(TIMER_WIDGETS,1000);
+		}
+	}
 	pStartMenu->InitItems();
 	pStartMenu->m_MaxWidth=s_MainMenuLimits.right-s_MainMenuLimits.left;
 	g_ItemManager.UpdateNewPrograms(CPoint((s_StartRect.left+s_StartRect.right)/2,(s_StartRect.top+s_StartRect.bottom)/2));

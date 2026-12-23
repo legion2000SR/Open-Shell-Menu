@@ -5,6 +5,9 @@
 #pragma once
 
 #include "SkinManager.h"
+#include "HardwareWidgets.h"
+#include <memory>
+#include <uxtheme.h>
 #include "JumpLists.h"
 #include "ItemManager.h"
 #include "SearchManager.h"
@@ -669,6 +672,9 @@ private:
 	int m_MaxWidth;
 	bool m_bTwoColumns;
 	RECT m_rMenu;
+	std::unique_ptr<HardwareWidgets::Frame> m_Widgets;
+	int m_WidgetHeight=0;
+	int WidgetInset() const { return s_MenuMode==MODE_SEARCH?0:m_WidgetHeight; }
 	RECT m_rContent;
 	RECT m_rContent2;
 	RECT m_rUser1; // the user image (0,0,0,0 if the user image is not shown)
@@ -772,6 +778,7 @@ private:
 		TIMER_BALLOON_HIDE=6,
 		TIMER_SEARCH=7,
 		TIMER_DRAG=8,
+		TIMER_WIDGETS=9,
 
 		MCM_REFRESH=WM_USER+10, // posted to force the container to refresh its contents
 		MCM_SETCONTEXTITEM=WM_USER+11, // sets the item for the context menu. wParam is the nameHash of the item

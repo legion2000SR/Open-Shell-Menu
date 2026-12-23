@@ -1535,6 +1535,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         using var service = new SensorServiceClient();
         var polling = new AdaptiveTemperaturePolling();
         var sampler = new IndicatorSampler();
+        using var widgets = new WidgetFeed();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -1655,11 +1656,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     firstReading = false;
                 }
                 long now = Environment.TickCount64;
-                int temperatureMask = options.Enabled ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0) : 0;
+                int temperatureMask = (options.Indicators[0].Active ? 1 : 0) | (options.Indicators[1].Active ? 2 : 0);
                 int adaptiveDelay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
                     historyPollingDemand, temperatureMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
                 next = sampler.Publish(options, next, now, adaptiveDelay, out int delay);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
+                widgets.Publish(options.Indicators, next, now);
                 Volatile.Write(ref latest, next);
                 QueueDisplayRefresh();
                 int wake = WaitHandle.WaitAny(waits, delay);

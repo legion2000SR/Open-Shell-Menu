@@ -59,6 +59,8 @@ internal sealed class MonitorOptions
                 int limit = Value(key, prefix + "Limit", i < 2 ? -1 : d.Limit);
                 return d with {
                     Enabled = result.Enabled && Value(key, "TempShow" + d.Key, i < 2 ? 1 : 0) != 0,
+                    Widget = result.Enabled && Value(key, "Widget" + d.Key, 0) != 0,
+                    WidgetColor = Value(key, "Widget" + d.Key + "Color", d.ColorRef) & 0xffffff,
                     Seconds = Math.Clamp(Value(key, prefix + "Seconds", 0), 0, 30),
                     History = Value(key, prefix + "History", 1) != 0,
                     Limit = i < 2 && limit < 0 ? result.WarningThreshold : Math.Max(0, limit),
