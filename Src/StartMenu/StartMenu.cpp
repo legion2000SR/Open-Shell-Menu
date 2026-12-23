@@ -929,8 +929,12 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	if (!bHookExplorer)
 		SetUnhandledExceptionFilter(TopLevelFilter);
 
-#ifndef BUILD_SETUP
+	// Allow the installed editor to be exercised without attaching to Explorer.
+#ifdef BUILD_SETUP
+	if (wcscmp(lpstrCmdLine,L"-testsettings")==0)
+#else
 	if (wcsstr(lpstrCmdLine,L"-testsettings")!=NULL || GetKeyState(VK_SHIFT)<0)
+#endif
 	{
 		WaitDllInitThread();
 		CoInitialize(NULL);
@@ -943,7 +947,6 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 #endif
 		return 0;
 	}
-#endif
 
 	// prevent multiple instances from running on the same desktop
 	// the assumption is that multiple desktops for the same user will have different name (but may repeat across users)
