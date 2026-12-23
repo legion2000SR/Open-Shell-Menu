@@ -8699,6 +8699,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		HardwareWidgets::Frame frame;
 		if (HardwareWidgets::Read(frame))
 		{
+			pStartMenu->m_WidgetOrder.Parse(GetSettingString(L"WidgetOrder"));
 			pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
 			pStartMenu->SetTimer(TIMER_WIDGETS,1000);
 		}

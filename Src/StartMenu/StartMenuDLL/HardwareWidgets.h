@@ -4,6 +4,33 @@
 // or keep a mapping alive across helper restarts.
 namespace HardwareWidgets
 {
+// Keep sensor IDs stable in shared memory. Only the menu changes presentation.
+// Each ID is a hex digit. Ignore invalid/duplicate IDs and append missing ones.
+struct Order
+{
+	int ids[12];
+	void Parse(const wchar_t *value)
+	{
+		unsigned int seen=0;
+		int count=0;
+		for (int i=0;value && i<12 && value[i];i++)
+		{
+			wchar_t ch=value[i];
+			int id=ch>=L'0' && ch<=L'9'?ch-L'0':ch==L'A'?10:ch==L'B'?11:-1;
+			if (id<0 || (seen&(1u<<id))) continue;
+			ids[count++]=id;
+			seen|=1u<<id;
+		}
+		for (int id=0;id<12;id++)
+			if (!(seen&(1u<<id))) ids[count++]=id;
+	}
+	void Encode(wchar_t (&value)[13]) const
+	{
+		for (int i=0;i<12;i++) value[i]=L"0123456789AB"[ids[i]];
+		value[12]=0;
+	}
+};
+
 struct Line
 {
 	DWORD color;
@@ -63,6 +90,14 @@ inline RECT Bounds( const RECT &content, int height )
 
 inline bool Verify()
 {
+	Order order;
+	wchar_t value[13];
+	order.Parse(L"B!B420");
+	order.Encode(value);
+	if (wcscmp(value,L"B4201356789A")!=0) return false;
+	order.Parse(L"");
+	order.Encode(value);
+	if (wcscmp(value,L"0123456789AB")!=0) return false;
 	Frame f={};
 	f.sequence=2; f.version=1; f.mask=1; f.tick=100;
 	if (!Valid(f,110) || Valid(f,66000)) return false;

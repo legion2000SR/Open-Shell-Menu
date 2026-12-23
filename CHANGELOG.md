@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reorder enabled Start menu readings in **Settings → Widget order**. Move a reading up or down, or reset the order without changing sensor colours or tray icons.
+
 ## v0.0.15 beta — Legion Midnight, live widgets and per-display taskbars (23 December 2026)
 
 [Release notes](docs/releases/v0.0.15.md) · [Changes since v0.0.14](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.14...v0.0.15)

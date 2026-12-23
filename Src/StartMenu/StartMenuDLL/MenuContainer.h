@@ -673,6 +673,7 @@ private:
 	bool m_bTwoColumns;
 	RECT m_rMenu;
 	std::unique_ptr<HardwareWidgets::Frame> m_Widgets;
+	HardwareWidgets::Order m_WidgetOrder;
 	int m_WidgetHeight=0;
 	int WidgetInset() const { return s_MenuMode==MODE_SEARCH?0:m_WidgetHeight; }
 	RECT m_rContent;

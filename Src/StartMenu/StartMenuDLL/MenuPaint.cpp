@@ -2542,7 +2542,7 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 
 // Only the main menu consumes the immutable sensor snapshot. Use ordinary
 // GDI inside the existing buffered paint, with no child windows or UI thread I/O.
-static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi )
+static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL )
 {
 	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
 	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
@@ -2564,8 +2564,9 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	SelectObject(dc,GetStockObject(DC_PEN));
 	SelectObject(dc,GetStockObject(DC_BRUSH));
 	int slot=0;
-	for (int i=0;i<12;i++)
+	for (int pos=0;pos<12;pos++)
 	{
+		int i=order?order->ids[pos]:pos;
 		if (!(frame.mask&(1u<<i))) continue;
 		int mid=(area.left+area.right)/2;
 		bool single=slot==count-1 && !(slot&1);
@@ -2783,7 +2784,7 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 			RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset()), dirty;
 			if (IntersectRect(&dirty,&area,&ps.rcPaint))
 			{
-				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi);
+				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi,&m_WidgetOrder);
 				BufferedPaintSetAlpha(hBufferedPaint,&dirty,255);
 			}
 		}
