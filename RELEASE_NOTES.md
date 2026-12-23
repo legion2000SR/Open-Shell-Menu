@@ -16,9 +16,9 @@ The widget panel uses up to a third of the available menu height and hides when 
 
 [Changes since v0.0.14](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.14...v0.0.15)
 
-## [LegionShell v0.0.14 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.14) — 23 December 2026
+## [LegionShell v0.0.14 beta](https://github.com/legion2000SR/Open-Shell-Menu/tree/v0.0.14) — 23 December 2026
 
-[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.14/LegionShell-v0.0.14-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.14/SHA256SUMS.txt)
+[Archived release notes](docs/releases/v0.0.14.md) · [Current beta](https://github.com/legion2000SR/Open-Shell-Menu/releases)
 
 ### What’s new
 
@@ -40,9 +40,9 @@ Download **LegionShell-v0.0.14-Windows-x64.exe**. This unsigned beta includes **
 
 Hardware Monitor is optional and selected by default. System Information remains available without it. Sensor availability depends on hardware and driver access. Some readings may require PawnIO approval. Windows controls the spacing of its own app buttons within each preset.
 
-## [LegionShell v0.0.13 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.13) — 21 December 2026
+## [LegionShell v0.0.13 beta](https://github.com/legion2000SR/Open-Shell-Menu/tree/v0.0.13) — 21 December 2026
 
-Windows x64 · [Download installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.13/LegionShell-v0.0.13-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.13/SHA256SUMS.txt)
+[Archived release notes](docs/releases/v0.0.13.md) · [Current beta](https://github.com/legion2000SR/Open-Shell-Menu/releases)
 
 ### Startup and installation
 
@@ -111,7 +111,7 @@ LegionShell continues the work of **Classic Shell (Ivo Beltchev)** and the **Ope
 
 ## Download, validation and known limitations
 
-Download **LegionShell-v0.0.5-Windows-x64.exe** and **SHA256SUMS.txt** from this GitHub Release. The release was produced by successful [Windows CI run #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150), which checked compilation, installer extraction, packaged sensor helper and MSI contents. This CI-published prerelease **is not SignPath-signed**.
+The v0.0.5 download has been retired. The release was produced by successful [Windows CI run #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150), which checked compilation, installer extraction, packaged sensor helper and MSI contents. This CI-published prerelease **is not SignPath-signed**.
 
 Back up customised settings before upgrading. A green CI run does not guarantee every CPU/GPU sensor, elevation-at-logon configuration, Explorer restart or Windows 11 display arrangement has been tested on a real desktop. The exact installer build number may differ from the `v0.0.5` public release tag to keep successive development MSI upgrades ordered.
 
@@ -200,9 +200,9 @@ The new x64 sensor helper and optional PawnIO installer payload are packaged wit
 
 The **rebuilt v0.0.1 installer** now identifies itself as **Open-Shell L2K Fork** in Windows file-version product/company metadata, setup naming and Windows installed-app details. Open-Shell Settings is titled as the L2K fork, the homepage action opens this fork's GitHub repository, and the installer support/website links point to the fork. Original Classic Shell and Open-Shell author credits remain intact. Existing internal executable names, installation directory and MSI UpgradeCode remain unchanged for compatibility. As this is a reissued preview under the same version, check the installer upgrade behaviour on your system and back up settings before replacing the earlier build.
 
-## Install the first preview
+## First preview archive
 
-Download [OpenShellL2KFork-v0.0.1-x64.exe](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/OpenShellL2KFork-v0.0.1-x64.exe) for **Windows x64**, with the published [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.1/SHA256SUMS.txt).
+The original preview installer has been retired. [Get the current beta](https://github.com/legion2000SR/Open-Shell-Menu/releases).
 
 The branded installer is rebuilt from the v0.0.1 branding branch and published only after Windows build validation. The previous pre-branding preview artifact is superseded. Back up existing Open-Shell settings before installing.
 
