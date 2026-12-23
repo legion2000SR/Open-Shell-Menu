@@ -4,6 +4,8 @@
 
 [Release notes](docs/releases/v0.0.15.md) · [Changes since v0.0.14](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.14...v0.0.15)
 
+[Full history since the fork](docs/DEVELOPMENT_HISTORY.md) · [Version index](#version-index) · [Current beta](https://github.com/legion2000SR/Open-Shell-Menu/releases)
+
 ### What’s new
 
 - **Legion Midnight** brings dark menus, a matching search box and a selection stripe in your LegionShell accent colour. Choose **Settings → Skin → Legion Midnight** in Classic, Classic with two columns or Windows 7 style. Your existing skin stays selected.
@@ -116,13 +118,13 @@ Changes since v0.0.11, including the user-confirmed Start menu transparency impr
 
 LegionShell is an independent fork of Classic Shell and Open-Shell, with original attribution and licensing preserved.
 
-## v0.0.11 beta hotfix — prepared 15 December 2026
+## v0.0.11 beta hotfix — 15 December 2026
 
 - Recognise branded LegionShell release installers in the update checker, including opted-in prereleases.
 - Retry System Information activation briefly after an explicit opening request to address foreground focus races.
 - Remove redundant graphics processor rows; retain each adapter and driver version.
 - Copy tab copies only the selected pane; add an automated selected-tab formatting regression check.
-- Development build #373 passed CI; publication requires the master build to pass. Real-desktop foreground behaviour remains subject to testing.
+- Development build #373 passed CI. Real-desktop foreground behaviour remains subject to testing.
 
 ## v0.0.10 beta — Windows 11-first cleanup and installation migration (15 December 2026)
 
@@ -134,7 +136,9 @@ LegionShell is an independent fork of Classic Shell and Open-Shell, with origina
 - Build #366 passed compilation, packaging and v0.0.9 upgrade checks including old-directory removal and scheduled-task retargeting. Real desktop, locked-file and custom-remnant scenarios remain to be validated.
 
 
-## Unreleased — remove Classic IE from LegionShell (14 December 2026)
+## v0.0.9 beta — Classic IE removal and System Information (14 December 2026)
+
+- Restore the direct System Information launch path for the first click on Windows 11 and add a regression check for that path.
 
 - Remove the obsolete Internet Explorer toolbar/BHO feature from the installer feature list, including all x86, x64 and ARM64 ClassicIE binaries, IE Settings shortcuts, and IE-specific detection.
 - Stop building ClassicIE and ClassicIEDLL as part of OpenShell.sln. Remove their installer staging, translation-extraction input, ADMX generation and symbol archival steps.
@@ -167,14 +171,22 @@ Released from master after successful Windows CI, providing a Windows x64 instal
 
 LegionShell remains an independent fork of Classic Shell and Open-Shell with original credits and licences preserved.
 
-## Unreleased — user-approved Explorer upgrade preflight and narrow .rbf cleanup (13 December 2026)
+## v0.0.7 beta — Explorer DLL startup and lifetime (14 December 2026)
 
-- Address live Windows 11 upgrade failures reporting **“The setup was unable to automatically close all requested applications”** despite successful MSI checks in clean CI: interactive EXE upgrades now offer an explicit **Yes / No / Cancel** Explorer preflight. With consent, the Windows Restart Manager API gracefully shuts down the current session's Explorer (no force-termination), then restarts/restores it after MSI completion or failure. A refusal or inability to close Explorer leaves the standard installer behaviour available, with a clear reboot/cancel path. Silent installs continue using standard MSI handling.
+- Start the Start menu worker outside the Windows DLL loader lock.
+- Retain the loaded Start menu module by address so Windows keeps the correct DLL in memory. The following beta documented the antivirus retest.
+
+## v0.0.6 beta — Explorer recovery and tray identities (13 December 2026)
+
+### Explorer upgrades and stale rollback icons
+
+- Setup records whether Explorer was running and avoids shutting it down in advance. If the desktop shell disappears during setup, the installer attempts to restore it after success, cancellation or failure. After a successful upgrade, it also restarts LegionShell.
+- Earlier test builds offered a Restart Manager preflight prompt. The [shipped setup code](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.6/Src/Setup/Setup.cpp) left that prompt disabled.
 - At normal sensor tray startup, inspect only the current user's Windows 11 `NotifyIconSettings` entries with obsolete `.rbf` executables and LegionShell-owned paths or known CPU/GPU tooltips. Create a complete JSON backup before deleting matched entries. Preserve current `NativeSensorHost.exe` records, unrelated apps' taskbar preferences and pinned icons. Windows may require sign-out/in to refresh cached Taskbar Settings.
 - Add CI checks for both the purely deterministic stale-icon matching rules (no actual registry deletion during CI) and the bootstrapper's ability to create/end a Restart Manager session safely (no Explorer shutdown during CI).
-- **Unreleased/needs desktop confirmation:** hosted Windows CI does not simulate a live Explorer shell with injected Classic Explorer DLLs or stale taskbar history.
+- **Desktop testing limitation** — hosted Windows CI does not simulate a live Explorer shell with injected Classic Explorer DLLs or stale taskbar history.
 
-## Unreleased — stable CPU Temp / GPU Temp labels in Windows 11 (13 December 2026)
+### Stable CPU Temp and GPU Temp labels in Windows 11
 
 - Fix the names used when LegionShell first registers its two notification-area icons: Windows 11's **Personalization → Taskbar → Other system tray icons** can now record the independent, stable **CPU Temp** and **GPU Temp** labels, instead of initial changing temperature strings. Detailed hover tooltips still show temperature and hardware sensor when enabled, prefixed by the short name.
 - Add explicit **LegionShell** product and file-description metadata to the bundled `NativeSensorHost.exe` as a fallback identity for Windows.
@@ -182,15 +194,13 @@ LegionShell remains an independent fork of Classic Shell and Open-Shell with ori
 - Extend Windows CI to check both initial icon identities, N/A tooltips, installer-session shutdown signalling and the executable product name. Existing tray-icon recovery and first-click System Information tests remain enabled.
 - Windows may retain **historical** `.rbf` entries in its per-user notification history; a newly registered icon cannot automatically rename old records. The application does not delete the user's cached taskbar icon placements.
 - Improve installer reliability for the **Files in Use — Windows Explorer** prompt: explicitly quote the Start-menu executable path and wait for the **original running** Start-menu process to exit, rather than merely waiting for the one-off `-exit` command. Allow the Explorer hook's delayed cleanup thread to unload before MSI's InstallValidate detects locked files.
-- Preserve Windows Installer **Restart Manager** and its user-approved Explorer restart/reboot behaviour for other loaded shell extensions. Never automatically force-terminate Explorer or bypass in-use-file checks.
+- Keep the installer’s in-use file checks and avoid forcibly terminating Explorer.
 - Add CI verification that `CloseStartMenu` is scheduled before `InstallValidate` and that the MSI retains its Restart Manager Files in Use dialog. Existing installed MSI smoke checks also remain enabled.
-- **Not yet released:** requires the new Windows installer, CI and an actual Windows 11 Taskbar settings + live Explorer-upgrade check. The existing published v0.0.5 installer is unchanged.
-
-**Release history:** [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) lists the actually published installer versions. Historic development headings document when code was implemented, which may precede its public release.
+- Verify tray identities on an actual Windows 11 desktop because notification history can persist across upgrades.
 
 ## v0.0.5 — LegionShell rebrand and Windows 11 improvements (published 13 December 2026)
 
-**Published prerelease:** [LegionShell v0.0.5](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.5), **13 December 2026**, with `LegionShell-v0.0.5-Windows-x64.exe` and `SHA256SUMS.txt`. [Windows CI build #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150) and its release job completed successfully. The released installer was built from the validated rebrand on `master`; the prerelease is not SignPath-signed.
+**Published prerelease:** [LegionShell v0.0.5](https://github.com/legion2000SR/Open-Shell-Menu/tree/v0.0.5), **13 December 2026**, with `LegionShell-v0.0.5-Windows-x64.exe` and `SHA256SUMS.txt`. [Windows CI build #302](https://github.com/legion2000SR/Open-Shell-Menu/actions/runs/49146801150) and its release job completed successfully. The released installer was built from the validated rebrand on `master`; the prerelease is not SignPath-signed.
 
 This published prerelease combines the approved LegionShell name, new logo and installer artwork with earlier merged development builds from 12 December 2026. **Release tag v0.0.5 is separate from the monotonically increasing MSI build number** used to upgrade development installers. A successful automated Windows build does not establish complete Windows 11 hardware compatibility.
 
@@ -290,7 +300,7 @@ This published prerelease combines the approved LegionShell name, new logo and i
 
 ## v0.0.4 — System Information accessibility fix (published 12 December 2026)
 
-**Published prerelease:** [v0.0.4](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.4) · Windows x64 installer and SHA-256 checksums. The following entries match the published release notes; subsequent fixes listed under v0.0.5 were not present in this binary.
+**Published prerelease:** [v0.0.4](https://github.com/legion2000SR/Open-Shell-Menu/tree/v0.0.4) · Windows x64 installer and SHA-256 checksums. The following entries match the published release notes; subsequent fixes listed under v0.0.5 were not present in this binary.
 
 ### System Information accessibility and installer validation
 
@@ -305,17 +315,21 @@ This published prerelease combines the approved LegionShell name, new logo and i
 
 - **No new application features** since v0.0.2; versioned rebuild and release documentation update.
 - Continues the v0.0.2 Start-button quick tools, System Information view, user-temp MSI extraction fix, and L2K/legion2000SR attribution in the installer licence screen.
-- Installer to be published only from a successful Windows master build; still a prerelease pending full real-device UI and upgrade testing.
+- Desktop UI and upgrade testing remained necessary after the Windows build passed.
 
 
-## Unreleased — L2K installer licence attribution (11 December 2026)
+## v0.0.2 — L2K hardware viewer, quick tools and setup fixes (11 December 2026)
+
+- Introduce the System Information window from the temperature tray and add a Windows build after every merge to master. Later previews fixed launch and inventory collection problems.
+
+### L2K installer licence attribution
 
 - Added **Open-Shell L2K Fork** identification, the official fork repository URL (`https://github.com/legion2000SR/Open-Shell-Menu`) and a concise list of fork-only improvements to the **English installer licence-agreement page**.
 - Preserved the existing Classic Shell and Open-Shell credits, licence provisions and source-asset notices; the L2K section is clearly marked as informational attribution rather than a new licence restriction.
 - Mirrored the attribution on the English HTML licence page and added a Windows CI check of the compiled MSI licence dialog.
 
 
-## Unreleased — installer extraction repair (11 December 2026)
+### Installer extraction repair
 
 - Fixed the bootstrapper attempting to write its unpacked MSI to the shared `C:\\ProgramData` folder, which may be unwritable for ordinary Windows users.
 - Extracts to a uniquely reserved `.msi` path in the invoking user's temporary directory and deletes it after installation.
@@ -324,7 +338,7 @@ This published prerelease combines the approved LegionShell name, new logo and i
 - The already-published v0.0.1 EXE is not changed by this source fix; use a successfully validated newer build.
 
 
-## Unreleased — Start-button quick tools (11 December 2026)
+### Start-button quick tools
 
 - Added **Run...** and **Task Manager** to the Open-Shell Start-button context menu.
 - Added normal and administrator **Command Prompt** and **Windows PowerShell** launchers. Administrator variants request elevation through Windows UAC; Explorer and Open-Shell are not elevated.
@@ -343,7 +357,7 @@ distinguish work merged into `master` from experiments that were
 reverted or remain unverified on Windows hardware. Upstream Open-Shell history predating these changes is not
 duplicated here.
 
-## Unreleased — native CPU/GPU temperature monitoring (8–11 December 2026)
+## Early development — native CPU/GPU temperature monitoring (8–11 December 2026)
 
 **Status:** merged into `master` on **11 December 2026** via
 [PR #18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18)
@@ -536,14 +550,26 @@ on 11 December 2026 (not part of the earlier 3 December merge).
 
 ---
 
-### Development and release policy
+## Version index
 
-- The December 3 changes and the December 4–11 temperature-monitor work
-  are merged into `master` (via PRs #10–#15 and #18 respectively).
-  These merges do not constitute a tagged public release or confirm all
-  hardware-specific functionality in production.
-- The closed, unmerged
-  [taskbar recovery PR #16](https://github.com/legion2000SR/Open-Shell-Menu/pull/16)
-  is **not** listed as a shipped improvement.
-- This file summarizes fork-specific changes. Consult Git commits and pull
-  requests for the individual intermediate experiments and reversions.
+The [development history](docs/DEVELOPMENT_HISTORY.md) lists all 505 commits and 55 merged pull requests from the start of the fork through v0.0.15. Counts include testing, documentation, packaging, experiments and reversions. The first three preview boundaries use merged work because those tags are unavailable. Each later boundary uses its Git tag.
+
+| Version | Commits | Merged pull requests |
+| --- | ---: | --- |
+| [v0.0.15](docs/DEVELOPMENT_HISTORY.md#v0015) | 7 | [#68](https://github.com/legion2000SR/Open-Shell-Menu/pull/68), [#69](https://github.com/legion2000SR/Open-Shell-Menu/pull/69), [#70](https://github.com/legion2000SR/Open-Shell-Menu/pull/70) |
+| [v0.0.14](docs/DEVELOPMENT_HISTORY.md#v0014) | 15 | [#66](https://github.com/legion2000SR/Open-Shell-Menu/pull/66), [#67](https://github.com/legion2000SR/Open-Shell-Menu/pull/67) |
+| [v0.0.13](docs/DEVELOPMENT_HISTORY.md#v0013) | 26 | [#63](https://github.com/legion2000SR/Open-Shell-Menu/pull/63), [#64](https://github.com/legion2000SR/Open-Shell-Menu/pull/64), [#65](https://github.com/legion2000SR/Open-Shell-Menu/pull/65) |
+| [v0.0.12](docs/DEVELOPMENT_HISTORY.md#v0012) | 67 | [#46](https://github.com/legion2000SR/Open-Shell-Menu/pull/46), [#49](https://github.com/legion2000SR/Open-Shell-Menu/pull/49), [#50](https://github.com/legion2000SR/Open-Shell-Menu/pull/50), [#51](https://github.com/legion2000SR/Open-Shell-Menu/pull/51), [#52](https://github.com/legion2000SR/Open-Shell-Menu/pull/52), [#53](https://github.com/legion2000SR/Open-Shell-Menu/pull/53), [#54](https://github.com/legion2000SR/Open-Shell-Menu/pull/54), [#55](https://github.com/legion2000SR/Open-Shell-Menu/pull/55), [#56](https://github.com/legion2000SR/Open-Shell-Menu/pull/56), [#57](https://github.com/legion2000SR/Open-Shell-Menu/pull/57), [#58](https://github.com/legion2000SR/Open-Shell-Menu/pull/58), [#59](https://github.com/legion2000SR/Open-Shell-Menu/pull/59), [#60](https://github.com/legion2000SR/Open-Shell-Menu/pull/60), [#61](https://github.com/legion2000SR/Open-Shell-Menu/pull/61), [#62](https://github.com/legion2000SR/Open-Shell-Menu/pull/62) |
+| [v0.0.11](docs/DEVELOPMENT_HISTORY.md#v0011) | 8 | [#48](https://github.com/legion2000SR/Open-Shell-Menu/pull/48) |
+| [v0.0.10](docs/DEVELOPMENT_HISTORY.md#v0010) | 26 | [#47](https://github.com/legion2000SR/Open-Shell-Menu/pull/47) |
+| [v0.0.9](docs/DEVELOPMENT_HISTORY.md#v009) | 14 | [#44](https://github.com/legion2000SR/Open-Shell-Menu/pull/44) |
+| [v0.0.8](docs/DEVELOPMENT_HISTORY.md#v008) | 3 | [#42](https://github.com/legion2000SR/Open-Shell-Menu/pull/42) |
+| [v0.0.7](docs/DEVELOPMENT_HISTORY.md#v007) | 4 | [#41](https://github.com/legion2000SR/Open-Shell-Menu/pull/41) |
+| [v0.0.6](docs/DEVELOPMENT_HISTORY.md#v006) | 49 | [#39](https://github.com/legion2000SR/Open-Shell-Menu/pull/39), [#40](https://github.com/legion2000SR/Open-Shell-Menu/pull/40) |
+| [v0.0.5](docs/DEVELOPMENT_HISTORY.md#v005) | 34 | [#28](https://github.com/legion2000SR/Open-Shell-Menu/pull/28), [#29](https://github.com/legion2000SR/Open-Shell-Menu/pull/29), [#30](https://github.com/legion2000SR/Open-Shell-Menu/pull/30), [#31](https://github.com/legion2000SR/Open-Shell-Menu/pull/31), [#33](https://github.com/legion2000SR/Open-Shell-Menu/pull/33), [#36](https://github.com/legion2000SR/Open-Shell-Menu/pull/36), [#37](https://github.com/legion2000SR/Open-Shell-Menu/pull/37), [#38](https://github.com/legion2000SR/Open-Shell-Menu/pull/38) |
+| [v0.0.4](docs/DEVELOPMENT_HISTORY.md#v004) | 8 | [#27](https://github.com/legion2000SR/Open-Shell-Menu/pull/27) |
+| [v0.0.3](docs/DEVELOPMENT_HISTORY.md#v003) | 3 | [#26](https://github.com/legion2000SR/Open-Shell-Menu/pull/26) |
+| [v0.0.2](docs/DEVELOPMENT_HISTORY.md#v002) | 27 | [#21](https://github.com/legion2000SR/Open-Shell-Menu/pull/21), [#22](https://github.com/legion2000SR/Open-Shell-Menu/pull/22), [#23](https://github.com/legion2000SR/Open-Shell-Menu/pull/23), [#24](https://github.com/legion2000SR/Open-Shell-Menu/pull/24), [#25](https://github.com/legion2000SR/Open-Shell-Menu/pull/25) |
+| [v0.0.1](docs/DEVELOPMENT_HISTORY.md#v001) | 214 | [#5](https://github.com/legion2000SR/Open-Shell-Menu/pull/5), [#10](https://github.com/legion2000SR/Open-Shell-Menu/pull/10), [#11](https://github.com/legion2000SR/Open-Shell-Menu/pull/11), [#12](https://github.com/legion2000SR/Open-Shell-Menu/pull/12), [#13](https://github.com/legion2000SR/Open-Shell-Menu/pull/13), [#14](https://github.com/legion2000SR/Open-Shell-Menu/pull/14), [#15](https://github.com/legion2000SR/Open-Shell-Menu/pull/15), [#18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18), [#19](https://github.com/legion2000SR/Open-Shell-Menu/pull/19), [#20](https://github.com/legion2000SR/Open-Shell-Menu/pull/20) |
+
+Only the current beta remains on [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases). The source tags for v0.0.4 through v0.0.15 remain available. Closed, unmerged proposals are excluded from the shipped changes.
