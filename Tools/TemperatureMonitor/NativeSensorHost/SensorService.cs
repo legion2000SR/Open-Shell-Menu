@@ -101,7 +101,7 @@ internal sealed class SensorService : ServiceBase
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop))
         {
             var request = new byte[1];
-            var response = new byte[8];
+            var response = new byte[Indicator.Defaults.Length * 4];
             try
             {
                 while (!stop.IsCancellationRequested)
@@ -109,7 +109,7 @@ internal sealed class SensorService : ServiceBase
                     // The slowest tray refresh is 30 seconds. A disconnected
                     // tray ends the read immediately, even on process death.
                     deadline.CancelAfter(45000);
-                    if (await pipe.ReadAsync(request, deadline.Token) != 1 || request[0] is < 1 or > 3)
+                    if (await pipe.ReadAsync(request, deadline.Token) != 1 || !Indicator.ValidRequest(request[0]))
                         return;
                     SensorSnapshot sample;
                     lock (hardware)
@@ -117,9 +117,8 @@ internal sealed class SensorService : ServiceBase
                         stop.ThrowIfCancellationRequested();
                         sample = Sample(request[0]);
                     }
-                    BitConverter.TryWriteBytes(response.AsSpan(), sample.Cpu ?? float.NaN);
-                    BitConverter.TryWriteBytes(response.AsSpan(4), sample.Gpu ?? float.NaN);
-                    await pipe.WriteAsync(response, deadline.Token);
+                    int length = Indicator.Encode(sample, response, request[0]);
+                    await pipe.WriteAsync(response.AsMemory(0, length), deadline.Token);
                     await Task.Delay(500, stop);
                 }
             }
@@ -134,11 +133,11 @@ internal sealed class SensorService : ServiceBase
             if (computer == null || activeMask != mask)
             {
                 CloseComputer();
-                computer = new Computer { IsCpuEnabled = (mask & 1) != 0, IsGpuEnabled = (mask & 2) != 0 };
+                computer = new Computer { IsCpuEnabled = (mask & 1) != 0, IsGpuEnabled = (mask & 2) != 0, IsStorageEnabled = (mask & 4) != 0 };
                 computer.Open();
                 activeMask = mask;
             }
-            return recovery.Read(computer);
+            return recovery.Read(computer, mask >= 128);
         }
         catch { CloseComputer(); throw; }
     }

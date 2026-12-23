@@ -1,0 +1,95 @@
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+
+// Runs only on the existing sensor worker. Hardware shared by several
+// indicators is updated together. Publish each reading at its own cadence.
+internal sealed class IndicatorSampler
+{
+    private readonly long[] due = new long[Indicator.Defaults.Length];
+    private readonly float?[] values = new float?[Indicator.Defaults.Length];
+    private readonly Dictionary<string,(long Rx,long Tx,long Time)> previous = new();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatus
+    {
+        internal uint Length, Load;
+        internal ulong Total, Available, Page, FreePage, Virtual, FreeVirtual, Extended;
+    }
+    private static float? Memory()
+    {
+        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref status) ? status.Load : null;
+    }
+    private (float? Rx,float? Tx) Network(long now)
+    {
+        double rx = 0, tx = 0;
+        bool valid = false;
+        var seen = new HashSet<string>();
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                try
+                {
+                    var counters = adapter.GetIPStatistics();
+                    long read = counters.BytesReceived, sent = counters.BytesSent;
+                    seen.Add(adapter.Id);
+                    if (previous.TryGetValue(adapter.Id, out var last) && now > last.Time &&
+                        read >= last.Rx && sent >= last.Tx)
+                    {
+                        double factor = 1.0 / ((now - last.Time) * 1000.0);
+                        rx += (read - last.Rx) * factor;
+                        tx += (sent - last.Tx) * factor;
+                        valid = true;
+                    }
+                    previous[adapter.Id] = (read, sent, now);
+                }
+                catch (NetworkInformationException) { }
+            }
+            foreach (var id in previous.Keys.Where(k => !seen.Contains(k)).ToArray()) previous.Remove(id);
+        }
+        catch (Exception) { previous.Clear(); return (null,null); }
+        return valid ? ((float)rx,(float)tx) : (null,null);
+    }
+
+    internal void Reset() => Array.Clear(due);
+    internal SensorSnapshot Publish(MonitorOptions options, SensorSnapshot raw, long now,
+        int adaptiveDelay, out int delay)
+    {
+        var config = options.Indicators;
+        bool traffic = config[8].Enabled || config[9].Enabled;
+        if (!traffic) previous.Clear();
+        (float? Rx,float? Tx) network = default;
+        if ((config[8].Enabled && now >= due[8]) || (config[9].Enabled && now >= due[9]))
+            network = Network(now);
+        delay = Timeout.Infinite;
+        for (int i = 0; i < config.Length; i++)
+        {
+            var d = config[i];
+            if (!d.Enabled) { values[i] = null; due[i] = 0; continue; }
+            if (now >= due[i])
+            {
+                values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
+                int period = d.Period(options.RefreshSeconds);
+                if (i < 2 && d.Seconds == 0 && adaptiveDelay > 0 && !d.Warn(values[i])) period = adaptiveDelay;
+                due[i] = now + period;
+            }
+            int wait = (int)(due[i] - now);
+            delay = delay < 0 ? wait : Math.Min(delay, wait);
+        }
+        for (int i = 0; i < config.Length; i += 2)
+        {
+            bool first = config[i].Enabled && config[i].History;
+            bool second = config[i+1].Enabled && config[i+1].History;
+            if (first || second)
+                TemperatureHistory.Groups[i / 2].Record(now, first ? values[i] : null,
+                    second ? values[i+1] : null, delay);
+        }
+        return new SensorSnapshot(values[0], values[1], raw.CpuName, raw.GpuName)
+            { Metrics = config.Skip(2).Any(d => d.Enabled) ? (float?[])values.Clone() : null };
+    }
+}

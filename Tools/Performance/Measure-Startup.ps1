@@ -3,6 +3,8 @@
 param(
     [string]$Executable = "$env:ProgramFiles\LegionShell\StartMenu.exe",
     [switch]$CloseAfterTest,
+    [switch]$SignIn,
+    [switch]$FullSettings,
     [int]$TrayWaitSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -41,6 +43,9 @@ public static class MenuStartup {
 }
 $info = [Diagnostics.ProcessStartInfo]::new((Resolve-Path $Executable).Path)
 $info.UseShellExecute = $false
+if ($SignIn) { $info.Arguments = '-startup' }
+if ($FullSettings) { $info.EnvironmentVariables['LEGIONSHELL_PROFILE_FULL'] = '1' }
+else { $info.EnvironmentVariables.Remove('LEGIONSHELL_PROFILE_FULL') }
 $origin = [Diagnostics.Stopwatch]::GetTimestamp()
 $info.EnvironmentVariables['LEGIONSHELL_STARTUP_TICKS'] = "$origin"
 $controller = [Diagnostics.Process]::Start($info)

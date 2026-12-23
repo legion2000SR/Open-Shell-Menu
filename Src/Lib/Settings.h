@@ -106,7 +106,7 @@ enum {
 	SETTING_STATE_DISABLED=1,
 	SETTING_STATE_CHECKED=2,
 
-	SETTING_IMAGE_COLOR=13, // 10 blank images to use for custom colors
+	SETTING_IMAGE_COLOR=13, // 28 blank images for Start Menu, otherwise 10 to use for custom colors
 };
 
 enum TSettingsComponent
@@ -136,6 +136,8 @@ void SetSettingsDirty( void );
 void SelectSettingsTab( int tab, bool bAdvanced, const CSetting *pSelect );
 void UpdateSettings( void ); // implemented by the user
 void UpgradeSettings( bool bShared ); // implemented by the user (called when converting 3.0 settings to 4.0)
+// The Start menu can commit the current edits without ending the session.
+enum { SETTINGS_APPLY=1012 };
 void ClosingSettings( HWND hWnd, int flags, int command ); // implemented by the user
 void SettingChangedCallback( const CSetting *pSetting ); // implemented by the user
 bool IsSettingsMessage( MSG *msg );

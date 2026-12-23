@@ -2,6 +2,34 @@ using System.Windows.Forms;
 using System.Security.Principal;
 using LibreHardwareMonitor.Hardware;
 
+// Shell tools have their own short-lived STA and never start sensor polling.
+if (args is ["--folder-menu"] or ["--verify-taskbar-tools"])
+{
+    string mode = args[0];
+    var toolsThread = new Thread(() =>
+    {
+        try
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (mode == "--verify-taskbar-tools")
+                Environment.ExitCode = TaskbarFolders.Verify() && TaskbarLayout.Verify() ? 0 : 1;
+            else TaskbarFolders.Show();
+        }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("Taskbar tools: " + error);
+            if (mode != "--verify-taskbar-tools") MessageBox.Show(error.Message,"LegionShell");
+            Environment.ExitCode = 1;
+        }
+    });
+    toolsThread.SetApartmentState(ApartmentState.STA);
+    toolsThread.Start();
+    toolsThread.Join();
+    return;
+}
+
 if (args is ["--sensor-service"])
 {
     System.ServiceProcess.ServiceBase.Run(new SensorService());
@@ -111,7 +139,7 @@ if (args.Contains("--verify-system-info-copy", StringComparer.OrdinalIgnoreCase)
     bool passed = false;
     var testThread = new Thread(() =>
     {
-        try { passed = SystemInformationForm.VerifySelectedTabCopy() && TemperatureHistory.Verify(); }
+        try { passed = SystemInformationForm.VerifySelectedTabCopy() && TemperatureHistory.Verify() && Indicator.Verify(); }
         catch (Exception error) { TemperatureDiagnostics.Log("Tab copy regression: " + error); }
     });
     testThread.SetApartmentState(ApartmentState.STA);
@@ -450,6 +478,8 @@ else
 
 internal sealed record SensorSnapshot(float? Cpu, float? Gpu, string CpuName, string GpuName)
 {
+    internal float?[]? Metrics { get; init; }
+    internal float? At(int i) => i switch { 0 => Cpu, 1 => Gpu, _ => Metrics?[i] };
     public static readonly SensorSnapshot Unavailable = new(null, null, "CPU", "GPU");
 }
 
@@ -462,11 +492,14 @@ internal static class SensorReader
         "Core Average", "Package"
     };
 
-    public static SensorSnapshot Read(Computer computer)
+    public static SensorSnapshot Read(Computer computer, bool extended = false)
     {
         float? cpu = null, gpu = null;
         string cpuName = "CPU", gpuName = "GPU";
         int gpuPriority = -1;
+        IHardware? mainGpu = null, mainCpu = null;
+        float? drive = null;
+        int prioritySeen = -1;
 
         foreach (var hardware in computer.Hardware)
         {
@@ -477,9 +510,11 @@ internal static class SensorReader
             {
                 // Search both root CPU sensors and nested CPU hardware objects.
                 // Some backends expose package temperature only in SubHardware.
+                mainCpu ??= hardware;
                 var candidate = SelectCpu(hardware);
                 if (candidate.Value.HasValue && !cpu.HasValue)
                 {
+                    mainCpu = hardware;
                     cpu = candidate.Value;
                     cpuName = hardware.Name + " - " + candidate.SensorName;
                 }
@@ -490,15 +525,51 @@ internal static class SensorReader
                 var candidate = Select(EnumerateSensors(hardware, 0),
                     "GPU Core", "GPU Temperature", "GPU Package");
                 int priority = hardware.HardwareType == HardwareType.GpuIntel ? 1 : 2;
+                if (priority > prioritySeen)
+                {
+                    mainGpu = hardware;
+                    prioritySeen = priority;
+                }
                 if (candidate.HasValue && priority > gpuPriority)
                 {
                     gpu = candidate;
+                    mainGpu = hardware;
                     gpuPriority = priority;
                     gpuName = hardware.Name;
                 }
             }
+            else if (extended && hardware.HardwareType == HardwareType.Storage)
+            {
+                foreach (var sensor in hardware.Sensors)
+                    if (sensor.SensorType == SensorType.Temperature && sensor.Value is float t &&
+                        t is >= 0 and <= 150 && (!drive.HasValue || t > drive)) drive = t;
+            }
         }
-        return new SensorSnapshot(cpu, gpu, cpuName, gpuName);
+        var result = new SensorSnapshot(cpu, gpu, cpuName, gpuName);
+        if (!extended) return result;
+        static float? Find(IHardware? device, SensorType type, params string[] names)
+        {
+            if (device == null) return null;
+            var sensors = device.Sensors;
+            foreach (string name in names)
+                foreach (var sensor in sensors)
+                    if (sensor.SensorType == type && (name == "*" || sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) &&
+                        sensor.Value is float v && float.IsFinite(v) && v >= 0 && (type != SensorType.Load || v <= 100))
+                        return v;
+            return null;
+        }
+        var values = new float?[Indicator.Defaults.Length];
+        values[2] = Find(mainCpu, SensorType.Load, "CPU Total");
+        values[3] = Find(mainGpu, SensorType.Load, "GPU Core", "GPU D3D 3D", "D3D 3D");
+        values[5] = Find(mainGpu, SensorType.Load, "GPU Memory");
+        if (!values[5].HasValue && Find(mainGpu, SensorType.Data, "GPU Memory Total") is float total && total > 0 &&
+            Find(mainGpu, SensorType.Data, "GPU Memory Used") is float used && used <= total)
+            values[5] = 100 * used / total;
+        values[6] = Find(mainCpu, SensorType.Power, "CPU Package", "Package", "CPU Package Power");
+        values[7] = Find(mainGpu, SensorType.Power, "GPU Package", "GPU Power", "GPU PPT");
+        values[10] = Find(mainGpu, SensorType.Fan, "*");
+        values[11] = drive;
+        return result with { Metrics = values };
     }
 
     private static void UpdateSubHardware(IHardware hardware)

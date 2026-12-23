@@ -252,7 +252,7 @@ jobs:
           output-artifact-directory: 'Src/Setup/Output/'
 
       - name: Set up .NET for bundled sensor monitor
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
 
@@ -751,6 +751,8 @@ jobs:
             Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
           }
 
+          & ./Tools/Performance/Test-SettingsApply.ps1 -Executable (Join-Path $appFolder 'StartMenu.exe')
+
           # Exercise real HWND identities and rejected stale acknowledgements
           # in a private message-only fixture, without stopping Explorer.
           $recoveryCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-explorer-recovery' -Wait -PassThru
@@ -827,6 +829,10 @@ jobs:
           }
           $shell = New-Object -ComObject WScript.Shell
           try {
+            $folderLink = $shell.CreateShortcut((Join-Path $commonPrograms 'LegionShell\Taskbar Folders (LegionShell).lnk'))
+            if ($folderLink.TargetPath -ne $sensor -or $folderLink.Arguments -ne '--folder-menu') {
+              throw 'Taskbar Folders shortcut missing or invalid'
+            }
             $shortcut = $shell.CreateShortcut($shortcutPath)
             if ($shortcut.TargetPath -ne $sensor -or $shortcut.Arguments -ne '--system-info') {
               throw "System Information installed shortcut has wrong target or arguments"
@@ -874,9 +880,44 @@ jobs:
           if (Get-Service LegionShellSensors -ErrorAction SilentlyContinue) { throw 'Monitor removal left its service behind' }
           if (Test-Path (Join-Path $appFolder 'PawnIO_setup.exe')) { throw 'Monitor payload still installed' }
           if ((Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').TemperatureMonitorInstalled) { throw 'Tray startup still enabled' }
+          Invoke-SensorCommand '--verify-taskbar-tools'
+          Write-Host 'TASKBAR FOLDERS EXPANSION AND LAYOUT VERIFIED WITHOUT MONITOR'
           Invoke-SensorCommand '--verify-system-info-gpus'
           Write-Host 'OPTIONAL MONITOR REMOVAL AND SYSTEM INFORMATION VERIFIED'
           Test-InstalledMenu 'monitor removed'
+
+          # Check the full settings path as well as the small sign-in reader.
+          $exe = Join-Path $appFolder 'StartMenu.exe'
+          function Check-StartupOptions {
+            $check = Start-Process $exe -ArgumentList '--verify-startup-options' -PassThru
+            if (!$check.WaitForExit(15000) -or $check.ExitCode -ne 0) { throw 'Startup settings differ from full loader' }
+          }
+          Check-StartupOptions
+          $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\OpenShell\StartMenu\Settings')
+          $saved = @{}
+          foreach ($name in 'AutoStart','AutoStartDelay') { $saved[$name] = $key.GetValue($name) }
+          try {
+            $key.SetValue('AutoStart', 0)
+            $key.SetValue('AutoStartDelay', 125)
+            Check-StartupOptions
+            $disabled = Start-Process $exe -ArgumentList '-startup' -PassThru
+            if (!$disabled.WaitForExit(5000) -or $disabled.ExitCode -ne 0) { throw 'Disabled AutoStart ignored' }
+            $key.SetValue('AutoStart', 1)
+            $key.SetValue('AutoStartDelay', 0)
+            Check-StartupOptions
+            Write-Host 'STARTUP OPTIONS AND DISABLED AUTOSTART VERIFIED'
+            # Alternate full and focused loads after removing the tray feature.
+            foreach ($full in @($true,$false,$false,$true,$true,$false)) {
+              $timing = & ./Tools/Performance/Measure-Startup.ps1 -Executable $exe -SignIn -FullSettings:$full -CloseAfterTest
+              Write-Host "STARTUP COMPARISON full=$full $($timing | ConvertTo-Json -Compress)"
+            }
+          } finally {
+            foreach ($name in $saved.Keys) {
+              if ($null -eq $saved[$name]) { $key.DeleteValue($name, $false) }
+              else { $key.SetValue($name, $saved[$name]) }
+            }
+            $key.Dispose()
+          }
 
       - name: Upload symbols
         uses: actions/upload-artifact@v7

@@ -2161,11 +2161,17 @@ void CMenuContainer::ActivateItem( int index, TActivateType type, const POINT *p
 					InsertMenu(menu,insertBefore++,MF_BYPOSITION|MF_STRING,CMD_PIN,FindTranslation(L"JumpList.Pin",L"P&in to this list"));
 					InsertMenu(menu,insertBefore++,MF_BYPOSITION|MF_STRING,CMD_DELETEMRU,FindTranslation(L"JumpList.Remove",L"Remove &from this list"));
 				}
-				if (n>0)
+				wchar_t target[MAX_PATH];
+				bool fileActions=GetSettingBool(L"EnhancedJumpLists") && pItemPidl1 &&
+					SHGetPathFromIDList(pItemPidl1,target) && target[0];
+				if (n>0 || fileActions)
 				{
 					InsertMenu(menu,insertBefore++,MF_BYPOSITION|MF_SEPARATOR,0,0);
+					if (fileActions)
+						InsertMenu(menu,insertBefore++,MF_BYPOSITION|MF_STRING,CMD_JUMP_COPY_PATH,FindTranslation(L"JumpList.CopyPath",L"&Copy path"));
 					if (GetSettingBool(L"EnableExplorer"))
-						InsertMenu(menu,insertBefore++,MF_BYPOSITION|MF_STRING,CMD_EXPLORE,FindTranslation(L"Menu.Explore",L"&Explore"));
+						InsertMenu(menu,insertBefore++,MF_BYPOSITION|MF_STRING,CMD_EXPLORE,fileActions?
+							FindTranslation(L"JumpList.Location",L"Open file &location"):FindTranslation(L"Menu.Explore",L"&Explore"));
 				}
 			}
 		}
@@ -2562,6 +2568,30 @@ void CMenuContainer::ActivateItem( int index, TActivateType type, const POINT *p
 		if (res==CMD_OPEN)
 		{
 			ExecuteJumpItem(s_JumpAppInfo,jumpItem,g_OwnerWindow);
+		}
+		else if (res==CMD_JUMP_COPY_PATH)
+		{
+			wchar_t target[MAX_PATH];
+			if (pItemPidl1 && SHGetPathFromIDList(pItemPidl1,target) && target[0])
+			{
+				size_t bytes=(wcslen(target)+1)*sizeof(wchar_t);
+				HGLOBAL data=GlobalAlloc(GMEM_MOVEABLE,bytes);
+				if (data)
+				{
+					void *dst=GlobalLock(data);
+					if (dst)
+					{
+						memcpy(dst,target,bytes);
+						GlobalUnlock(data);
+						if (::OpenClipboard(g_OwnerWindow))
+						{
+							if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,data)) data=NULL;
+							CloseClipboard();
+						}
+					}
+					if (data) GlobalFree(data);
+				}
+			}
 		}
 		else if (res==CMD_PIN)
 		{

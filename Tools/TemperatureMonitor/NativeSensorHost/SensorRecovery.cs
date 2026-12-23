@@ -29,9 +29,9 @@ internal sealed class SensorRecovery
 
     private readonly Channel cpu = new(), gpu = new();
 
-    internal SensorSnapshot Read(Computer computer)
+    internal SensorSnapshot Read(Computer computer, bool extended = false)
     {
-        var sample = SensorReader.Read(computer);
+        var sample = SensorReader.Read(computer, extended);
         long now = Environment.TickCount64;
         bool refreshCpu = cpu.NeedsProbe(computer.IsCpuEnabled, sample.Cpu.HasValue, now);
         bool refreshGpu = gpu.NeedsProbe(computer.IsGpuEnabled, sample.Gpu.HasValue, now);

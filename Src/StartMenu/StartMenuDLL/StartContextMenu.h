@@ -27,6 +27,8 @@ namespace StartContext
 		CMD_COMMAND_PROMPT_ADMIN,
 		CMD_POWERSHELL,
 		CMD_POWERSHELL_ADMIN,
+		CMD_TASKBAR_FOLDERS,
+		CMD_TASKBAR_LAYOUT,
 	};
 
 
@@ -41,6 +43,8 @@ namespace StartContext
 	{
 		switch (command)
 		{
+			case CMD_TASKBAR_FOLDERS: return 0xE8B7;
+			case CMD_TASKBAR_LAYOUT: return 0xE9E9;
 			case CMD_SETTINGS: return 0xE713;
 			case CMD_HELP: return 0xE897;
 			case CMD_EXIT: return 0xE8BB;

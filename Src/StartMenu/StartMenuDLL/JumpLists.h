@@ -51,6 +51,34 @@ struct CJumpList
 	std::vector<CJumpGroup> groups;
 
 	void Clear( void ) { groups.clear(); }
+
+	// Keep shell indices intact for pin/unpin, drag and activation.
+	std::vector<int> DisplayOrder( bool enhanced ) const
+	{
+		std::vector<int> order;
+		order.reserve(groups.size());
+		for (int pass=0;pass<(enhanced?3:1);++pass)
+			for (int i=0;i<(int)groups.size();++i)
+			{
+				const CJumpGroup &g=groups[i];
+				if (g.bHidden) continue;
+				int priority=g.type==CJumpGroup::TYPE_PINNED?0:g.type==CJumpGroup::TYPE_TASKS?1:2;
+				if (!enhanced || priority==pass) order.push_back(i);
+			}
+		return order;
+	}
+
+	static bool VerifyDisplayOrder()
+	{
+		CJumpList list;
+		list.groups.resize(5);
+		list.groups[1].type=CJumpGroup::TYPE_PINNED;
+		list.groups[2].bHidden=true;
+		list.groups[3].type=CJumpGroup::TYPE_TASKS;
+		return list.DisplayOrder(false)==std::vector<int>({0,1,3,4}) &&
+			list.DisplayOrder(true)==std::vector<int>({1,3,0,4}) &&
+			list.groups[0].type==CJumpGroup::TYPE_RECENT;
+	}
 };
 
 // Returns the jumplist for the given shortcut

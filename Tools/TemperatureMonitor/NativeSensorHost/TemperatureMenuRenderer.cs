@@ -95,9 +95,9 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         // CPU/GPU switches should continue using their checkbox glyphs.
         if (string.Equals(text, "Monitor Options", StringComparison.OrdinalIgnoreCase))
             return CommandGlyph.Sliders;
-        if (string.Equals(text, "Disable Temperature Monitor", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(text, "Disable Hardware Monitor", StringComparison.OrdinalIgnoreCase))
             return CommandGlyph.DisablePower;
-        if (string.Equals(text, "Enable Temperature Monitor", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(text, "Enable Hardware Monitor", StringComparison.OrdinalIgnoreCase))
             return CommandGlyph.EnablePower;
         return CommandGlyph.None;
     }
@@ -154,8 +154,8 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
     internal static bool VerifyCommandGlyphs()
     {
         if (GlyphFor("Monitor options") != CommandGlyph.Sliders ||
-            GlyphFor("Disable Temperature Monitor") != CommandGlyph.DisablePower ||
-            GlyphFor("Enable Temperature Monitor") != CommandGlyph.EnablePower ||
+            GlyphFor("Disable Hardware Monitor") != CommandGlyph.DisablePower ||
+            GlyphFor("Enable Hardware Monitor") != CommandGlyph.EnablePower ||
             GlyphFor("Show CPU temperature") != CommandGlyph.None ||
             GlyphFor("Show GPU temperature") != CommandGlyph.None) return false;
 
@@ -191,6 +191,7 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         var item = e.Item;
         e.TextColor = item.Enabled ? ink : muted;
         base.OnRenderItemText(e);
+        if (item.Image != null) return;
         int margin = Px(item, 30);
         int left = item.RightToLeft == RightToLeft.Yes ? item.Width - margin : 0;
         var bounds = new Rectangle(left, 0, margin, item.Height);
@@ -204,13 +205,14 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         bool active = item is ToolStripMenuItem { Checked: true };
         string glyph = active ? "\uE73E" : item.Text switch
         {
+            "Show indicators" => "\uE9D2",
             "Show Window" => "\uE8A7",
             "Restore missing CPU icon" => "\uE7A7",
             "Refresh temperature tray icons" => "\uE72C",
             "Set up CPU sensor access (PawnIO)..." or
             "Run as Administrator" => "\uEA18",
             "System Information..." => "\uE946",
-            "Temperature History..." => "\uE9D9",
+            "Temperature History..." or "Performance History..." => "\uE9D9",
             "LegionShell Settings" => "\uE713",
             _ => "\uE739"
         };

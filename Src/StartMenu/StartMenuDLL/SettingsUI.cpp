@@ -4315,6 +4315,7 @@ CSetting g_Settings[]={
 		{L"Digits",CSetting::TYPE_RADIO,IDS_KEY_DIGITS,IDS_KEY_DIGITS_TIP,0,0,L"RecentPrograms"},
 		{L"HiddenDigits",CSetting::TYPE_RADIO,IDS_KEY_HIDDEN,IDS_KEY_HIDDEN_TIP,0,0,L"RecentPrograms"},
 	{L"EnableJumplists",CSetting::TYPE_BOOL,IDS_JUMPLISTS,IDS_JUMPLISTS_TIP,1},
+	{L"EnhancedJumpLists",CSetting::TYPE_BOOL,IDS_LS_JUMP_ENHANCED,IDS_LS_JUMP_ENHANCED_TIP,0,0,L"EnableJumplists",L"EnableJumplists"},
 	{L"MaxJumplists",CSetting::TYPE_INT,IDS_MAX_JUMPLISTS,IDS_MAX_JUMPLISTS_TIP,10,0,L"EnableJumplists",L"EnableJumplists"},
 	{L"JumplistKeys",CSetting::TYPE_INT,IDS_JUMPLIST_KEYS,IDS_JUMPLISTS_KEY_TIP,0,0,L"EnableJumplists",L"EnableJumplists"},
 		{L"Select",CSetting::TYPE_RADIO,IDS_KEY_SELECT,IDS_KEY_SELECT_TIP,0,0,L"EnableJumplists"},
@@ -4484,6 +4485,14 @@ CSetting g_Settings[]={
 	{L"StartButtonText",CSetting::TYPE_STRING,IDS_BUTTON_TEXT,IDS_BUTTON_TEXT_TIP,L"$Menu.Start",0,L"#StartButtonType=1",L"ClasicButton"},
 
 {L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
+	{L"FolderMenuIconSize",CSetting::TYPE_INT,IDS_LS_FOLDER_ICON,IDS_LS_FOLDER_ICON_TIP,24,CSetting::FLAG_BASIC,L"EnableExplorer"},
+	{L"FolderMenuSpacing",CSetting::TYPE_INT,IDS_LS_FOLDER_GAP,IDS_LS_FOLDER_GAP_TIP,4,CSetting::FLAG_BASIC,L"EnableExplorer"},
+	{L"WindowsButtonMode",CSetting::TYPE_INT,IDS_LS_WIN_BUTTONS,IDS_LS_WIN_BUTTONS_TIP,0,CSetting::FLAG_BASIC|CSetting::FLAG_NOSAVE},
+		{L"WindowsDefaultButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_DEFAULT,IDS_LS_WIN_BUTTONS_TIP},
+		{L"WindowsSmallButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_SMALL,IDS_LS_WIN_BUTTONS_TIP},
+		{L"WindowsNormalButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_NORMAL,IDS_LS_WIN_BUTTONS_TIP},
+		{L"WindowsAutoButtons",CSetting::TYPE_RADIO,IDS_LS_WIN_AUTO,IDS_LS_WIN_BUTTONS_TIP},
 	{L"TaskbarTintEnabled",CSetting::TYPE_BOOL,IDS_LS_TINT_0,IDS_LS_TINT_1,0,CSetting::FLAG_CALLBACK},
 	{L"TaskbarWindowOpacity",CSetting::TYPE_INT,IDS_LS_TINT_2,IDS_LS_TINT_3,100,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
 	{L"TaskbarTintColor",CSetting::TYPE_COLOR,IDS_LS_TINT_4,IDS_LS_TINT_5,0xAC5018,CSetting::FLAG_CALLBACK,L"TaskbarTintEnabled",L"TaskbarTintEnabled"},
@@ -4535,6 +4544,75 @@ CSetting g_Settings[]={
     {L"TempGpuNumberColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_GPU_COLOR,IDS_TEMP_MONITOR_GPU_COLOR_TIP,0x14FF39,CSetting::FLAG_BASIC|(3<<24),L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempWarningColor",CSetting::TYPE_COLOR,IDS_TEMP_MONITOR_ALERT,IDS_TEMP_MONITOR_ALERT_TIP,0x6060FF,(4<<24),L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowTooltip",CSetting::TYPE_BOOL,IDS_TEMP_MONITOR_TOOLTIP,IDS_TEMP_MONITOR_TOOLTIP_TIP,1,0,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"HardwareNotify",CSetting::TYPE_BOOL,IDS_HW_HARDWARENOTIFY,IDS_HW_HARDWARENOTIFY_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowCpuLoad",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWCPULOAD,IDS_HW_TEMPSHOWCPULOAD_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowGpuLoad",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWGPULOAD,IDS_HW_TEMPSHOWGPULOAD_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowRam",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWRAM,IDS_HW_TEMPSHOWRAM_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowVram",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWVRAM,IDS_HW_TEMPSHOWVRAM_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowCpuPower",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWCPUPOWER,IDS_HW_TEMPSHOWCPUPOWER_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowGpuPower",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWGPUPOWER,IDS_HW_TEMPSHOWGPUPOWER_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowDownload",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWDOWNLOAD,IDS_HW_TEMPSHOWDOWNLOAD_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowUpload",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWUPLOAD,IDS_HW_TEMPSHOWUPLOAD_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowFan",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWFAN,IDS_HW_TEMPSHOWFAN_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowDrive",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWDRIVE,IDS_HW_TEMPSHOWDRIVE_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"HardwareCpuSeconds",CSetting::TYPE_INT,IDS_HW_HARDWARECPUSECONDS,IDS_HW_HARDWARECPUSECONDS_TIP,0,0,L"TempShowCpu",L"TempShowCpu"},
+    {L"HardwareCpuLimit",CSetting::TYPE_INT,IDS_HW_HARDWARECPULIMIT,IDS_HW_HARDWARECPULIMIT_TIP,-1,0,L"TempShowCpu",L"TempShowCpu"},
+    {L"HardwareCpuAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPUALERT,IDS_HW_HARDWARECPUALERT_TIP,0x6060FF,(6<<24),L"TempShowCpu",L"TempShowCpu"},
+    {L"HardwareCpuHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWARECPUHISTORY,IDS_HW_HARDWARECPUHISTORY_TIP,1,0,L"TempShowCpu",L"TempShowCpu"},
+    {L"HardwareGpuSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREGPUSECONDS,IDS_HW_HARDWAREGPUSECONDS_TIP,0,0,L"TempShowGpu",L"TempShowGpu"},
+    {L"HardwareGpuLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREGPULIMIT,IDS_HW_HARDWAREGPULIMIT_TIP,-1,0,L"TempShowGpu",L"TempShowGpu"},
+    {L"HardwareGpuAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREGPUALERT,IDS_HW_HARDWAREGPUALERT_TIP,0x6060FF,(7<<24),L"TempShowGpu",L"TempShowGpu"},
+    {L"HardwareGpuHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREGPUHISTORY,IDS_HW_HARDWAREGPUHISTORY_TIP,1,0,L"TempShowGpu",L"TempShowGpu"},
+    {L"HardwareCpuLoadColor",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPULOADCOLOR,IDS_HW_HARDWARECPULOADCOLOR_TIP,0x3399ff,(8<<24),L"TempShowCpuLoad",L"TempShowCpuLoad"},
+    {L"HardwareCpuLoadSeconds",CSetting::TYPE_INT,IDS_HW_HARDWARECPULOADSECONDS,IDS_HW_HARDWARECPULOADSECONDS_TIP,0,0,L"TempShowCpuLoad",L"TempShowCpuLoad"},
+    {L"HardwareCpuLoadLimit",CSetting::TYPE_INT,IDS_HW_HARDWARECPULOADLIMIT,IDS_HW_HARDWARECPULOADLIMIT_TIP,95,0,L"TempShowCpuLoad",L"TempShowCpuLoad"},
+    {L"HardwareCpuLoadAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPULOADALERT,IDS_HW_HARDWARECPULOADALERT_TIP,0x6060FF,(9<<24),L"TempShowCpuLoad",L"TempShowCpuLoad"},
+    {L"HardwareCpuLoadHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWARECPULOADHISTORY,IDS_HW_HARDWARECPULOADHISTORY_TIP,1,0,L"TempShowCpuLoad",L"TempShowCpuLoad"},
+    {L"HardwareGpuLoadColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREGPULOADCOLOR,IDS_HW_HARDWAREGPULOADCOLOR_TIP,0xff88cc,(10<<24),L"TempShowGpuLoad",L"TempShowGpuLoad"},
+    {L"HardwareGpuLoadSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREGPULOADSECONDS,IDS_HW_HARDWAREGPULOADSECONDS_TIP,0,0,L"TempShowGpuLoad",L"TempShowGpuLoad"},
+    {L"HardwareGpuLoadLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREGPULOADLIMIT,IDS_HW_HARDWAREGPULOADLIMIT_TIP,95,0,L"TempShowGpuLoad",L"TempShowGpuLoad"},
+    {L"HardwareGpuLoadAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREGPULOADALERT,IDS_HW_HARDWAREGPULOADALERT_TIP,0x6060FF,(11<<24),L"TempShowGpuLoad",L"TempShowGpuLoad"},
+    {L"HardwareGpuLoadHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREGPULOADHISTORY,IDS_HW_HARDWAREGPULOADHISTORY_TIP,1,0,L"TempShowGpuLoad",L"TempShowGpuLoad"},
+    {L"HardwareRamColor",CSetting::TYPE_COLOR,IDS_HW_HARDWARERAMCOLOR,IDS_HW_HARDWARERAMCOLOR_TIP,0x33ddff,(12<<24),L"TempShowRam",L"TempShowRam"},
+    {L"HardwareRamSeconds",CSetting::TYPE_INT,IDS_HW_HARDWARERAMSECONDS,IDS_HW_HARDWARERAMSECONDS_TIP,0,0,L"TempShowRam",L"TempShowRam"},
+    {L"HardwareRamLimit",CSetting::TYPE_INT,IDS_HW_HARDWARERAMLIMIT,IDS_HW_HARDWARERAMLIMIT_TIP,90,0,L"TempShowRam",L"TempShowRam"},
+    {L"HardwareRamAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWARERAMALERT,IDS_HW_HARDWARERAMALERT_TIP,0x6060FF,(13<<24),L"TempShowRam",L"TempShowRam"},
+    {L"HardwareRamHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWARERAMHISTORY,IDS_HW_HARDWARERAMHISTORY_TIP,1,0,L"TempShowRam",L"TempShowRam"},
+    {L"HardwareVramColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREVRAMCOLOR,IDS_HW_HARDWAREVRAMCOLOR_TIP,0x99ee44,(14<<24),L"TempShowVram",L"TempShowVram"},
+    {L"HardwareVramSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREVRAMSECONDS,IDS_HW_HARDWAREVRAMSECONDS_TIP,0,0,L"TempShowVram",L"TempShowVram"},
+    {L"HardwareVramLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREVRAMLIMIT,IDS_HW_HARDWAREVRAMLIMIT_TIP,90,0,L"TempShowVram",L"TempShowVram"},
+    {L"HardwareVramAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREVRAMALERT,IDS_HW_HARDWAREVRAMALERT_TIP,0x6060FF,(15<<24),L"TempShowVram",L"TempShowVram"},
+    {L"HardwareVramHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREVRAMHISTORY,IDS_HW_HARDWAREVRAMHISTORY_TIP,1,0,L"TempShowVram",L"TempShowVram"},
+    {L"HardwareCpuPowerColor",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPUPOWERCOLOR,IDS_HW_HARDWARECPUPOWERCOLOR_TIP,0x6688ff,(16<<24),L"TempShowCpuPower",L"TempShowCpuPower"},
+    {L"HardwareCpuPowerSeconds",CSetting::TYPE_INT,IDS_HW_HARDWARECPUPOWERSECONDS,IDS_HW_HARDWARECPUPOWERSECONDS_TIP,0,0,L"TempShowCpuPower",L"TempShowCpuPower"},
+    {L"HardwareCpuPowerLimit",CSetting::TYPE_INT,IDS_HW_HARDWARECPUPOWERLIMIT,IDS_HW_HARDWARECPUPOWERLIMIT_TIP,0,0,L"TempShowCpuPower",L"TempShowCpuPower"},
+    {L"HardwareCpuPowerAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPUPOWERALERT,IDS_HW_HARDWARECPUPOWERALERT_TIP,0x6060FF,(17<<24),L"TempShowCpuPower",L"TempShowCpuPower"},
+    {L"HardwareCpuPowerHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWARECPUPOWERHISTORY,IDS_HW_HARDWARECPUPOWERHISTORY_TIP,1,0,L"TempShowCpuPower",L"TempShowCpuPower"},
+    {L"HardwareGpuPowerColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREGPUPOWERCOLOR,IDS_HW_HARDWAREGPUPOWERCOLOR_TIP,0x7777ff,(18<<24),L"TempShowGpuPower",L"TempShowGpuPower"},
+    {L"HardwareGpuPowerSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREGPUPOWERSECONDS,IDS_HW_HARDWAREGPUPOWERSECONDS_TIP,0,0,L"TempShowGpuPower",L"TempShowGpuPower"},
+    {L"HardwareGpuPowerLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREGPUPOWERLIMIT,IDS_HW_HARDWAREGPUPOWERLIMIT_TIP,0,0,L"TempShowGpuPower",L"TempShowGpuPower"},
+    {L"HardwareGpuPowerAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREGPUPOWERALERT,IDS_HW_HARDWAREGPUPOWERALERT_TIP,0x6060FF,(19<<24),L"TempShowGpuPower",L"TempShowGpuPower"},
+    {L"HardwareGpuPowerHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREGPUPOWERHISTORY,IDS_HW_HARDWAREGPUPOWERHISTORY_TIP,1,0,L"TempShowGpuPower",L"TempShowGpuPower"},
+    {L"HardwareDownloadColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDOWNLOADCOLOR,IDS_HW_HARDWAREDOWNLOADCOLOR_TIP,0xffcc55,(20<<24),L"TempShowDownload",L"TempShowDownload"},
+    {L"HardwareDownloadSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREDOWNLOADSECONDS,IDS_HW_HARDWAREDOWNLOADSECONDS_TIP,0,0,L"TempShowDownload",L"TempShowDownload"},
+    {L"HardwareDownloadLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREDOWNLOADLIMIT,IDS_HW_HARDWAREDOWNLOADLIMIT_TIP,0,0,L"TempShowDownload",L"TempShowDownload"},
+    {L"HardwareDownloadAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDOWNLOADALERT,IDS_HW_HARDWAREDOWNLOADALERT_TIP,0x6060FF,(21<<24),L"TempShowDownload",L"TempShowDownload"},
+    {L"HardwareDownloadHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREDOWNLOADHISTORY,IDS_HW_HARDWAREDOWNLOADHISTORY_TIP,1,0,L"TempShowDownload",L"TempShowDownload"},
+    {L"HardwareUploadColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREUPLOADCOLOR,IDS_HW_HARDWAREUPLOADCOLOR_TIP,0xff99ee,(22<<24),L"TempShowUpload",L"TempShowUpload"},
+    {L"HardwareUploadSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREUPLOADSECONDS,IDS_HW_HARDWAREUPLOADSECONDS_TIP,0,0,L"TempShowUpload",L"TempShowUpload"},
+    {L"HardwareUploadLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREUPLOADLIMIT,IDS_HW_HARDWAREUPLOADLIMIT_TIP,0,0,L"TempShowUpload",L"TempShowUpload"},
+    {L"HardwareUploadAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREUPLOADALERT,IDS_HW_HARDWAREUPLOADALERT_TIP,0x6060FF,(23<<24),L"TempShowUpload",L"TempShowUpload"},
+    {L"HardwareUploadHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREUPLOADHISTORY,IDS_HW_HARDWAREUPLOADHISTORY_TIP,1,0,L"TempShowUpload",L"TempShowUpload"},
+    {L"HardwareFanColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREFANCOLOR,IDS_HW_HARDWAREFANCOLOR_TIP,0xffffff,(24<<24),L"TempShowFan",L"TempShowFan"},
+    {L"HardwareFanSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREFANSECONDS,IDS_HW_HARDWAREFANSECONDS_TIP,0,0,L"TempShowFan",L"TempShowFan"},
+    {L"HardwareFanLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREFANLIMIT,IDS_HW_HARDWAREFANLIMIT_TIP,0,0,L"TempShowFan",L"TempShowFan"},
+    {L"HardwareFanAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREFANALERT,IDS_HW_HARDWAREFANALERT_TIP,0x6060FF,(25<<24),L"TempShowFan",L"TempShowFan"},
+    {L"HardwareFanHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREFANHISTORY,IDS_HW_HARDWAREFANHISTORY_TIP,1,0,L"TempShowFan",L"TempShowFan"},
+    {L"HardwareDriveColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDRIVECOLOR,IDS_HW_HARDWAREDRIVECOLOR_TIP,0x55ddff,(26<<24),L"TempShowDrive",L"TempShowDrive"},
+    {L"HardwareDriveSeconds",CSetting::TYPE_INT,IDS_HW_HARDWAREDRIVESECONDS,IDS_HW_HARDWAREDRIVESECONDS_TIP,0,0,L"TempShowDrive",L"TempShowDrive"},
+    {L"HardwareDriveLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREDRIVELIMIT,IDS_HW_HARDWAREDRIVELIMIT_TIP,70,0,L"TempShowDrive",L"TempShowDrive"},
+    {L"HardwareDriveAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDRIVEALERT,IDS_HW_HARDWAREDRIVEALERT_TIP,0x6060FF,(27<<24),L"TempShowDrive",L"TempShowDrive"},
+    {L"HardwareDriveHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREDRIVEHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowDrive",L"TempShowDrive"},
 
 {L"Metro",CSetting::TYPE_GROUP,IDS_METRO_SETTINGS},
 	{L"SkipMetro",CSetting::TYPE_BOOL,IDS_SKIP_METRO,IDS_SKIP_METRO_TIP,1,CSetting::FLAG_BASIC},
@@ -5158,12 +5236,60 @@ static void UpdateButtons( bool bForce )
 	StoreButtonSettings();
 }
 
+static const wchar_t kExplorerAdvanced[]=L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+static const wchar_t kIconPreference[]=L"IconSizePreference";
+
+static bool CanChooseButtonSize()
+{
+	if (!IsWin11()) return false;
+	DWORD value;
+	DWORD size=sizeof(value);
+	const wchar_t *policy=L"Software\\Policies\\Microsoft\\Windows\\Explorer";
+	for (HKEY root : {HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER})
+		if (RegGetValue(root,policy,L"ConfigureTaskbarSmallButtonBehavior",RRF_RT_REG_DWORD,NULL,&value,&size)==ERROR_SUCCESS)
+			return false;
+	return true;
+}
+
+static void ReadButtonSize()
+{
+	DWORD value=0, size=sizeof(value);
+	int mode=0;
+	if (RegGetValue(HKEY_CURRENT_USER,kExplorerAdvanced,kIconPreference,RRF_RT_REG_DWORD,NULL,&value,&size)==ERROR_SUCCESS && value<=2)
+		mode=(int)value+1;
+	const bool locked=!CanChooseButtonSize();
+	CSettingsLockWrite lock;
+	CSetting *item=FindSetting(L"WindowsButtonMode");
+	if (!(item->flags&CSetting::FLAG_LOCKED_REG))
+	{
+		item->flags|=CSetting::FLAG_DEFAULT;
+		UpdateSetting(L"WindowsButtonMode",CComVariant(mode),locked);
+	}
+}
+
+static void SaveButtonSize( HWND owner )
+{
+	const CSetting *item=FindSetting(L"WindowsButtonMode");
+	if (item->value==item->tempValue || !CanChooseButtonSize() || IsSettingLocked(L"WindowsButtonMode")) return;
+	int mode=GetSettingInt(L"WindowsButtonMode");
+	if (mode<0 || mode>3) return;
+	CRegKey key;
+	LONG result=key.Open(HKEY_CURRENT_USER,kExplorerAdvanced,KEY_SET_VALUE);
+	if (result==ERROR_SUCCESS)
+		result=mode ? key.SetDWORDValue(kIconPreference,mode-1) : key.DeleteValue(kIconPreference);
+	if (result==ERROR_SUCCESS)
+		SendMessageTimeout(HWND_BROADCAST,WM_SETTINGCHANGE,0,(LPARAM)L"TraySettings",SMTO_ABORTIFHUNG,100,NULL);
+	else if (result!=ERROR_FILE_NOT_FOUND || mode)
+		MessageBox(owner,LoadStringEx(IDS_LS_WIN_ERROR),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONWARNING);
+}
+
 void ClosingSettings( HWND hWnd, int flags, int command )
 {
-	EnableHotkeys(HOTKEYS_NORMAL);
-	bool bRecreate=false;
-	if (command==IDOK)
+	const bool apply=command==SETTINGS_APPLY;
+	if (!apply) EnableHotkeys(HOTKEYS_NORMAL);
+	if (command==IDOK || apply)
 	{
+		SaveButtonSize(hWnd);
 		if (flags&CSetting::FLAG_COLD)
 			MessageBox(hWnd,LoadStringEx(IDS_NEW_SETTINGS),LoadStringEx(IDS_APP_TITLE),MB_OK|MB_ICONWARNING);
 	}
@@ -5174,12 +5300,16 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 	UpdateButtons(false);
 	ResetHotCorners();
 	RedrawTaskbars();
-	if (command==IDOK)
+	if (apply) g_bTaskbarsChanged=false;
+	if (command==IDOK || apply)
 	{
 		// The settings dialog can run in StartMenu.exe; reload the values
 		// inside Explorer once they have been committed to the registry.
 		HWND taskbar=FindWindowEx(NULL,NULL,L"Shell_TrayWnd",NULL);
-		if (taskbar)
+		DWORD owner=0;
+		if (taskbar) GetWindowThreadProcessId(taskbar,&owner);
+		// Reloading this same settings model asynchronously could overwrite the next edit.
+		if (taskbar && (!apply || owner!=GetCurrentProcessId()))
 			PostMessage(taskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),MSG_RELOADSETTINGS,0);
 	}
 }
@@ -5226,6 +5356,7 @@ void EditSettings( bool bModal, int tab )
 		bModal=true;
 #endif
 	EnableHotkeys(HOTKEYS_SETTINGS);
+	ReadButtonSize();
 	StoreButtonSettings();
 	g_bTaskbarsChanged=false;
 	g_bTaskbarsUpdated=true;

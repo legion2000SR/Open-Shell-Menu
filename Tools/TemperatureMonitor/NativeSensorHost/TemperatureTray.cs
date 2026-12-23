@@ -12,7 +12,7 @@ using Microsoft.Win32.SafeHandles;
 using LibreHardwareMonitor.Hardware;
 
 // Actual Windows notification-area icons; no overlay, and no CLR in Explorer.
-internal sealed class TemperatureTray : ApplicationContext
+internal sealed partial class TemperatureTray : ApplicationContext
 {
     private readonly int parentPid;
     private readonly long profileOrigin = GetProfileOrigin();
@@ -284,11 +284,11 @@ internal sealed class TemperatureTray : ApplicationContext
         serviceItem.Click += async (_, _) => await ConfigureServiceAsync();
         RefreshServiceMenu();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        var tools = new ToolStripMenuItem("Monitor Options");
+        var tools = new TraySubmenu("Monitor Options");
         tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
-            new ToolStripSeparator(), cpuItem, gpuItem, adaptiveItem,
+            new ToolStripSeparator(), adaptiveItem,
             new ToolStripMenuItem("Restore missing CPU icon", null, (_, _) => RestoreCpuIcon()),
             new ToolStripMenuItem("Refresh temperature tray icons", null, (_, _) => RefreshTrayIcons()),
             pawnIoItem
@@ -298,7 +298,8 @@ internal sealed class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("LegionShell Settings", null, (_, _) => OpenSettings()),
             new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
-            new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
+            new ToolStripMenuItem("Performance History...", null, (_, _) => ShowTemperatureHistory(1)),
+            CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
         // Both tray icons use this menu. Update colours on demand, without a timer.
@@ -306,6 +307,9 @@ internal sealed class TemperatureTray : ApplicationContext
         {
             RefreshServiceMenu();
             TemperatureMenuRenderer.Apply(menu);
+            indicatorMenu.DropDown.Renderer = menu.Renderer;
+            indicatorMenu.DropDown.BackColor = menu.BackColor;
+            indicatorMenu.DropDown.ForeColor = menu.ForeColor;
             tools.DropDown.Renderer = menu.Renderer;
             tools.DropDown.BackColor = menu.BackColor;
             tools.DropDown.ForeColor = menu.ForeColor;
@@ -459,6 +463,70 @@ internal sealed class TemperatureTray : ApplicationContext
         };
         displayTimer.Start();
         TemperatureDiagnostics.Log("Notification-area temperature icons initialised");
+    }
+
+    private static Point SubmenuLocation(Rectangle area, Rectangle parent, int rowY, Size child, bool rtl)
+    {
+        int left = parent.Left - child.Width + 1;
+        int right = parent.Right - 1;
+        bool fitsLeft = left >= area.Left, fitsRight = right + child.Width <= area.Right;
+        bool openLeft = fitsLeft && fitsRight ? rtl : fitsLeft ||
+            (!fitsRight && parent.Left - area.Left > area.Right - parent.Right);
+        return new Point(
+            Math.Clamp(openLeft ? left : right, area.Left, Math.Max(area.Left, area.Right - child.Width)),
+            Math.Clamp(rowY, area.Top, Math.Max(area.Top, area.Bottom - child.Height)));
+    }
+
+    private static Rectangle WindowBounds(Control control)
+    {
+        if (control.IsHandleCreated && GetWindowRect(control.Handle, out var r))
+            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        return control.Bounds;
+    }
+
+    private sealed class TraySubmenu : ToolStripMenuItem
+    {
+        internal TraySubmenu(string label) : base(label) { }
+
+        private Point Position(ContextMenuStrip root, Size size) =>
+            SubmenuLocation(Screen.FromHandle(root.Handle).WorkingArea, WindowBounds(root),
+                root.PointToScreen(Bounds.Location).Y, size, root.RightToLeft == RightToLeft.Yes);
+
+        // ToolStripDropDown re-queries its owner even when Location is set
+        // explicitly. Supply the anchor here for every layout and DPI pass.
+        protected override Point DropDownLocation =>
+            GetCurrentParent() is ContextMenuStrip { Visible: true } root
+                ? Position(root, DropDown.Size) : base.DropDownLocation;
+
+        protected override void OnDropDownShow(EventArgs e)
+        {
+            base.OnDropDownShow(e);
+            if (GetCurrentParent() is not ContextMenuStrip root || !root.Visible) return;
+            DropDown.MaximumSize = Screen.FromHandle(root.Handle).WorkingArea.Size;
+            var point = Position(root, DropDown.GetPreferredSize(Size.Empty));
+            DropDownDirection = point.X < WindowBounds(root).Left
+                ? ToolStripDropDownDirection.Left : ToolStripDropDownDirection.Right;
+        }
+
+        protected override void OnDropDownOpened(EventArgs e)
+        {
+            base.OnDropDownOpened(e);
+            if (GetCurrentParent() is not ContextMenuStrip root || !root.Visible) return;
+            var child = DropDown;
+            void Align()
+            {
+                if (root.IsDisposed || child.IsDisposed || !root.Visible || !child.Visible ||
+                    !root.IsHandleCreated || !child.IsHandleCreated) return;
+                var actual = WindowBounds(child);
+                var target = Position(root, actual.Size);
+                if (actual.Location == target) return;
+                const uint keepSizeZOrderAndFocus = 0x0001 | 0x0004 | 0x0010;
+                SetWindowPos(child.Handle, IntPtr.Zero, target.X, target.Y, 0, 0, keepSizeZOrderAndFocus);
+            }
+            Align();
+            // A transition between different scale factors may post another resize.
+            if (root.IsHandleCreated && !root.IsDisposed) root.BeginInvoke((Action)Align);
+        }
     }
 
     // Wait callbacks do not touch WinForms state; they enqueue one STA
@@ -717,7 +785,7 @@ internal sealed class TemperatureTray : ApplicationContext
         settingsChanged.Set(); // interrupt even the longest adaptive wait
     }
 
-    private void ShowTemperatureHistory()
+    private void ShowTemperatureHistory(int group = 0)
     {
         if (exiting) return;
         try
@@ -755,6 +823,7 @@ internal sealed class TemperatureTray : ApplicationContext
             }
 
             var viewer = historyWindow;
+            viewer.SelectGroup(group);
             // An existing visible window on a different display used to be
             // considered "already opened" (including screens above the primary
             // at negative Y). Each explicit tray request returns it to the primary
@@ -836,7 +905,7 @@ internal sealed class TemperatureTray : ApplicationContext
 
     internal bool VerifySystemInformationClick()
     {
-        if (!menu.Items.Contains(serviceItem) || !serviceItem.Text.Contains("Sensor Service") ||
+        if (!menu.Items.Contains(serviceItem) || serviceItem.Text?.Contains("Sensor Service") != true ||
             !HasSystemInformationMenu || !HasShowWindowMenu ||
             !SystemInformationForm.IsUninitialised)
         {
@@ -846,6 +915,33 @@ internal sealed class TemperatureTray : ApplicationContext
                 SystemInformationForm.IsUninitialised);
             return false;
         }
+
+        var above = new Rectangle(0, -1400, 3440, 1400);
+        var left = new Rectangle(-1920, 32, 1920, 1048);
+        var childSize = new Size(320, 460);
+        if (SubmenuLocation(above, new Rectangle(3160,-380,280,380), -100, childSize, false) != new Point(2841,-460) ||
+            SubmenuLocation(left, new Rectangle(-1920,32,280,380), 60, childSize, true) != new Point(-1641,60))
+            return false;
+        var work = Screen.PrimaryScreen!.WorkingArea;
+        menu.Show(new Point(work.Right - 4, work.Bottom - 4));
+        Application.DoEvents();
+        foreach (var item in menu.Items.OfType<ToolStripMenuItem>().Where(x => x.HasDropDownItems))
+        {
+            item.ShowDropDown();
+            var popup = item.DropDown;
+            if (!popup.Visible || !popup.IsHandleCreated) return false;
+            // Simulate a late cross-screen move before the queued DPI correction.
+            if (!SetWindowPos(popup.Handle, IntPtr.Zero, work.Left, work.Top - popup.Height, 0, 0, 0x15))
+                return false;
+            Application.DoEvents();
+            var expected = Screen.FromHandle(menu.Handle);
+            bool inside = popup.Visible && Screen.FromHandle(popup.Handle).DeviceName == expected.DeviceName &&
+                expected.WorkingArea.Contains(WindowBounds(popup));
+            item.HideDropDown();
+            if (!inside) return false;
+        }
+        menu.Close();
+        Application.DoEvents();
 
         var history = MenuCommands.Single(item => item.Text == "Temperature History...");
         if (CenterHistoryBounds(new Rectangle(0, 0, 3440, 1400), new Size(776, 479)) !=
@@ -1438,6 +1534,7 @@ internal sealed class TemperatureTray : ApplicationContext
         int cpuNoReadingCount = 0;
         using var service = new SensorServiceClient();
         var polling = new AdaptiveTemperaturePolling();
+        var sampler = new IndicatorSampler();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
         {
@@ -1455,9 +1552,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     recovery = new SensorRecovery();
                     polling.Reset();
                 }
-                int requestedMask = options.Enabled
-                    ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0)
-                    : 0;
+                int requestedMask = Indicator.Mask(options.Indicators);
                 if (computer != null && requestedMask != activeMask)
                 {
                     try { computer.Close(); } catch { }
@@ -1485,7 +1580,8 @@ internal sealed class TemperatureTray : ApplicationContext
                         var candidate = new Computer
                         {
                             IsCpuEnabled = (requestedMask & 1) != 0,
-                            IsGpuEnabled = (requestedMask & 2) != 0
+                            IsGpuEnabled = (requestedMask & 2) != 0,
+                            IsStorageEnabled = (requestedMask & 4) != 0
                         };
                         try
                         {
@@ -1506,7 +1602,7 @@ internal sealed class TemperatureTray : ApplicationContext
                     {
                         try
                         {
-                            next = recovery.Read(computer);
+                            next = recovery.Read(computer, requestedMask >= 128);
                             localRetry.Reset();
                             if (options.ShowCpu && !next.Cpu.HasValue)
                                 cpuNoReadingCount = Math.Min(cpuNoReadingCount + 1, 3);
@@ -1559,18 +1655,16 @@ internal sealed class TemperatureTray : ApplicationContext
                     firstReading = false;
                 }
                 long now = Environment.TickCount64;
-                int delay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
-                    historyPollingDemand, requestedMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
+                int temperatureMask = options.Enabled ? (options.ShowCpu ? 1 : 0) | (options.ShowGpu ? 2 : 0) : 0;
+                int adaptiveDelay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
+                    historyPollingDemand, temperatureMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
+                next = sampler.Publish(options, next, now, adaptiveDelay, out int delay);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
-                TemperatureHistory.Live.Record(now,
-                    (requestedMask & 1) != 0 ? next.Cpu : null,
-                    (requestedMask & 2) != 0 ? next.Gpu : null,
-                    delay == Timeout.Infinite ? Math.Clamp(options.RefreshSeconds, 1, 30) * 1000 : delay);
                 Volatile.Write(ref latest, next);
                 QueueDisplayRefresh();
                 int wake = WaitHandle.WaitAny(waits, delay);
                 if (wake == 0) break;
-                if (wake == 1) polling.Reset(); // settings, viewer, or driver change
+                if (wake == 1) { polling.Reset(); sampler.Reset(); } // settings, viewer, or driver change
 
             }
         }
@@ -1607,6 +1701,8 @@ internal sealed class TemperatureTray : ApplicationContext
         if (exiting) return;
         cpuIcon.Visible = false;
         gpuIcon.Visible = false;
+        foreach (var icon in additional) icon?.Dispose();
+        Array.Clear(additional);
         cpuState = gpuState = null;
         cpuTooltip = gpuTooltip = null;
         UpdateDisplay();
@@ -1621,10 +1717,46 @@ internal sealed class TemperatureTray : ApplicationContext
     // when both are enabled, including when the CPU value is unavailable.
     internal bool VerifyTrayIconRecovery()
     {
+        static int InkHeight(string text, int size)
+        {
+            using var icon = MakeIcon(text, Color.White, size);
+            using var image = icon.ToBitmap();
+            int top = image.Height, bottom = -1;
+            for (int y = 0; y < image.Height; y++)
+                for (int x = 0; x < image.Width; x++)
+                {
+                    Color pixel = image.GetPixel(x,y);
+                    if (pixel.A < 64 || pixel.R < 64) continue;
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+            return bottom - top + 1;
+        }
+        foreach (int size in new[] { 16, 20, 24, 32 })
+        {
+            int standard = InkHeight("30", size);
+            if (standard <= 0) return false;
+            foreach (string label in new[] { "3%", "57%", "100%", "285W" })
+                if (Math.Abs(InkHeight(label, size) - standard) > 2) return false;
+        }
         bool BothVisible() => cpuIcon.Visible && gpuIcon.Visible &&
             cpuState.HasValue && gpuState.HasValue;
-        if (!BothVisible())
-            return false;
+        if (!BothVisible() || indicatorMenu.DropDownItems.Count != Indicator.Defaults.Length ||
+            additional.Any(x => x != null)) return false;
+        for (int i = 2; i < Indicator.Defaults.Length; i++)
+        {
+            using var extra = new ExtraIcon(menu, Indicator.Defaults[i].Name, () => { });
+            var d = Indicator.Defaults[i];
+            if (IndicatorText(d, null) != "--" ||
+                (i is 2 or 3 or 4 or 5 && IndicatorText(d, 100) != "100%") ||
+                (i is 6 or 7 && IndicatorText(d, 285) != "285W")) return false;
+            foreach (int pixels in new[] { 16, 20, 24, 32 })
+                extra.Paint(d, d.Unit == "W" ? 285 : 100, pixels, true);
+            extra.Paint(Indicator.Defaults[i], 57, 16, true);
+            if (!extra.Tray.Visible || !extra.Tray.Text.Contains("57")) return false;
+            extra.Paint(Indicator.Defaults[i], null, 16, true);
+            if (!extra.Tray.Text.Contains("N/A")) return false;
+        }
         var command = MenuCommands
             .FirstOrDefault(item => item.Text == "Refresh temperature tray icons");
         var restore = MenuCommands
@@ -1661,11 +1793,11 @@ internal sealed class TemperatureTray : ApplicationContext
             if (optionsWatcher.NeedsReload(forceSettings))
                 settings = MonitorOptions.Load();
         }
-        if (previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
+        if (!previous.Indicators.SequenceEqual(settings.Indicators) || previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
             previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds ||
             previous.AdaptivePolling != settings.AdaptivePolling || previous.WarningThreshold != settings.WarningThreshold)
             settingsChanged.Set();
-        enabledItem.Text = settings.Enabled ? "Disable Temperature Monitor" : "Enable Temperature Monitor";
+        enabledItem.Text = settings.Enabled ? "Disable Hardware Monitor" : "Enable Hardware Monitor";
         cpuItem.Checked = settings.ShowCpu;
         gpuItem.Checked = settings.ShowGpu;
         adaptiveItem.Checked = settings.AdaptivePolling;
@@ -1681,11 +1813,12 @@ internal sealed class TemperatureTray : ApplicationContext
         var reading = Volatile.Read(ref latest);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
-        int pixelSize = settings.Enabled && (settings.ShowCpu || settings.ShowGpu) ? GetSmallIconSize() : 16;
+        int pixelSize = settings.Indicators.Any(x => x.Enabled) ? GetSmallIconSize() : 16;
         UpdateIcon(cpuIcon, ref ownedCpuIcon, ref cpuState, ref cpuTooltip,
             "CPU", reading.Cpu, reading.CpuName, settings.Enabled && settings.ShowCpu, pixelSize);
         UpdateIcon(gpuIcon, ref ownedGpuIcon, ref gpuState, ref gpuTooltip,
             "GPU", reading.Gpu, reading.GpuName, settings.Enabled && settings.ShowGpu, pixelSize);
+        RefreshIndicators(reading, pixelSize);
     }
 
     private void UpdateIcon(NotifyIcon icon, ref Icon? ownedIcon, ref TrayIconState? previous,
@@ -1705,10 +1838,8 @@ internal sealed class TemperatureTray : ApplicationContext
         // Per-device colours apply only to the glyphs; the translucent
         // outline and fully transparent icon background stay unchanged.
         // Critical temperatures still take the existing warning colour.
-        Color baseColor = kind == "CPU"
-            ? settings.CpuNumberColor : settings.GpuNumberColor;
-        Color textColor = degrees >= settings.WarningThreshold
-            ? settings.WarningColor : baseColor;
+        var indicator = settings.Indicators[kind == "CPU" ? 0 : 1];
+        Color textColor = MonitorOptions.FromColorRef(indicator.Warn(value) ? indicator.Alert : indicator.ColorRef);
         var state = new TrayIconState(degrees, textColor.ToArgb(), pixelSize);
         if (state != previous)
         {
@@ -1800,10 +1931,11 @@ internal sealed class TemperatureTray : ApplicationContext
             RectangleF bounds = glyphs.GetBounds();
             if (bounds.Width > 0 && bounds.Height > 0)
             {
-                // Keep a shared "00" reference size for stable 1/2 digit
-                // temperatures; scale down naturally for 100+ Celsius.
+                // Use the same two-digit reference height for temperatures,
+                // percentages and watts. Only narrow wider labels horizontally.
+                bool unit = digits.EndsWith('%') || digits.EndsWith('W');
                 using var reference = new GraphicsPath();
-                reference.AddString(digits.Length <= 2 ? "00" : "000",
+                reference.AddString(unit || digits.Length <= 2 ? "00" : "000",
                     font.FontFamily, (int)font.Style, font.Size,
                     new PointF(0, 0), format);
                 RectangleF referenceBounds = reference.GetBounds();
@@ -1812,11 +1944,14 @@ internal sealed class TemperatureTray : ApplicationContext
                 float scale = Math.Min(
                     (size - 2 * padding) / Math.Max(bounds.Width, referenceBounds.Width),
                     (size - 2 * padding) / Math.Max(bounds.Height, referenceBounds.Height));
+                float scaleY = unit ? Math.Min(
+                    (size - 2 * padding) / referenceBounds.Width,
+                    (size - 2 * padding) / Math.Max(referenceBounds.Height, bounds.Height)) : scale;
                 float x = (size - bounds.Width * scale) / 2f - bounds.X * scale;
-                float y = (size - bounds.Height * scale) / 2f - bounds.Y * scale;
+                float y = (size - bounds.Height * scaleY) / 2f - bounds.Y * scaleY;
 
                 graphics.TranslateTransform(x, y);
-                graphics.ScaleTransform(scale, scale);
+                graphics.ScaleTransform(scale, scaleY);
                 using var outline = new Pen(Color.FromArgb(220, 0, 0, 0),
                     0.75f / Math.Max(scale, 0.01f)) { LineJoin = LineJoin.Round };
                 graphics.DrawPath(outline, glyphs);
@@ -1857,6 +1992,7 @@ internal sealed class TemperatureTray : ApplicationContext
             SystemInformationForm.CloseWithTray();
             cpuIcon.Visible = false;
             gpuIcon.Visible = false;
+            foreach (var extra in additional) extra?.Dispose();
             cpuIcon.Dispose();
             gpuIcon.Dispose();
             ownedCpuIcon?.Dispose();

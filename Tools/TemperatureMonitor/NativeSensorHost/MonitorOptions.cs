@@ -24,6 +24,8 @@ internal sealed class MonitorOptions
     public Color GpuNumberColor { get; private set; } = Color.FromArgb(0x39, 0xFF, 0x14);
     public Color WarningColor { get; private set; } = Color.FromArgb(255, 96, 96);
 
+    internal bool Notify { get; private set; }
+    internal Indicator[] Indicators { get; private set; } = Indicator.Defaults;
     public static MonitorOptions Load()
     {
         var result = new MonitorOptions();
@@ -50,6 +52,20 @@ internal sealed class MonitorOptions
             result.GpuNumberColor = FromColorRef(
                 Value(key, "TempGpuNumberColor", 0x14FF39));
             result.WarningColor = FromColorRef(Value(key, "TempWarningColor", 0x6060FF));
+            result.Notify = Value(key, "HardwareNotify", 0) != 0;
+            result.Indicators = Indicator.Defaults.Select((d,i) =>
+            {
+                string prefix = "Hardware" + d.Key;
+                int limit = Value(key, prefix + "Limit", i < 2 ? -1 : d.Limit);
+                return d with {
+                    Enabled = result.Enabled && Value(key, "TempShow" + d.Key, i < 2 ? 1 : 0) != 0,
+                    Seconds = Math.Clamp(Value(key, prefix + "Seconds", 0), 0, 30),
+                    History = Value(key, prefix + "History", 1) != 0,
+                    Limit = i < 2 && limit < 0 ? result.WarningThreshold : Math.Max(0, limit),
+                    ColorRef = Value(key, i < 2 ? "Temp" + d.Key + "NumberColor" : prefix + "Color", d.ColorRef),
+                    Alert = Value(key, prefix + "Alert", Value(key,"TempWarningColor",0x6060FF))
+                };
+            }).ToArray();
         }
         catch (Exception)
         {
@@ -100,7 +116,7 @@ internal sealed class MonitorOptions
         return value is int n ? n : fallback;
     }
 
-    private static Color FromColorRef(int value) => Color.FromArgb(
+    internal static Color FromColorRef(int value) => Color.FromArgb(
         value & 255, (value >> 8) & 255, (value >> 16) & 255);
 }
 

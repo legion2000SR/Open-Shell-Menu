@@ -66,21 +66,42 @@ These improvements are merged. Windows CI validates compilation and installer pa
 
 Right-click the **LegionShell Start button** to open its custom context menu. In addition to the existing Open-Shell commands, the menu provides **Run...** (the standard Windows Run/new-task dialog), **Task Manager**, **Command Prompt**, **Command Prompt (Administrator)**, **Windows PowerShell**, and **Windows PowerShell (Administrator)**. The administrator variants use Windows' normal UAC consent prompt; no privileges are bypassed and the Explorer process remains unelevated.
 
-The same context menu also provides **Check for LegionShell updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Show CPU/GPU temperatures**. These entries appear in the **LegionShell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **LegionShell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
+The same context menu also provides **Check for LegionShell updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Enable Hardware Monitor**. These entries appear in the **LegionShell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **LegionShell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
 
-### Integrated CPU/GPU temperatures (x64; experimental)
+### Taskbar folders and layout (x64)
 
-**Temperature Monitor** is optional and selected by default in x64 setup. Deselect it to skip the CPU/GPU tray icons and bundled PawnIO installer. System Information remains available from Start.
+Right-click Start and choose **Taskbar Folders...**. Add folders or app shortcuts. Hover over a folder to browse it or choose **Open folder**. **Remove shortcut** only removes the entry from this menu. Each level lists up to 80 entries and the menu opens deeper levels in Explorer after ten levels.
+
+For one-click access, find **Taskbar Folders (LegionShell)** in Start and choose **Pin to taskbar**. The shortcut requires the installer’s Start menu folder option. You can also enable **Middle-click Start for Taskbar Folders** in Settings → Taskbar. The menu runs on demand, independently of temperature monitoring.
+
+Open **LegionShell Settings → Taskbar** or right-click Start → **Taskbar icon layout...**. Set folder icon size (16–40) and row spacing (0–16) in logical pixels. On Windows 11 builds supporting smaller taskbar buttons, choose standard, small, small when full, or Windows default. Windows determines app button spacing for each preset. Sign out and back in if Explorer delays the change. No additional software or administrator access is required.
+
+In Settings → Main Menu, turn on **Enhanced application jump lists** to prioritise pinned items and tasks. Right-click a file in an application’s Start menu jump list to copy its path or open its location.
+
+### Hardware Monitor (x64)
+
+**Apply** saves changes without closing Settings or clearing the search. **OK** saves and closes. **Cancel** lets you discard edits since the last Apply. Utilisation and memory indicators show a percentage (e.g. 57%). Power indicators show watts (e.g. 285W).
+
+Right-click an indicator → **Show indicators** to toggle individual readings. If you hide every icon, reopen **LegionShell Settings → Hardware Monitor**. The master switch preserves individual choices. Only CPU and GPU temperature are selected on a fresh installation.
+
+- Available indicators include CPU and GPU temperatures, utilisation and power, RAM and VRAM usage, download and upload rates, GPU fan speed and the highest reported drive temperature. Unsupported readings show `--`. GPU fan speed uses the first reported GPU fan. Zero RPM can be normal on a cool GPU.
+- Network rates use decimal MB/s across active non-loopback, non-tunnel interfaces. Virtual adapters may count traffic twice. The first sample establishes a baseline.
+- Turn on **Show all settings** to set per-indicator colours, history, refresh intervals and warning levels. Zero seconds follows the global interval. Shared hardware is sampled together. Zero disables a warning. Fan warnings apply at or below the limit, all others at or above it. Optional Windows notifications fire on entry with a five-minute cooldown per indicator.
+- Double-click or middle-click a reading to view its history group. **Performance History** has six groups. Copy and reset affect the selected pair. Turning off history stops new recording for that indicator.
+- RAM and network-only selections do not need the optional sensor service. Hiding every indicator or disabling monitoring closes the service connection. The service exits after its last client disconnects.
+
+
+**Hardware Monitor** is optional and selected by default in x64 setup. Deselect it to skip the CPU/GPU tray icons and bundled PawnIO installer. System Information remains available from Start.
 
 **Install on-demand sensor service** is a separate option, off by default. You can also right-click either temperature icon and select **Install Sensor Service...** or **Uninstall Sensor Service...**. This machine-wide option requires administrator approval and the default Program Files location. The service stops after the last monitoring session disconnects. PawnIO installation still requires separate approval.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
-- Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Temperature Monitor**.
+- Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Hardware Monitor**.
 - Separate CPU/GPU visibility controls, monitoring on/off, refresh interval of **1–30 seconds**, temperature warning threshold and configurable warning colour.
 - Tooltips identify the sensor and temperature in Celsius; unavailable readings show `--`.
 - **Windows 11 Taskbar Settings labels:** the two separate icons now register under the stable names **CPU Temp** and **GPU Temp** before live hover tooltips update. Windows can retain older `.rbf` rollback-file entries from previous upgrades; see the [monitoring guide](Tools/TemperatureMonitor/README.md#cpu-temp-and-gpu-temp-names-in-windows-11-taskbar-settings).
-- Toggle both icons from the LegionShell Start-button context menu using **Show CPU/GPU temperatures**.
-- Right-click either temperature icon for **LegionShell Settings**, **System Information...**, **Temperature History...**, **Monitor options**, administrator access when running unelevated, and **Disable Temperature Monitor**. Monitor options includes sensor controls, CPU icon recovery and tray icon refresh.
+- Toggle monitoring from the LegionShell Start-button context menu using **Enable Hardware Monitor**.
+- Right-click either temperature icon for **LegionShell Settings**, **System Information...**, **Temperature History...**, **Monitor options**, administrator access when running unelevated, and **Disable Hardware Monitor**. Show indicators controls individual icons. Monitor options includes adaptive polling, CPU icon recovery and tray icon refresh.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using bundled **LibreHardwareMonitorLib 0.9.6**. Polling is off the Explorer/Start menu UI thread.
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
@@ -96,13 +117,13 @@ Open **System Information...** from the Start-button right-click menu, either te
 - **Hardware details:** the Overview includes all detected graphics adapters, not just the first; separate tabs cover CPU, GPUs, memory, motherboard, storage, Windows and network. **Refresh** re-queries hardware; **Copy summary** copies displayed information.
 - **Low-overhead startup:** only the UI and baseline information are preloaded. Expensive WMI hardware queries start **when the viewer is first opened or refreshed**. These run in isolated worker processes with a four-second per-query deadline and at most three simultaneous queries; failures can show *Unavailable* or *Timed out* instead of freezing the tray.
 
-Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Temperature Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
+Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Hardware Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
 
 ### Live temperature history
 
 Double-click either CPU or GPU tray icon to open **Temperature History**. You can also middle-click either icon or choose **Temperature History...** from its right-click menu. Each open request returns the window to the primary display so that it remains easy to find, even with multiple monitors. You can move it to any other display after opening it. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
 
-The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Temperature Monitor**.
+The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Hardware Monitor**.
 
 ## Dynamic taskbar transparency
 
@@ -145,7 +166,7 @@ The MSI requests the existing Start menu to exit, **waits for the original Start
 
 ## Temperature-monitor setup and permissions
 
-1. Open **LegionShell Settings → Temperature Monitor** and enable monitoring; choose CPU and/or GPU icons, colours and refresh interval.
+1. Open **LegionShell Settings → Hardware Monitor** and enable monitoring; choose CPU and/or GPU icons, colours and refresh interval.
 2. If CPU shows `--` while GPU works, inspect the local diagnostic log at `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`.
 3. If the application offers **Set up CPU sensor access (PawnIO)...**, review the prompt. The existing x64 LegionShell installer includes a verified copy of the **official PawnIO 2.2.0 installer**, but the **system driver is never installed automatically**; it requires your consent and Windows UAC approval. A manual setup option is available in the tray context menu.
 4. For persistent sensor access, right-click either icon and choose **Install Sensor Service...**. The service requires the default Program Files installation and administrator approval. Disable monitoring to release the connection. Choose **Uninstall Sensor Service...** to remove the service for all users.
@@ -153,7 +174,7 @@ The MSI requests the existing Start menu to exit, **waits for the original Start
 
 **Security and uninstall:** The PawnIO payload is checked during packaging against its pinned hash and Authenticode signature. LegionShell does not disable Windows security features or grant unrestricted access to the PawnIO driver. **Disable the elevated-at-sign-in option before uninstalling** to remove its per-user scheduled task. Removing Open-Shell does not automatically uninstall the shared PawnIO system driver.
 
-See the detailed [Temperature Monitor guide](Tools/TemperatureMonitor/README.md) for troubleshooting, architecture and driver information.
+See the detailed [Hardware Monitor guide](Tools/TemperatureMonitor/README.md) for troubleshooting, architecture and driver information.
 
 ## Building and testing
 

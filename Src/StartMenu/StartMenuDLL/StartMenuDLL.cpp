@@ -27,6 +27,7 @@
 #include <Thumbcache.h>
 #include <tlhelp32.h>
 #include "StartContextMenu.h"
+#include "JumpLists.h"
 
 #define HOOK_DROPTARGET // define this to replace the IDropTarget of the start button
 #define START_TOUCH // touch support for the start button
@@ -4076,6 +4077,16 @@ static LRESULT CALLBACK HookDesktopThreadMouse(int code, WPARAM wParam, LPARAM l
 }
 
 // WH_GETMESSAGE hook for the taskbar thread
+static bool ShowTaskbarFolders()
+{
+	wchar_t exe[MAX_PATH];
+	DWORD len=GetModuleFileName(g_Instance,exe,_countof(exe));
+	if (!len || len>=_countof(exe) || !PathRemoveFileSpec(exe) ||
+		!PathAppend(exe,L"NativeSensorHost.exe") || !PathFileExists(exe)) return false;
+	return (INT_PTR)ShellExecute(NULL,L"open",exe,L"--folder-menu",
+		NULL,SW_SHOWNORMAL)>32;
+}
+
 static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lParam )
 {
 	if (code==HC_ACTION && wParam && !g_bInMenu)
@@ -4296,6 +4307,12 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					{
 						return CallNextHookEx(NULL,code,wParam,lParam);
 					}
+				}
+				if (bMiddle && IsWin11() && GetSettingBool(L"FolderMenuMiddle") &&
+					GetSettingBool(L"EnableExplorer") && ShowTaskbarFolders())
+				{
+					msg->message=WM_NULL;
+					return CallNextHookEx(NULL,code,wParam,lParam);
 				}
 				// left or middle click on start button
 				FindWindowsMenu();
@@ -4607,7 +4624,7 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 								temperatureKey.QueryDWORDValue(L"EnableTemperatureMonitor",enabled);
 							UINT flags=MF_STRING|(enabled?MF_CHECKED:MF_UNCHECKED);
 							if (IsSettingLocked(L"EnableTemperatureMonitor")) flags|=MF_GRAYED;
-							AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Show CPU/GPU temperatures");
+							AppendMenu(menu,flags,CMD_TOGGLE_TEMPERATURE,L"Enable Hardware Monitor");
 						}
 						// A second path to the same L2K hardware information window;
 						// useful when the temperature tray icons are hidden or disabled.
@@ -4618,6 +4635,8 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 							PathFileExists(sensorHost))
 						{
 							AppendMenu(menu,MF_STRING,CMD_SYSTEM_INFORMATION,L"System Information...");
+							if (bExplorer) AppendMenu(menu,MF_STRING,CMD_TASKBAR_FOLDERS,L"Taskbar Folders...");
+							if (GetSettingBool(L"EnableSettings")) AppendMenu(menu,MF_STRING,CMD_TASKBAR_LAYOUT,L"Taskbar icon layout...");
 						}
 					}
 					if (HasHelp())
@@ -4687,6 +4706,10 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 								ShellExecute(NULL,L"open",updateExe,L"-checknow",NULL,SW_SHOWNORMAL);
 							}
 						}
+						if (res==CMD_TASKBAR_FOLDERS)
+							ShowTaskbarFolders();
+						if (res==CMD_TASKBAR_LAYOUT)
+							EditSettings(false,IDS_TASKBAR_SETTINGS);
 						if (res==CMD_SYSTEM_INFORMATION)
 						{
 							// Launch from the *foreground Start-menu process* on
@@ -4959,7 +4982,7 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 
 STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void )
 {
-	return TaskbarRenderPolicy::Verify() &&
+	return CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
 		SelectTintState(true,true,true)==TINT_MENU &&
 		SelectTintState(false,true,true)==TINT_HOVER &&
 		SelectTintState(false,false,true)==TINT_MAXIMISED &&
@@ -4979,6 +5002,29 @@ STARTMENUAPI bool DllVerifyIconOptimisation( void )
 STARTMENUAPI bool DllVerifySearchMatching( void )
 {
 	return CSearchManager::VerifySearchMatching();
+}
+
+// The controller needs just these two values at sign-in. Use the regular
+// policy-aware loader, without constructing the settings UI in this process.
+STARTMENUAPI bool DllReadStartupOptions( int &delay )
+{
+	CRegKey machine,user,machinePolicy,userPolicy;
+	if (OpenSettingsKeys(COMPONENT_MENU,machine,user,machinePolicy,userPolicy))
+	{
+		// Legacy settings still need the normal upgrade pass.
+		WaitDllInitThread();
+		delay=GetSettingInt(L"AutoStartDelay");
+		return GetSettingBool(L"AutoStart");
+	}
+	CSetting values[]={
+		{L"AutoStart",CSetting::TYPE_BOOL,0,0,1,CSetting::FLAG_BASIC},
+		{L"AutoStartDelay",CSetting::TYPE_INT,0,0,0,CSetting::FLAG_HIDDEN|CSetting::FLAG_NOSAVE},
+		{} // ReadValue inspects the following entry for radio groups.
+	};
+	values[0].LoadValue(machine,user,machinePolicy,userPolicy);
+	values[1].LoadValue(machine,user,machinePolicy,userPolicy);
+	delay=values[1].value.intVal;
+	return GetSettingBool(values[0]);
 }
 
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name )
