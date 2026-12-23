@@ -204,7 +204,7 @@ The **rebuilt v0.0.1 installer** now identifies itself as **Open-Shell L2K Fork*
 
 The original preview installer has been retired. [Get the current beta](https://github.com/legion2000SR/Open-Shell-Menu/releases).
 
-The branded installer is rebuilt from the v0.0.1 branding branch and published only after Windows build validation. The previous pre-branding preview artifact is superseded. Back up existing Open-Shell settings before installing.
+The first branded preview superseded the earlier pre-branding build.
 
 **Preview limitations:** CI proves the package built and extracted, not that all Windows 11 taskbar configurations, hardware temperatures, elevated logon tasks or long-running memory usage work on all devices.
 
