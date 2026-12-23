@@ -1,30 +1,22 @@
 # Changelog
 
-## Unreleased — Hardware Monitor beta
+## v0.0.14 beta — Hardware Monitor and Taskbar Folders (23 December 2026)
 
-- Match percentage and watt label heights to the temperature icons. Anchor tray submenus to the parent popup during layout and correct late moves across monitors.
+[Release notes](docs/releases/v0.0.14.md) · [Changes since v0.0.13](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.13...v0.0.14)
 
-- Keep Show indicators and Monitor Options on the same display as the parent tray menu, including monitors above or to the left of the primary display.
+### What’s new
 
-- Use Apply to save settings and continue editing the current page. Cancel discards only edits since the last Apply when you choose not to save.
-- CPU/GPU utilisation and RAM/VRAM tray readings include %. CPU and GPU power readings include W.
+- **Choose from 12 hardware indicators.** Right-click a tray reading and select **Show indicators**. Track CPU and GPU temperatures, utilisation and power, RAM and VRAM usage, network download and upload rates, GPU fan speed and the hottest drive. Existing temperature preferences carry over. The ten new indicators start off.
+- **See an hour of performance history.** Double-click a reading to open its graph. Switch between six pairs of charts, compare minimum, maximum and average readings, or copy the data. Choose colours, refresh intervals, warning thresholds and optional notifications in **Settings → Hardware Monitor**.
+- **Pin folders to the taskbar.** Right-click Start → **Taskbar Folders** to add folders and shortcuts. Pin **Taskbar Folders (LegionShell)** from Start to browse nested folders in one click. Adjust shortcut size and row spacing separately from Windows 11’s taskbar button presets.
+- **Apply changes without closing Settings.** Keep your current page and search while testing options. Cancel can discard edits made since the last Apply.
+- **Enhanced jump lists.** Enable this option under **Settings → Main Menu** to put pinned items and tasks first and add **Copy path** and **Open file location** for files.
 
-- Select 12 tray indicators independently in Settings or the Show indicators submenu. Existing CPU and GPU temperature preferences are preserved. The other ten indicators default to off.
-- Add per-indicator colour, refresh interval, warning colour, threshold, history controls and optional notifications.
-- Add paired graphs for utilisation, memory, power, network and cooling/storage using the existing history window. Keep hardware monitoring optional and reuse the existing service with a backwards-compatible temperature response.
+### Fixes and performance
 
-## Unreleased — Taskbar folders, jump lists and sizing
-
-- Pin Taskbar Folders (LegionShell) to the Windows taskbar or open it from Start's context menu. Add folder and app shortcuts and expand nested folders on demand. Optional middle-click access is available under Taskbar.
-- Enhanced application jump lists put pinned entries and tasks first and offer Copy path and Open file location for files. Enable this under Main Menu.
-- Configure LegionShell shortcut size and spacing separately from Windows 11 button size. Choose both in Settings → Taskbar. Windows controls app button spacing within each preset.
-
-## Unreleased — Sensor recovery and startup profiling
-
-- Skip duplicate settings and translation loading in the normal Start menu controller. At sign-in, read AutoStart and AutoStartDelay with the existing policy-aware loader. Keep full initialisation for Explorer, legacy migration, settings and standalone mode.
-
-- Reconnect after service interruptions. Retry service and local sensor failures with increasing delays capped at 30 seconds. Re-enumerate a missing sensor group after sustained missing readings and back off on unsupported hardware.
-- Launch the tray on a separate thread so image loading no longer blocks the Start menu controller. Add an opt-in startup profiler and check the installed controller with and without Temperature Monitor.
+- Keep tray submenus on the parent display, including screens above or to the left of the primary monitor. Usage readings show `%` and power readings show `W` at a consistent text height.
+- Recover from sensor service interruptions and retry missing sensors with increasing delays. RAM and network monitoring can run without the elevated service.
+- Reduce duplicate settings and translation loading at sign-in. Launch the tray separately so it no longer blocks Start menu startup. Add an opt-in startup profiler.
 
 ## v0.0.13 beta — Optional monitoring, startup fixes and performance (21 December 2026)
 

@@ -9,7 +9,7 @@ A classic Windows Start menu, Explorer enhancements and integrated CPU/GPU monit
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
 
-The latest [v0.0.13 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.13) includes optional temperature monitoring and a Start menu startup fix. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
+The latest [v0.0.14 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.14) offers 12 configurable hardware indicators, performance graphs, pinnable Taskbar Folders, enhanced jump lists and an Apply button in Settings. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
