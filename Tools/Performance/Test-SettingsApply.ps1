@@ -20,7 +20,9 @@ public static class ApplyTest {
         if(found==IntPtr.Zero) throw new Exception("Missing visible control "+id);
         return found;
     }
-    public static long Send(IntPtr h,int msg,int key=0,IntPtr lp=default(IntPtr)) {
+    public static long Send(IntPtr h,int msg) => Send(h,msg,0,IntPtr.Zero);
+    public static long Send(IntPtr h,int msg,int key) => Send(h,msg,key,IntPtr.Zero);
+    static long Send(IntPtr h,int msg,int key,IntPtr lp) {
         IntPtr result;
         if(SendMessageTimeout(h,msg,(IntPtr)key,lp,2,10000,out result)==IntPtr.Zero)
             throw new Exception("Settings did not respond to "+msg);
