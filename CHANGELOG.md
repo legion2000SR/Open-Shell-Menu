@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep the Windows upgrade test working after old beta downloads are retired. Verify the original v0.0.9 installer by SHA-256 and use the pinned source revision if the build artifact and cache expire.
+
 ## v0.0.15 beta — Legion Midnight, live widgets and per-display taskbars (23 December 2026)
 
 [Release notes](docs/releases/v0.0.15.md) · [Changes since v0.0.14](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.14...v0.0.15)

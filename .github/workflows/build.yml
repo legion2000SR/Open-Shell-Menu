@@ -25,6 +25,9 @@ on:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read
     runs-on: windows-2022
     outputs:
       new_version: ${{ steps.versioning.outputs.NEW_VERSION }}
@@ -683,17 +686,59 @@ jobs:
           if ($restartCheck.ExitCode -ne 0) { throw "LegionShell installer Restart Manager preflight is unavailable" }
           Write-Host "EXPLORER PREFLIGHT VERIFIED: safe Restart Manager session opens and closes without stopping Explorer"
 
+      # Use the exact test installer from master build 349, independent of public releases.
+      - name: Restore legacy upgrade fixture
+        if: github.ref == 'refs/heads/master' || github.event_name == 'pull_request'
+        id: legacy-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/legacy-349/LegionShellSetup_0_0_349.exe
+          key: legionshell-v009-610c2d6b4fb4f64a
+
+      - name: Download original v0.0.9 installer from build 349
+        if: steps.legacy-cache.outcome == 'success' && steps.legacy-cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49291811831
+          pattern: LegionShellSetup_0_0_349.exe
+          merge-multiple: true
+          path: ${{ runner.temp }}/legacy-349
+
       - name: Seed real v0.0.9 installation for directory migration test
         if: github.ref == 'refs/heads/master' || github.event_name == 'pull_request'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $old = Join-Path $env:RUNNER_TEMP 'LegionShell-v0.0.9-Windows-x64.exe'
-          Invoke-WebRequest 'https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.9/LegionShell-v0.0.9-Windows-x64.exe' -OutFile $old
-          $checksumFile = Join-Path $env:RUNNER_TEMP 'v009-SHA256SUMS.txt'
-          Invoke-WebRequest 'https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.9/SHA256SUMS.txt' -OutFile $checksumFile
-          $expected = ((Get-Content $checksumFile | Select-Object -First 1) -split '\s+')[0]
-          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne $expected) { throw 'Baseline checksum mismatch' }
+          $old = Join-Path $env:RUNNER_TEMP 'legacy-349/LegionShellSetup_0_0_349.exe'
+          if (Test-Path -LiteralPath $old) {
+            # SHA-256 recorded by the original v0.0.9 release job.
+            $expected = '610c2d6b4fb4f64a62073cf5c3bd0197e829cb34451da868813226a2d359aae0'
+            if ((Get-FileHash $old -Algorithm SHA256).Hash -ne $expected) { throw 'Baseline checksum mismatch' }
+          } else {
+            # Both the cache and Actions artifacts can expire. Build from the
+            # pinned release commit in isolation, leaving the candidate untouched.
+            $src = Join-Path $env:RUNNER_TEMP 'legacy-source'
+            git worktree add --detach $src 8741aa31e1475fcce81416f7f82d47e50fdaf4e2
+            if ($LASTEXITCODE) { throw 'Legacy checkout failed' }
+            Push-Location $src
+            try {
+              $env:CS_VERSION = '0.0.349'
+              Set-Content Src/Lib/L2KReleaseBaseline.generated.h "#pragma once`n#define L2K_RELEASE_BASELINE_VERSION 9UL" -Encoding ascii
+              & .\Src\Setup\BuildBinaries.bat
+              if ($LASTEXITCODE) { throw 'Legacy binaries failed' }
+              & ./Tools/TemperatureMonitor/StagePawnIo.ps1 -OutputPath 'Src/Setup/Output/x64/PawnIO_setup.exe'
+              dotnet publish Tools/TemperatureMonitor/NativeSensorHost/NativeSensorHost.csproj -c Release -r win-x64 --self-contained true -o sensor-publish -p:InformationalVersion=0.0.349
+              if ($LASTEXITCODE) { throw 'Legacy helper failed' }
+              Copy-Item sensor-publish/NativeSensorHost.exe Src/Setup/Output/x64/ -Force
+              & .\Src\Setup\_BuildEnglish.bat
+              if ($LASTEXITCODE) { throw 'Legacy MSI failed' }
+              & .\Src\Setup\BuildArchives.bat
+              if ($LASTEXITCODE) { throw 'Legacy installer failed' }
+              $old = (Resolve-Path 'Src/Setup/Final/LegionShellSetup_0_0_349.exe').Path
+            } finally { Pop-Location }
+          }
           $p = Start-Process $old -ArgumentList '/qn NOSTART=1 START_MENU_FOLDER=1' -PassThru
           if (-not $p.WaitForExit(180000) -or $p.ExitCode -ne 0) { throw 'Baseline install failed' }
           $legacy = Join-Path $env:ProgramFiles 'Open-Shell'
