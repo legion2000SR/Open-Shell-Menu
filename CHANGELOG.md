@@ -2,6 +2,8 @@
 
 ## Unreleased — Hardware Monitor beta
 
+- Match percentage and watt label heights to the temperature icons. Anchor tray submenus to the parent popup during layout and correct late moves across monitors.
+
 - Keep Show indicators and Monitor Options on the same display as the parent tray menu, including monitors above or to the left of the primary display.
 
 - Use Apply to save settings and continue editing the current page. Cancel discards only edits since the last Apply when you choose not to save.

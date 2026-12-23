@@ -1717,6 +1717,28 @@ internal sealed partial class TemperatureTray : ApplicationContext
     // when both are enabled, including when the CPU value is unavailable.
     internal bool VerifyTrayIconRecovery()
     {
+        static int InkHeight(string text, int size)
+        {
+            using var icon = MakeIcon(text, Color.White, size);
+            using var image = icon.ToBitmap();
+            int top = image.Height, bottom = -1;
+            for (int y = 0; y < image.Height; y++)
+                for (int x = 0; x < image.Width; x++)
+                {
+                    Color pixel = image.GetPixel(x,y);
+                    if (pixel.A < 64 || pixel.R < 64) continue;
+                    top = Math.Min(top, y);
+                    bottom = Math.Max(bottom, y);
+                }
+            return bottom - top + 1;
+        }
+        foreach (int size in new[] { 16, 20, 24, 32 })
+        {
+            int standard = InkHeight("30", size);
+            if (standard <= 0) return false;
+            foreach (string label in new[] { "3%", "57%", "100%", "285W" })
+                if (Math.Abs(InkHeight(label, size) - standard) > 2) return false;
+        }
         bool BothVisible() => cpuIcon.Visible && gpuIcon.Visible &&
             cpuState.HasValue && gpuState.HasValue;
         if (!BothVisible() || indicatorMenu.DropDownItems.Count != Indicator.Defaults.Length ||
@@ -1909,10 +1931,11 @@ internal sealed partial class TemperatureTray : ApplicationContext
             RectangleF bounds = glyphs.GetBounds();
             if (bounds.Width > 0 && bounds.Height > 0)
             {
-                // Keep a shared "00" reference size for stable 1/2 digit
-                // temperatures; scale down naturally for 100+ Celsius.
+                // Use the same two-digit reference height for temperatures,
+                // percentages and watts. Only narrow wider labels horizontally.
+                bool unit = digits.EndsWith('%') || digits.EndsWith('W');
                 using var reference = new GraphicsPath();
-                reference.AddString(digits.Length <= 2 ? "00" : "000",
+                reference.AddString(unit || digits.Length <= 2 ? "00" : "000",
                     font.FontFamily, (int)font.Style, font.Size,
                     new PointF(0, 0), format);
                 RectangleF referenceBounds = reference.GetBounds();
@@ -1921,10 +1944,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 float scale = Math.Min(
                     (size - 2 * padding) / Math.Max(bounds.Width, referenceBounds.Width),
                     (size - 2 * padding) / Math.Max(bounds.Height, referenceBounds.Height));
-                // Keep the numbers tall when a suffix makes the icon four
-                // characters wide. Use the actual text bounds to fit 100% and 285W.
-                float scaleY = digits.EndsWith('%') || digits.EndsWith('W')
-                    ? Math.Min((size - 2 * padding) / bounds.Height, scale * 1.8f) : scale;
+                float scaleY = unit ? Math.Min(
+                    (size - 2 * padding) / referenceBounds.Width,
+                    (size - 2 * padding) / Math.Max(referenceBounds.Height, bounds.Height)) : scale;
                 float x = (size - bounds.Width * scale) / 2f - bounds.X * scale;
                 float y = (size - bounds.Height * scaleY) / 2f - bounds.Y * scaleY;
 
