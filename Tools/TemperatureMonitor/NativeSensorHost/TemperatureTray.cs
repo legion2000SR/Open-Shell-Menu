@@ -284,7 +284,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         serviceItem.Click += async (_, _) => await ConfigureServiceAsync();
         RefreshServiceMenu();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
-        var tools = new ToolStripMenuItem("Monitor Options");
+        var tools = new TraySubmenu("Monitor Options");
         tools.DropDownItems.AddRange(new ToolStripItem[]
         {
             new ToolStripMenuItem("Show Window", null, (_, _) => ShowHardwareWindow()),
@@ -301,9 +301,6 @@ internal sealed partial class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("Performance History...", null, (_, _) => ShowTemperatureHistory(1)),
             CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
-
-        KeepOnMenuScreen(tools);
-        KeepOnMenuScreen(indicatorMenu);
 
         // Both tray icons use this menu. Update colours on demand, without a timer.
         menu.Opening += (_, _) =>
@@ -480,27 +477,56 @@ internal sealed partial class TemperatureTray : ApplicationContext
             Math.Clamp(rowY, area.Top, Math.Max(area.Top, area.Bottom - child.Height)));
     }
 
-    private void KeepOnMenuScreen(ToolStripMenuItem item)
+    private static Rectangle WindowBounds(Control control)
     {
-        // A menu opened from the tray can be on any monitor. Decide the side
-        // before showing, then account for WinForms' final DPI-scaled bounds.
-        var child = item.DropDown;
-        Point Position(Size size) => SubmenuLocation(Screen.FromControl(menu).WorkingArea,
-            menu.Bounds, menu.PointToScreen(item.Bounds.Location).Y, size,
-            menu.RightToLeft == RightToLeft.Yes);
-        item.DropDownOpening += (_, _) =>
+        if (control.IsHandleCreated && GetWindowRect(control.Handle, out var r))
+            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        return control.Bounds;
+    }
+
+    private sealed class TraySubmenu : ToolStripMenuItem
+    {
+        internal TraySubmenu(string label) : base(label) { }
+
+        private Point Position(ContextMenuStrip root, Size size) =>
+            SubmenuLocation(Screen.FromHandle(root.Handle).WorkingArea, WindowBounds(root),
+                root.PointToScreen(Bounds.Location).Y, size, root.RightToLeft == RightToLeft.Yes);
+
+        // ToolStripDropDown re-queries its owner even when Location is set
+        // explicitly. Supply the anchor here for every layout and DPI pass.
+        protected override Point DropDownLocation =>
+            GetCurrentParent() is ContextMenuStrip { Visible: true } root
+                ? Position(root, DropDown.Size) : base.DropDownLocation;
+
+        protected override void OnDropDownShow(EventArgs e)
         {
-            var area = Screen.FromControl(menu).WorkingArea;
-            child.MaximumSize = area.Size;
-            var point = Position(child.GetPreferredSize(Size.Empty));
-            item.DropDownDirection = point.X < menu.Left
+            base.OnDropDownShow(e);
+            if (GetCurrentParent() is not ContextMenuStrip root || !root.Visible) return;
+            DropDown.MaximumSize = Screen.FromHandle(root.Handle).WorkingArea.Size;
+            var point = Position(root, DropDown.GetPreferredSize(Size.Empty));
+            DropDownDirection = point.X < WindowBounds(root).Left
                 ? ToolStripDropDownDirection.Left : ToolStripDropDownDirection.Right;
-        };
-        item.DropDownOpened += (_, _) =>
+        }
+
+        protected override void OnDropDownOpened(EventArgs e)
         {
-            var point = Position(child.Size);
-            if (child.Location != point) child.Location = point;
-        };
+            base.OnDropDownOpened(e);
+            if (GetCurrentParent() is not ContextMenuStrip root || !root.Visible) return;
+            var child = DropDown;
+            void Align()
+            {
+                if (root.IsDisposed || child.IsDisposed || !root.Visible || !child.Visible ||
+                    !root.IsHandleCreated || !child.IsHandleCreated) return;
+                var actual = WindowBounds(child);
+                var target = Position(root, actual.Size);
+                if (actual.Location == target) return;
+                const uint keepSizeZOrderAndFocus = 0x0001 | 0x0004 | 0x0010;
+                SetWindowPos(child.Handle, IntPtr.Zero, target.X, target.Y, 0, 0, keepSizeZOrderAndFocus);
+            }
+            Align();
+            // A transition between different scale factors may post another resize.
+            if (root.IsHandleCreated && !root.IsDisposed) root.BeginInvoke((Action)Align);
+        }
     }
 
     // Wait callbacks do not touch WinForms state; they enqueue one STA
@@ -902,8 +928,15 @@ internal sealed partial class TemperatureTray : ApplicationContext
         foreach (var item in menu.Items.OfType<ToolStripMenuItem>().Where(x => x.HasDropDownItems))
         {
             item.ShowDropDown();
+            var popup = item.DropDown;
+            if (!popup.Visible || !popup.IsHandleCreated) return false;
+            // Simulate a late cross-screen move before the queued DPI correction.
+            if (!SetWindowPos(popup.Handle, IntPtr.Zero, work.Left, work.Top - popup.Height, 0, 0, 0x15))
+                return false;
             Application.DoEvents();
-            bool inside = item.DropDown.Visible && Screen.FromControl(menu).WorkingArea.Contains(item.DropDown.Bounds);
+            var expected = Screen.FromHandle(menu.Handle);
+            bool inside = popup.Visible && Screen.FromHandle(popup.Handle).DeviceName == expected.DeviceName &&
+                expected.WorkingArea.Contains(WindowBounds(popup));
             item.HideDropDown();
             if (!inside) return false;
         }

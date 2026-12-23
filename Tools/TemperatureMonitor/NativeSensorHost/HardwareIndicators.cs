@@ -3,7 +3,7 @@ using System.Windows.Forms;
 
 internal sealed partial class TemperatureTray
 {
-    private readonly ToolStripMenuItem indicatorMenu = new("Show indicators");
+    private readonly TraySubmenu indicatorMenu = new("Show indicators");
     private readonly ExtraIcon?[] additional = new ExtraIcon?[Indicator.Defaults.Length];
     private readonly bool[] warningActive = new bool[Indicator.Defaults.Length];
     private readonly long[] nextNotice = new long[Indicator.Defaults.Length];
