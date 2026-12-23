@@ -4263,11 +4263,16 @@ class CWidgetOrderPanel: public ISettingsPanel
 public:
 	HWND Create(HWND parent) override
 	{
-		if (!dialog.m_hWnd) dialog.Create(parent,LoadDialogEx(IDD_WIDGET_ORDER));
+		if (!dialog.m_hWnd)
+		{
+			DLGTEMPLATE *layout=LoadDialogEx(IDD_WIDGET_ORDER);
+			if (layout) dialog.Create(parent,layout);
+		}
 		return dialog.m_hWnd;
 	}
 	HWND Activate(CSetting *group,const RECT &rect,bool) override
 	{
+		if (!dialog.m_hWnd) return NULL;
 		dialog.setting=group+1;
 		dialog.order.Parse(GetSettingString(L"WidgetOrder"));
 		dialog.Refresh(0);
@@ -5165,6 +5170,7 @@ void UpdateSettings( void )
 	// TYPE_GROUP is excluded from FindSetting, which backs HideSetting.
 	HideSettingGroup(L"TemperatureMonitor",monitorInstalled==0);
 	HideSettingGroup(L"StartWidgets",monitorInstalled==0);
+	HideSettingGroup(L"WidgetOrderGroup",monitorInstalled==0);
 
 	{
 		if (IsWin11())
