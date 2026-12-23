@@ -12,7 +12,13 @@
 // SKIN
 //
 
+#ifdef LEGION_MIDNIGHT
+1      SKIN    "LegionMidnight.txt"
+100    BITMAP  "..\\MidnightSelection.bmp"
+101    BITMAP  "..\\MidnightSplit.bmp"
+#else
 1      SKIN    "SkinDescription.txt"
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 //

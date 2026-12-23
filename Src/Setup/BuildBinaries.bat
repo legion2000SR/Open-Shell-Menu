@@ -93,7 +93,11 @@ copy /B "..\..\build\bin\Skins\Midnight.skin7" Output > nul
 copy /B "..\..\build\bin\Skins\Metro.skin7" Output > nul
 copy /B "..\..\build\bin\Skins\Metallic.skin7" Output > nul
 copy /B "..\..\build\bin\Skins\Immersive.skin" Output > nul
+copy /B "..\..\build\bin\Skins\Legion Midnight.skin" Output > nul
+if errorlevel 1 exit /b 1
 copy /B "..\..\build\bin\Skins\Immersive.skin7" Output > nul
+copy /B "..\..\build\bin\Skins\Legion Midnight.skin7" Output > nul
+if errorlevel 1 exit /b 1
 
 REM Validate required installer payloads before packaging.
 for %%F in ("Output\StartMenu.exe" "Output\StartMenuDLL.dll" "Output\x64\StartMenu.exe" "Output\x64\StartMenuDLL.dll" "Output\ARM64\StartMenu.exe" "Output\ARM64\StartMenuDLL.dll" "Output\Classic Skin.skin" "Output\Windows XP Luna.skin") do (
