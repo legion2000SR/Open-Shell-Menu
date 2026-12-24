@@ -2,16 +2,22 @@
 
 ## Unreleased
 
-- Open **Network activity** from the tray or a Start network widget for separate live download and upload graphs over the last 60 seconds. Speeds and axes adapt to small transfers. Live sampling stops when the view is hidden or minimised.
+### Start menu widgets
 
-- Click a live Start menu widget to open its performance graph. Widget-only readings use the latest 24 samples without turning on tray history.
-- Right-click a widget to change its colour, remove it from Start or choose Compact, Standard or Full width. Compact tiles now stay short next to Standard tiles and use a single line when space allows. The layout follows each reading when you reorder widgets.
+- Choose which of the 12 readings to show, set their colours and sizes, and arrange them on one **Settings → Start menu widgets** page. **Move up** and **Move down** skip unticked readings. **Reset order** preserves your other choices.
+- Drag widgets directly in Start to preview and save a new layout. Press Esc or release outside the tiles to cancel. Each reading keeps its size and colour when moved.
+- Right-click a widget to change its colour or size, or remove it from Start without affecting its tray indicator.
+- **Compact** tiles stay short beside **Standard** tiles and fit the label and value on one line when space permits. **Standard** shows a trend graph. **Full width** gives the reading its own row.
+- On short displays, Full width can temporarily switch to Standard without resetting Compact tiles. Clicking the gap below a Compact tile no longer activates the reading.
 
-- Drag readings directly in Start to preview and save a new layout. Press Esc or release outside the tiles to cancel.
+### Live graphs
 
-- Retry Start menu launch after an interactive upgrade if the MSI launch did not bring it back. Allow the previous controller to release its desktop mutex before the replacement starts.
+- Click a Start menu widget to open its performance graph. Widget-only readings use the latest 24 samples without enabling tray history.
+- Open **Network activity** from the tray or a network widget to see separate download and upload graphs for the last 60 seconds. The scales adapt to small transfers. Live sampling pauses while the window is hidden or minimised.
 
-- Choose readings, colours, sizes and display order on one **Settings → Start menu widgets** page. Move up and Move down skip unticked readings. Reset order keeps your other choices.
+### Installation and upgrades
+
+- Retry Start menu launch after an interactive upgrade if the installer fails to bring it back. Wait for the previous instance to release its desktop mutex before starting the replacement.
 
 - Keep the Windows upgrade test working after old beta downloads are retired. Verify the original v0.0.9 installer by SHA-256 and use the pinned source revision if the build artifact and cache expire.
 
