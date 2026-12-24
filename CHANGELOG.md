@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.0.16 beta — Interactive Start widgets and live network graphs (24 December 2026)
+
+[Release notes](docs/releases/v0.0.16.md) · [Changes since v0.0.15](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.15...v0.0.16)
+
 ### Start menu widgets
 
 - Choose which of the 12 readings to show, set their colours and sizes, and arrange them on one **Settings → Start menu widgets** page. **Move up** and **Move down** skip unticked readings. **Reset order** preserves your other choices.
@@ -593,4 +597,4 @@ The [development history](docs/DEVELOPMENT_HISTORY.md) lists all 505 commits and
 | [v0.0.2](docs/DEVELOPMENT_HISTORY.md#v002) | 27 | [#21](https://github.com/legion2000SR/Open-Shell-Menu/pull/21), [#22](https://github.com/legion2000SR/Open-Shell-Menu/pull/22), [#23](https://github.com/legion2000SR/Open-Shell-Menu/pull/23), [#24](https://github.com/legion2000SR/Open-Shell-Menu/pull/24), [#25](https://github.com/legion2000SR/Open-Shell-Menu/pull/25) |
 | [v0.0.1](docs/DEVELOPMENT_HISTORY.md#v001) | 214 | [#5](https://github.com/legion2000SR/Open-Shell-Menu/pull/5), [#10](https://github.com/legion2000SR/Open-Shell-Menu/pull/10), [#11](https://github.com/legion2000SR/Open-Shell-Menu/pull/11), [#12](https://github.com/legion2000SR/Open-Shell-Menu/pull/12), [#13](https://github.com/legion2000SR/Open-Shell-Menu/pull/13), [#14](https://github.com/legion2000SR/Open-Shell-Menu/pull/14), [#15](https://github.com/legion2000SR/Open-Shell-Menu/pull/15), [#18](https://github.com/legion2000SR/Open-Shell-Menu/pull/18), [#19](https://github.com/legion2000SR/Open-Shell-Menu/pull/19), [#20](https://github.com/legion2000SR/Open-Shell-Menu/pull/20) |
 
-Only the current beta remains on [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases). The source tags for v0.0.4 through v0.0.15 remain available. Closed, unmerged proposals are excluded from the shipped changes.
+Beta installers are available on [GitHub Releases](https://github.com/legion2000SR/Open-Shell-Menu/releases). Historical source tags remain available. Closed, unmerged proposals are excluded from the shipped changes.
