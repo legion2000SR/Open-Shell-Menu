@@ -4155,6 +4155,7 @@ class CWidgetOrderDlg: public CResizeableDlg<CWidgetOrderDlg>
 {
 public:
 	BEGIN_MSG_MAP(CWidgetOrderDlg)
+		MESSAGE_HANDLER(WM_APP+71,OnOrderChanged)
 		MESSAGE_HANDLER(WM_INITDIALOG,OnInit)
 		MESSAGE_HANDLER(WM_SIZE,OnWindowSize)
 		COMMAND_HANDLER(IDC_WIDGET_LIST,LBN_SELCHANGE,OnSelection)
@@ -4170,6 +4171,16 @@ public:
 		RESIZE_CONTROL(IDC_WIDGET_RESET,MOVE_MOVE_X)
 		RESIZE_CONTROL(IDC_WIDGET_HELP,MOVE_SIZE_X)
 	END_RESIZE_MAP
+
+	LRESULT OnOrderChanged(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		if (setting)
+		{
+			order.Parse(GetSettingString(L"WidgetOrder"));
+			Refresh(0);
+		}
+		return 0;
+	}
 
 	CSetting *setting=NULL;
 	HardwareWidgets::Order order;
@@ -4261,6 +4272,10 @@ class CWidgetOrderPanel: public ISettingsPanel
 {
 	CWidgetOrderDlg dialog;
 public:
+	void NotifyOrderChanged()
+	{
+		if (dialog.m_hWnd) dialog.PostMessage(WM_APP+71);
+	}
 	HWND Create(HWND parent) override
 	{
 		if (!dialog.m_hWnd)
@@ -4283,6 +4298,38 @@ public:
 };
 
 static CWidgetOrderPanel g_WidgetOrderPanel;
+
+// Commit only this preference. Saving the entire settings dialog here could
+// also apply unrelated edits. Cancel must leave a completed drop in place.
+bool SaveWidgetOrder(const wchar_t *value)
+{
+	{
+		CSettingsLockWrite lock;
+		CSetting *setting=FindSetting(L"WidgetOrder");
+		if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return false;
+		CString path=GetSettingsRegPath();
+		path+=L"\\Settings";
+		CRegKey key;
+		if (key.Create(HKEY_CURRENT_USER,path)!=ERROR_SUCCESS) return false;
+		if (wcscmp(value,L"0123456789AB")==0)
+		{
+			LONG status=key.DeleteValue(setting->name);
+			if (status!=ERROR_SUCCESS && status!=ERROR_FILE_NOT_FOUND) return false;
+			setting->value=setting->defValue;
+			setting->flags|=CSetting::FLAG_DEFAULT;
+		}
+		else
+		{
+			if (key.SetStringValue(setting->name,value)!=ERROR_SUCCESS) return false;
+			setting->value=CComVariant(value);
+			setting->flags&=~CSetting::FLAG_DEFAULT;
+		}
+		setting->tempValue=setting->value;
+		setting->tempFlags=setting->flags;
+	}
+	g_WidgetOrderPanel.NotifyOrderChanged();
+	return true;
+}
 
 CSetting g_Settings[]={
 {L"MenuStyleGroup",CSetting::TYPE_GROUP,IDS_STYLE_SETTINGS,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_StyleSettingsPanel},

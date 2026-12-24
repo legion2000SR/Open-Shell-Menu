@@ -24,6 +24,19 @@ struct Order
 		for (int id=0;id<12;id++)
 			if (!(seen&(1u<<id))) ids[count++]=id;
 	}
+	// Move by visible position, keeping disabled IDs in their existing slots.
+	bool Move(DWORD mask,int from,int to)
+	{
+		int slots[12], count=0;
+		for (int i=0;i<12;i++)
+			if (mask&(1u<<ids[i])) slots[count++]=i;
+		if (from<0 || to<0 || from>=count || to>=count || from==to) return false;
+		int item=ids[slots[from]];
+		int step=from<to?1:-1;
+		for (int i=from;i!=to;i+=step) ids[slots[i]]=ids[slots[i+step]];
+		ids[slots[to]]=item;
+		return true;
+	}
 	void Encode(wchar_t (&value)[13]) const
 	{
 		for (int i=0;i<12;i++) value[i]=L"0123456789AB"[ids[i]];
@@ -88,6 +101,27 @@ inline RECT Bounds( const RECT &content, int height )
 	return rc;
 }
 
+// Painting and pointer handling share the same gutters and odd final row.
+inline RECT Tile(const RECT &area,int count,int slot,int pad)
+{
+	int height=(area.bottom-area.top)/((count+1)/2);
+	int top=area.top+(slot/2)*height;
+	int mid=(area.left+area.right)/2;
+	RECT tile={(slot&1)?mid+pad:area.left,top,(slot&1)||slot==count-1?area.right:mid,top+height-pad};
+	return tile;
+}
+
+inline int Hit(const RECT &area,int count,int pad,POINT pt)
+{
+	if (count<2 || !PtInRect(&area,pt)) return -1;
+	for (int slot=0;slot<count;slot++)
+	{
+		RECT tile=Tile(area,count,slot,pad);
+		if (PtInRect(&tile,pt)) return slot;
+	}
+	return -1;
+}
+
 inline bool Verify()
 {
 	Order order;
@@ -98,6 +132,17 @@ inline bool Verify()
 	order.Parse(L"");
 	order.Encode(value);
 	if (wcscmp(value,L"0123456789AB")!=0) return false;
+	// Five readings with two disabled gaps. Moving to the wide row shifts
+	// the visible items only. A cancelled or out-of-range move changes nothing.
+	if (!order.Move(0x75,0,4) || order.Move(0x75,4,-1)) return false;
+	order.Encode(value);
+	if (wcscmp(value,L"2143560789AB")!=0 || !order.Move(0x75,4,0)) return false;
+	order.Encode(value);
+	if (wcscmp(value,L"0123456789AB")!=0) return false;
+	RECT area={10,10,222,166};
+	if (Hit(area,5,4,POINT{120,12})!=1 || Hit(area,5,4,POINT{118,12})!=-1 ||
+		Hit(area,5,4,POINT{210,120})!=4 || Hit(area,5,4,POINT{20,59})!=-1 ||
+		Hit(area,1,4,POINT{20,12})!=-1) return false;
 	Frame f={};
 	f.sequence=2; f.version=1; f.mask=1; f.tick=100;
 	if (!Valid(f,110) || Valid(f,66000)) return false;

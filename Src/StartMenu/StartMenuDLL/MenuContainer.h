@@ -294,6 +294,8 @@ public:
 		MESSAGE_HANDLER( WM_ERASEBKGND, OnEraseBkgnd )
 		MESSAGE_HANDLER( WM_ACTIVATE, OnActivate )
 		MESSAGE_HANDLER( WM_MOUSEACTIVATE, OnMouseActivate )
+		MESSAGE_HANDLER( WM_CAPTURECHANGED, OnWidgetCaptureLost )
+		MESSAGE_HANDLER( WM_CANCELMODE, OnWidgetCaptureLost )
 		MESSAGE_HANDLER( WM_MOUSEMOVE, OnMouseMove )
 		MESSAGE_HANDLER( WM_MOUSELEAVE, OnMouseLeave )
 		MESSAGE_HANDLER( WM_MOUSEWHEEL, OnMouseWheel )
@@ -674,6 +676,12 @@ private:
 	RECT m_rMenu;
 	std::unique_ptr<HardwareWidgets::Frame> m_Widgets;
 	HardwareWidgets::Order m_WidgetOrder;
+	int m_WidgetFrom=-1, m_WidgetTo=-1;
+	POINT m_WidgetStart={};
+	bool m_WidgetDragging=false;
+	int WidgetAt(POINT pt) const;
+	void EndWidgetDrag(int target);
+	LRESULT OnWidgetCaptureLost(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 	int m_WidgetHeight=0;
 	int WidgetInset() const { return s_MenuMode==MODE_SEARCH?0:m_WidgetHeight; }
 	RECT m_rContent;

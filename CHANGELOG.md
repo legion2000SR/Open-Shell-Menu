@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Drag readings directly in Start to preview and save a new layout. Press Esc or release outside the tiles to cancel.
+
 - Retry Start menu launch after an interactive upgrade if the MSI launch did not bring it back. Allow the previous controller to release its desktop mutex before the replacement starts.
 
 - Reorder enabled Start menu readings in **Settings → Widget order**. Move a reading up or down, or reset the order without changing sensor colours or tray icons.
