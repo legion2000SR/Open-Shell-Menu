@@ -4158,10 +4158,16 @@ public:
 		MESSAGE_HANDLER(WM_APP+71,OnOrderChanged)
 		MESSAGE_HANDLER(WM_INITDIALOG,OnInit)
 		MESSAGE_HANDLER(WM_SIZE,OnWindowSize)
-		COMMAND_HANDLER(IDC_WIDGET_LIST,LBN_SELCHANGE,OnSelection)
+		MESSAGE_HANDLER(WM_DESTROY,OnDestroy)
+		MESSAGE_HANDLER(WM_DRAWITEM,OnDrawItem)
+		NOTIFY_HANDLER(IDC_WIDGET_LIST,LVN_ITEMCHANGING,OnChanging)
+		NOTIFY_HANDLER(IDC_WIDGET_LIST,LVN_ITEMCHANGED,OnChanged)
 		COMMAND_HANDLER(IDC_WIDGET_UP,BN_CLICKED,OnMove)
 		COMMAND_HANDLER(IDC_WIDGET_DOWN,BN_CLICKED,OnMove)
 		COMMAND_HANDLER(IDC_WIDGET_RESET,BN_CLICKED,OnMove)
+		COMMAND_HANDLER(IDC_WIDGET_COLOUR,BN_CLICKED,OnColour)
+		COMMAND_HANDLER(IDC_WIDGET_DEFAULT_COLOUR,BN_CLICKED,OnColour)
+		COMMAND_HANDLER(IDC_WIDGET_SIZE,CBN_SELCHANGE,OnTileSize)
 	END_MSG_MAP()
 
 	BEGIN_RESIZE_MAP
@@ -4170,101 +4176,234 @@ public:
 		RESIZE_CONTROL(IDC_WIDGET_DOWN,MOVE_MOVE_X)
 		RESIZE_CONTROL(IDC_WIDGET_RESET,MOVE_MOVE_X)
 		RESIZE_CONTROL(IDC_WIDGET_HELP,MOVE_SIZE_X)
+		RESIZE_CONTROL(IDC_WIDGET_COLOUR,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_SWATCH,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_DEFAULT_COLOUR,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_SIZE_LABEL,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_SIZE,MOVE_MOVE_X)
 	END_RESIZE_MAP
 
-	LRESULT OnOrderChanged(UINT,WPARAM,LPARAM,BOOL&)
+	void Refresh(int selectedId=-1)
 	{
-		if (setting)
+		if (selectedId<0) selectedId=SelectedId();
+		refreshing=true;
+		order.Parse(GetSettingString(L"WidgetOrder"));
+		::SendMessage(list,WM_SETREDRAW,FALSE,0);
+		ListView_DeleteAllItems(list);
+		int selected=0;
+		for (int row=0;row<12;row++)
 		{
-			order.Parse(GetSettingString(L"WidgetOrder"));
-			Refresh(0);
-		}
-		return 0;
-	}
-
-	CSetting *setting=NULL;
-	HardwareWidgets::Order order;
-	int slots[12], count=0;
-
-	void Refresh( int selected )
-	{
-		count=0;
-		SendDlgItemMessage(IDC_WIDGET_LIST,LB_RESETCONTENT);
-		for (int i=0;i<12;i++)
-		{
-			int id=order.ids[i];
-			if (!GetSettingBool(HardwareWidgets::Key(id))) continue;
-			slots[count++]=i;
+			int id=order.ids[row];
+			if (id==selectedId) selected=row;
 			CString label=LoadStringEx(IDS_LS_WIDGET_CPU+id);
-			SendDlgItemMessage(IDC_WIDGET_LIST,LB_ADDSTRING,0,(LPARAM)label.GetString());
+			LVITEM item={};
+			item.mask=LVIF_TEXT;
+			item.iItem=row;
+			item.pszText=const_cast<wchar_t*>(label.GetString());
+			ListView_InsertItem(list,&item);
+			ListView_SetCheckState(list,row,GetSettingBool(HardwareWidgets::Key(id)));
 		}
-		if (count) SendDlgItemMessage(IDC_WIDGET_LIST,LB_SETCURSEL,selected);
+		bool enabled=GetSettingBool(L"EnableTemperatureMonitor");
+		SetDlgItemText(IDC_WIDGET_HELP,enabled?
+			L"Tick the readings to show in Start. Select a reading to change its colour, size or position. Only ticked readings count towards the order.":
+			L"Enable Hardware Monitor to show widgets in Start. Your current layout is saved.");
+		::EnableWindow(list,enabled);
+		ListView_SetItemState(list,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+		ResizeColumn();
+		ListView_EnsureVisible(list,selected,FALSE);
+		::SendMessage(list,WM_SETREDRAW,TRUE,0);
+		::InvalidateRect(list,NULL,TRUE);
+		refreshing=false;
 		UpdateButtons();
 	}
 
 private:
-	void UpdateButtons()
-	{
-		int row=(int)SendDlgItemMessage(IDC_WIDGET_LIST,LB_GETCURSEL);
-		bool editable=setting && !setting->IsLocked() && !setting->IsForcedDefault();
-		GetDlgItem(IDC_WIDGET_UP).EnableWindow(editable && row>0);
-		GetDlgItem(IDC_WIDGET_DOWN).EnableWindow(editable && row>=0 && row+1<count);
-		GetDlgItem(IDC_WIDGET_RESET).EnableWindow(editable && !setting->IsDefault());
-	}
+	HWND list=NULL;
+	bool refreshing=true;
+	HardwareWidgets::Order order={};
+	COLORREF swatch=0;
 
-	LRESULT OnInit(UINT,WPARAM,LPARAM,BOOL&)
+	int SelectedRow() const { return list?ListView_GetNextItem(list,-1,LVNI_SELECTED):-1; }
+	int SelectedId() const
 	{
-		InitResize();
-		EnableThemeDialogTexture(m_hWnd,ETDT_ENABLETAB);
-		return TRUE;
+		int row=SelectedRow();
+		return row>=0 && row<12?order.ids[row]:-1;
 	}
-	LRESULT OnWindowSize(UINT,WPARAM,LPARAM,BOOL&)
+	static CString ColourKey(int id)
 	{
-		CResizeableDlg<CWidgetOrderDlg>::OnSize();
-		return 0;
+		CString key=HardwareWidgets::Key(id);
+		key+=L"Color";
+		return key;
 	}
-	LRESULT OnSelection(WORD,WORD,HWND,BOOL&)
+	static bool Editable(const wchar_t *key)
 	{
-		UpdateButtons();
-		return 0;
+		return !IsSettingLocked(key) && !IsSettingForcedDefault(key);
 	}
-	LRESULT OnMove(WORD,WORD button,HWND,BOOL&)
+	// Stage edits for the normal Apply/OK/Cancel transaction.
+	static void Stage(const wchar_t *key,CComVariant value,bool reset=false)
 	{
-		if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return 0;
-		int row=(int)SendDlgItemMessage(IDC_WIDGET_LIST,LB_GETCURSEL);
-		if (button==IDC_WIDGET_RESET)
-		{
-			order.Parse(L"");
-			row=0;
-		}
-		else
-		{
-			int next=row+(button==IDC_WIDGET_UP?-1:1);
-			if (row<0 || row>=count || next<0 || next>=count) return 0;
-			std::swap(order.ids[slots[row]],order.ids[slots[next]]);
-			row=next;
-		}
-		wchar_t value[13];
-		order.Encode(value);
 		{
 			CSettingsLockWrite lock;
-			if (wcscmp(value,L"0123456789AB")==0)
+			CSetting *setting=FindSetting(key);
+			if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return;
+			if (reset || value==setting->defValue)
 			{
 				setting->value=setting->defValue;
 				setting->flags|=CSetting::FLAG_DEFAULT;
 			}
 			else
 			{
-				setting->value=CComVariant(value);
+				setting->value=value;
 				setting->flags&=~CSetting::FLAG_DEFAULT;
 			}
 		}
 		SetSettingsDirty();
-		GetDlgItem(IDC_WIDGET_LIST).SetFocus();
-		Refresh(row);
+	}
+	int Neighbour(int row,int step) const
+	{
+		if (row<0 || row>=12 || !GetSettingBool(HardwareWidgets::Key(order.ids[row]))) return -1;
+		for (int n=row+step;n>=0 && n<12;n+=step)
+			if (GetSettingBool(HardwareWidgets::Key(order.ids[n]))) return n;
+		return -1;
+	}
+	void UpdateButtons()
+	{
+		int row=SelectedRow(), id=SelectedId();
+		bool active=GetSettingBool(L"EnableTemperatureMonitor");
+		bool enabled=active && id>=0 && GetSettingBool(HardwareWidgets::Key(id));
+		bool movable=active && Editable(L"WidgetOrder");
+		GetDlgItem(IDC_WIDGET_UP).EnableWindow(movable && Neighbour(row,-1)>=0);
+		GetDlgItem(IDC_WIDGET_DOWN).EnableWindow(movable && Neighbour(row,1)>=0);
+		GetDlgItem(IDC_WIDGET_RESET).EnableWindow(movable && !GetSettingString(L"WidgetOrder").IsEmpty());
+		bool colour=enabled && Editable(ColourKey(id));
+		bool def=true;
+		swatch=id>=0?GetSettingInt(ColourKey(id),def):GetSysColor(COLOR_BTNFACE);
+		GetDlgItem(IDC_WIDGET_SWATCH).Invalidate();
+		GetDlgItem(IDC_WIDGET_COLOUR).EnableWindow(colour);
+		GetDlgItem(IDC_WIDGET_DEFAULT_COLOUR).EnableWindow(colour && !def);
+		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_SETCURSEL,id<0?-1:(int)HardwareWidgets::SizeOf(GetSettingInt(L"WidgetSizes"),id));
+		GetDlgItem(IDC_WIDGET_SIZE).EnableWindow(enabled && Editable(L"WidgetSizes"));
+	}
+	void ResizeColumn()
+	{
+		if (!list) return;
+		RECT rc;
+		::GetClientRect(list,&rc);
+		ListView_SetColumnWidth(list,0,rc.right);
+	}
+	LRESULT OnOrderChanged(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		if (list && IsWindowVisible()) Refresh();
+		return 0;
+	}
+	LRESULT OnInit(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		refreshing=true;
+		list=GetDlgItem(IDC_WIDGET_LIST);
+		InitResize();
+		EnableThemeDialogTexture(m_hWnd,ETDT_ENABLETAB);
+		ListView_SetExtendedListViewStyle(list,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
+		LVCOLUMN column={};
+		column.mask=LVCF_WIDTH;
+		column.cx=100;
+		ListView_InsertColumn(list,0,&column);
+		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Standard");
+		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Compact");
+		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Full width");
+		return TRUE;
+	}
+	LRESULT OnDestroy(UINT,WPARAM,LPARAM,BOOL& handled)
+	{
+		refreshing=true;
+		list=NULL;
+		handled=FALSE;
+		return 0;
+	}
+	LRESULT OnWindowSize(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		CResizeableDlg<CWidgetOrderDlg>::OnSize();
+		ResizeColumn();
+		return 0;
+	}
+	LRESULT OnDrawItem(UINT,WPARAM id,LPARAM param,BOOL& handled)
+	{
+		if (id!=IDC_WIDGET_SWATCH) { handled=FALSE; return 0; }
+		auto draw=(DRAWITEMSTRUCT*)param;
+		COLORREF old=SetDCBrushColor(draw->hDC,swatch);
+		::FillRect(draw->hDC,&draw->rcItem,(HBRUSH)GetStockObject(DC_BRUSH));
+		SetDCBrushColor(draw->hDC,old);
+		::FrameRect(draw->hDC,&draw->rcItem,GetSysColorBrush(COLOR_WINDOWTEXT));
+		return TRUE;
+	}
+	static bool CheckChanged(const NMLISTVIEW &event)
+	{
+		return event.iItem>=0 && event.iItem<12 && (event.uChanged&LVIF_STATE) &&
+			(event.uOldState&LVIS_STATEIMAGEMASK) && (event.uNewState&LVIS_STATEIMAGEMASK) &&
+			((event.uOldState^event.uNewState)&LVIS_STATEIMAGEMASK);
+	}
+	LRESULT OnChanging(int,LPNMHDR header,BOOL&)
+	{
+		auto &event=*(NMLISTVIEW*)header;
+		return !refreshing && CheckChanged(event) &&
+			(!GetSettingBool(L"EnableTemperatureMonitor") || !Editable(HardwareWidgets::Key(order.ids[event.iItem])));
+	}
+	LRESULT OnChanged(int,LPNMHDR header,BOOL&)
+	{
+		auto &event=*(NMLISTVIEW*)header;
+		if (refreshing || !(event.uChanged&LVIF_STATE)) return 0;
+		if (CheckChanged(event))
+		{
+			int row=event.iItem;
+			Stage(HardwareWidgets::Key(order.ids[row]),CComVariant(ListView_GetCheckState(list,row)?1:0));
+			ListView_SetItemState(list,row,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+		}
+		UpdateButtons();
+		return 0;
+	}
+	LRESULT OnMove(WORD,WORD button,HWND,BOOL&)
+	{
+		int row=SelectedRow(), id=SelectedId();
+		if (!Editable(L"WidgetOrder")) return 0;
+		if (button==IDC_WIDGET_RESET) order.Parse(L"");
+		else
+		{
+			int next=Neighbour(row,button==IDC_WIDGET_UP?-1:1);
+			if (next<0) return 0;
+			std::swap(order.ids[row],order.ids[next]);
+		}
+		wchar_t value[13];
+		order.Encode(value);
+		Stage(L"WidgetOrder",CComVariant(value),wcscmp(value,L"0123456789AB")==0);
+		Refresh(id);
+		::SetFocus(list);
+		return 0;
+	}
+	LRESULT OnColour(WORD,WORD button,HWND,BOOL&)
+	{
+		int id=SelectedId();
+		if (id<0) return 0;
+		CString key=ColourKey(id);
+		static COLORREF custom[16];
+		CHOOSECOLOR choose={sizeof(choose),m_hWnd,NULL,swatch,custom};
+		choose.Flags=CC_ANYCOLOR|CC_FULLOPEN|CC_RGBINIT;
+		bool reset=button==IDC_WIDGET_DEFAULT_COLOUR;
+		if (reset || ChooseColor(&choose))
+		{
+			Stage(key,CComVariant((int)choose.rgbResult),reset);
+			UpdateButtons();
+		}
+		return 0;
+	}
+	LRESULT OnTileSize(WORD,WORD,HWND,BOOL&)
+	{
+		int id=SelectedId(), size=(int)SendDlgItemMessage(IDC_WIDGET_SIZE,CB_GETCURSEL);
+		if (id<0 || size<0 || size>2) return 0;
+		int sizes=GetSettingInt(L"WidgetSizes");
+		Stage(L"WidgetSizes",CComVariant((sizes&~(3<<(2*id)))|(size<<(2*id))));
 		return 0;
 	}
 };
+
 
 class CWidgetOrderPanel: public ISettingsPanel
 {
@@ -4286,9 +4425,7 @@ public:
 	HWND Activate(CSetting *group,const RECT &rect,bool) override
 	{
 		if (!dialog.m_hWnd) return NULL;
-		dialog.setting=group+1;
-		dialog.order.Parse(GetSettingString(L"WidgetOrder"));
-		dialog.Refresh(0);
+		dialog.Refresh();
 		dialog.SetWindowPos(HWND_TOP,&rect,SWP_SHOWWINDOW);
 		return dialog.m_hWnd;
 	}
@@ -4837,7 +4974,7 @@ CSetting g_Settings[]={
     {L"HardwareDriveAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDRIVEALERT,IDS_HW_HARDWAREDRIVEALERT_TIP,0x6060FF,(27<<24),L"TempShowDrive",L"TempShowDrive"},
     {L"HardwareDriveHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREDRIVEHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowDrive",L"TempShowDrive"},
 
-{L"StartWidgets",CSetting::TYPE_GROUP,IDS_LS_WIDGETS,0,0,CSetting::FLAG_BASIC},
+{L"StartWidgets",CSetting::TYPE_GROUP,IDS_LS_WIDGETS,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_WidgetOrderPanel},
     {L"WidgetCpu",CSetting::TYPE_BOOL,IDS_LS_WIDGET_CPU,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetCpuColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xf6823b,(28<<24),L"WidgetCpu",L"WidgetCpu"},
     {L"WidgetGpu",CSetting::TYPE_BOOL,IDS_LS_WIDGET_GPU,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
@@ -4863,7 +5000,6 @@ CSetting g_Settings[]={
     {L"WidgetDrive",CSetting::TYPE_BOOL,IDS_LS_WIDGET_DRIVE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetDriveColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x55ddff,(39<<24),L"WidgetDrive",L"WidgetDrive"},
 
-{L"WidgetOrderGroup",CSetting::TYPE_GROUP,IDS_WIDGET_ORDER,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_WidgetOrderPanel},
 	{L"WidgetOrder",CSetting::TYPE_STRING,0,0,L"",0},
 	{L"WidgetSizes",CSetting::TYPE_INT,0,0,0,0},
 
@@ -5236,7 +5372,6 @@ void UpdateSettings( void )
 	// TYPE_GROUP is excluded from FindSetting, which backs HideSetting.
 	HideSettingGroup(L"TemperatureMonitor",monitorInstalled==0);
 	HideSettingGroup(L"StartWidgets",monitorInstalled==0);
-	HideSettingGroup(L"WidgetOrderGroup",monitorInstalled==0);
 
 	{
 		if (IsWin11())

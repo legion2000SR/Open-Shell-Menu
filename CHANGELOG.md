@@ -11,7 +11,7 @@
 
 - Retry Start menu launch after an interactive upgrade if the MSI launch did not bring it back. Allow the previous controller to release its desktop mutex before the replacement starts.
 
-- Reorder enabled Start menu readings in **Settings → Widget order**. Move a reading up or down, or reset the order without changing sensor colours or tray icons.
+- Choose readings, colours, sizes and display order on one **Settings → Start menu widgets** page. Move up and Move down skip unticked readings. Reset order keeps your other choices.
 
 - Keep the Windows upgrade test working after old beta downloads are retired. Verify the original v0.0.9 installer by SHA-256 and use the pinned source revision if the build artifact and cache expire.
 

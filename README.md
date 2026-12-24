@@ -84,7 +84,7 @@ Choose **Settings → Skin → Legion Midnight** in any of the three Start menu 
 
 ### Start menu widgets (x64)
 
-Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 12 readings, click **Apply** and reopen Start. All widgets default to off. Enable **Show all settings** to customise each widget colour. The corresponding tray icons can stay off.
+Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 12 readings, click **Apply** and reopen Start. All widgets default to off. Select a ticked reading to change its colour and size on the same page. The corresponding tray icons can stay off.
 
 Click a widget to open the matching pair of graphs. Readings with tray history use that history. Widget-only readings show up to 24 recent samples.
 
@@ -92,7 +92,7 @@ Right-click a widget to change its colour or remove it from Start without affect
 
 Drag a widget onto another position in Start to preview the new layout. Release to save immediately. Press Esc or drop outside the tiles to cancel.
 
-For keyboard controls, use **Settings → Widget order** to select an enabled reading and choose **Move up** or **Move down**. Start fills each row from left to right. A reading on its own in a row spans the full width. **Reset order** restores the original sequence without changing colours or enabled readings. Click **Apply** and reopen Start.
+In **Settings → Start menu widgets**, use the arrow keys to select a reading and Space to tick or untick it. **Move up** and **Move down** skip unticked readings. Start fills each row from left to right. A reading on its own in a row spans the full width. **Reset order** restores the original sequence without changing colours or enabled readings. Click **Apply** and reopen Start.
 
 The panel shows the latest reading and a 24-sample trend. Monitoring continues while Start is closed to keep the trends ready. Only an open menu draws them. The helper shares a small in-memory snapshot with the menu, so Explorer never opens hardware sensors. Missing values show `--`. Widget-only readings do not trigger tray alerts or full history logging. The panel uses up to a third of the available menu height and hides when there isn’t enough room.
 
