@@ -4,12 +4,27 @@
 // back off on an inactive desktop. Unsigned tick subtraction handles wrap.
 namespace TaskbarRenderPolicy
 {
-	const unsigned ActiveMs=120, QuietMs=250, IdleMs=500;
+	const unsigned ActiveMs=120, QuietMs=250, IdleMs=1000, LegacyIdleMs=500;
+	const unsigned ActiveScanMs=1500, IdleScanMs=6000;
+	const unsigned GamingMs=2000, GamingScanMs=12000;
 
-	inline unsigned Interval( unsigned now, unsigned lastActivity, bool interactive )
+	// Client area (not the invisible resizing frame) must cover the monitor.
+	// All coordinates are signed to support displays above/left of the primary.
+	inline bool CoversMonitor(int left,int top,int right,int bottom,int ml,int mt,int mr,int mb)
+	{
+		return mr>ml && mb>mt && right>left && bottom>top &&
+			left<=ml && top<=mt && right>=mr && bottom>=mb;
+	}
+
+	inline unsigned Interval( unsigned now, unsigned lastActivity, bool interactive, bool eventsReady=true, bool gaming=false )
 	{
 		const unsigned elapsed=now-lastActivity;
-		return interactive || elapsed<1500?ActiveMs:elapsed<5000?QuietMs:IdleMs;
+		return interactive || elapsed<1500?ActiveMs:elapsed<5000?QuietMs:eventsReady?(gaming?GamingMs:IdleMs):LegacyIdleMs;
+	}
+
+	inline unsigned ScanInterval(unsigned now, unsigned lastActivity, bool interactive, bool eventsReady, bool gaming=false)
+	{
+		return eventsReady && !interactive && now-lastActivity>=5000?(gaming?GamingScanMs:IdleScanMs):ActiveScanMs;
 	}
 
 	// Retain only a small key; the compositor owns the uploaded pixels.
@@ -31,8 +46,20 @@ namespace TaskbarRenderPolicy
 		if (Interval(1000,1000,false)!=ActiveMs || Interval(2499,1000,false)!=ActiveMs ||
 			Interval(2500,1000,false)!=QuietMs || Interval(5999,1000,false)!=QuietMs ||
 			Interval(6000,1000,false)!=IdleMs || Interval(6000,1000,true)!=ActiveMs ||
-			Interval(30,0xfffffff0u,false)!=ActiveMs)
+			Interval(30,0xfffffff0u,false)!=ActiveMs ||
+			Interval(6000,1000,false,false)!=LegacyIdleMs ||
+			ScanInterval(6000,1000,false,true)!=IdleScanMs ||
+			ScanInterval(5999,1000,false,true)!=ActiveScanMs ||
+			ScanInterval(6000,1000,true,true)!=ActiveScanMs ||
+			ScanInterval(6000,1000,false,false)!=ActiveScanMs)
 			return false;
+		if (Interval(6000,1000,false,true,true)!=GamingMs ||
+			Interval(6000,1000,true,true,true)!=ActiveMs || Interval(6000,1000,false,false,true)!=LegacyIdleMs ||
+			Interval(5999,1000,false,true,true)!=QuietMs || ScanInterval(6000,1000,false,true,true)!=GamingScanMs ||
+			ScanInterval(6000,1000,true,true,true)!=ActiveScanMs || ScanInterval(6000,1000,false,false,true)!=ActiveScanMs ||
+			!CoversMonitor(-1920,-1080,0,0,-1920,-1080,0,0) ||
+			!CoversMonitor(0,0,3840,2160,1920,0,3840,1080) ||
+			CoversMonitor(0,0,1920,1040,0,0,1920,1080) || CoversMonitor(0,0,0,0,0,0,0,0)) return false;
 		PixelKey key;
 		key.width=3440; key.height=48; key.color=0xff; key.alpha=102; key.imageRevision=1;
 		key.valid=true;

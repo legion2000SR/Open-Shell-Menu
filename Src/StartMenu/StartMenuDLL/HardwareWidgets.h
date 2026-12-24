@@ -94,6 +94,36 @@ inline TileSize SizeOf(DWORD sizes,int id)
 	return size<=Wide?(TileSize)size:Standard;
 }
 
+// A publication can change only its timestamp or hidden readings. Retain
+// the new snapshot without forcing a repaint; compact tiles display only
+// the latest value, while standard/wide tiles also display the history.
+inline DWORD MergeSnapshot(Frame &current, Frame *next, DWORD sizes)
+{
+	if (!next)
+	{
+		if (!current.sequence) return 0;
+		current.sequence=0;
+		return current.mask;
+	}
+	if (next->sequence==current.sequence && next->tick==current.tick) return 0;
+	const DWORD selected=current.mask;
+	DWORD dirty=current.sequence?0:selected;
+	for (int i=0;i<12;i++)
+	{
+		const DWORD bit=1u<<i;
+		if (!(next->mask&bit)) memset(&next->lines[i],0xff,sizeof(Line));
+		if (!(selected&bit)) continue;
+		const Line &before=current.lines[i], &after=next->lines[i];
+		if (before.color!=after.color ||
+			(SizeOf(sizes,i)==Compact ? before.samples[23]!=after.samples[23] :
+				memcmp(before.samples,after.samples,sizeof(before.samples))!=0))
+			dirty|=bit;
+	}
+	current=*next;
+	current.mask=selected;
+	return dirty;
+}
+
 inline const wchar_t *Key(int id)
 {
 	static const wchar_t *const keys[]={L"WidgetCpu",L"WidgetGpu",L"WidgetCpuLoad",L"WidgetGpuLoad",
@@ -209,6 +239,21 @@ inline bool Verify()
 	}
 	Layout mixed(15,order,Compact|(Compact<<2)|(Wide<<4));
 	if (mixed.rows!=3 || mixed.Height(96,900)!=140 || mixed.Tile(area,2,96).right!=222) return false;
+	Frame current={};
+	current.sequence=2; current.mask=3; current.tick=100;
+	Frame next=current; next.sequence=4; next.tick=200; next.mask=7;
+	next.lines[2].samples[23]=42; // invisible reading
+	if (MergeSnapshot(current,&next,0)!=0 || current.tick!=200 || current.mask!=3) return false;
+	next=current; next.sequence=6; next.lines[0].samples[0]=1;
+	// Compact history is invisible. Standard history is visible.
+	if (MergeSnapshot(current,&next,Compact)!=0) return false;
+	next=current; next.sequence=8; next.lines[1].samples[0]=2;
+	if (MergeSnapshot(current,&next,Compact)!=2) return false;
+	next=current; next.sequence=10; next.lines[0].samples[23]=3;
+	if (MergeSnapshot(current,&next,Compact)!=1 || MergeSnapshot(current,NULL,0)!=3 ||
+		MergeSnapshot(current,NULL,0)!=0) return false;
+	next.sequence=12;
+	if (MergeSnapshot(current,&next,0)!=3) return false;
 	Frame f={};
 	f.sequence=2; f.version=2; f.mask=1; f.tick=100;
 	if (!Valid(f,110) || Valid(f,66000)) return false;

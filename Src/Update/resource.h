@@ -10,6 +10,8 @@
 #define IDC_BUTTONCHECKNOW              1005
 #define IDC_CHECKAUTOCHECK              1006
 #define IDC_CHECKNIGHTLY                1007
+#define IDC_COMBOUPDATEPERIOD           1008
+#define IDC_UPDATEPERIODLABEL           1009
 #define IDD_UPDATE                      6001
 #define IDS_UPDATED                     6001
 #define IDS_OUTOFDATE                   6002
