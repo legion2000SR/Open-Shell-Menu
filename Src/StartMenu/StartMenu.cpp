@@ -12,6 +12,7 @@
 #include "Settings.h"
 #include "psapi.h"
 #include "Legacy.h"
+#include "DownloadHelper.h"
 
 #include "StartMenuDLL\StartMenuDLL.h"
 #include "StartMenuDLL\SettingsUI.h"
@@ -82,6 +83,34 @@ static void CheckTemperatureMonitor( void )
 	if (!code) return;
 	if (GetTickCount64()-g_TemperatureLaunchTick>=60000) g_TemperatureFailures=0;
 	if (++g_TemperatureFailures<=3) LaunchTemperatureMonitor();
+}
+
+// Reuse the existing Explorer watchdog: check the schedule after sign-in
+// and at most once per five minutes thereafter. Network work is asynchronous
+// and occurs only when the configured interval is actually due.
+static void NotifyLegionShellUpdate(VersionData &)
+{
+	wchar_t path[_MAX_PATH];
+	DWORD len=GetModuleFileName(NULL,path,_countof(path));
+	if (!len || len>=_countof(path) || !PathRemoveFileSpec(path) || !PathAppend(path,L"Update.exe")) return;
+	wchar_t cmdLine[_MAX_PATH+32];
+	Sprintf(cmdLine,_countof(cmdLine),L"\"%s\" -popup",path);
+	STARTUPINFO startup={sizeof(startup)};
+	startup.dwFlags=STARTF_FORCEOFFFEEDBACK;
+	PROCESS_INFORMATION process={};
+	if (CreateProcess(path,cmdLine,NULL,NULL,FALSE,0,NULL,NULL,&startup,&process))
+	{
+		CloseHandle(process.hThread);
+		CloseHandle(process.hProcess);
+	}
+}
+static void CheckLegionShellUpdateSchedule()
+{
+	static ULONGLONG nextCheck=GetTickCount64()+30000;
+	ULONGLONG now=GetTickCount64();
+	if (now<nextCheck) return;
+	nextCheck=now+5*60*1000;
+	CheckForNewVersion(NULL,COMPONENT_MENU,CHECK_AUTO,NotifyLegionShellUpdate);
 }
 
 static HHOOK g_StartHook;
@@ -399,6 +428,7 @@ LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	if (wParam==TIMER_EXPLORER_WATCHDOG)
 	{
 		CheckTemperatureMonitor();
+		CheckLegionShellUpdateSchedule();
 		if (m_DllInitialized)
 		{
 			if (!IsIntegratedTaskbarAlive(m_Integrated))

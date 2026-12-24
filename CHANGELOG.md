@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Update notifications
+
+- Show a Windows notification with the new release version once per available beta or stable release. Selecting the notification opens LegionShell Update; updates are never installed automatically.
+- Right-click Start → **Check for LegionShell updates...** and select a check period: hourly, every 6 or 12 hours, daily (default), every 2 days or weekly. Existing explicit pre-release preferences are respected; new configurations include beta releases by default.
+- Reuse the existing Start menu watchdog to check when the interval is due, even while the menu is closed. Automatic checks are coordinated across Start and Explorer, retry failed requests after at least one hour, and run network work off the UI thread. Manual checks remain immediate.
+
 ## v0.0.16 beta — Interactive Start widgets and live network graphs (24 December 2026)
 
 [Release notes](docs/releases/v0.0.16.md) · [Changes since v0.0.15](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.15...v0.0.16)
