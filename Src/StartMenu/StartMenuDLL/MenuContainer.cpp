@@ -3161,8 +3161,8 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 		// On a short display keep controls reachable if wide rows would hide the panel.
 		if (!m_WidgetHeight && m_WidgetSizes)
 		{
-			m_WidgetSizes=0;
-			m_WidgetHeight=HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,0).Height(s_Skin.Dpi,available);
+			m_WidgetSizes&=0x555555u; // Drop Wide bits only, keeping Compact readings.
+			m_WidgetHeight=HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes).Height(s_Skin.Dpi,available);
 		}
 		menuPadding[0].top+=m_WidgetHeight;
 	}
@@ -7001,7 +7001,7 @@ void CMenuContainer::ShowWidgetMenu(int id,POINT pt)
 	}
 	else if (cmd>=SizeBase && cmd<=SizeBase+2)
 	{
-		DWORD sizes=(m_WidgetSizes&~(3u<<(2*id)))|((DWORD)(cmd-SizeBase)<<(2*id));
+		DWORD sizes=((DWORD)GetSettingInt(L"WidgetSizes")&~(3u<<(2*id)))|((DWORD)(cmd-SizeBase)<<(2*id));
 		if (!SaveWidgetValue(L"WidgetSizes",sizes)) { MessageBeep(MB_ICONWARNING); return; }
 		m_WidgetSizes=sizes;
 	}

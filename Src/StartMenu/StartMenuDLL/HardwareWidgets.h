@@ -112,11 +112,16 @@ struct Layout
 {
 	int ids[12], row[12], units[13];
 	int count=0, rows=0;
+	DWORD compactSlots=0;
 
 	Layout(DWORD mask,const Order &order,DWORD sizes)
 	{
 		for (int id : order.ids)
-			if (mask&(1u<<id)) ids[count++]=id;
+			if (mask&(1u<<id))
+			{
+				if (SizeOf(sizes,id)==Compact) compactSlots|=1u<<count;
+				ids[count++]=id;
+			}
 		units[0]=0;
 		for (int slot=0;slot<count;)
 		{
@@ -150,6 +155,12 @@ struct Layout
 		auto edge=[&](int index) { return area.top+minimum*index+MulDiv(extra,units[index]-24*index,weight); };
 		RECT tile={slot>0 && row[slot-1]==r?mid+pad:area.left,edge(r),
 			slot+1<count && row[slot+1]==r?mid:area.right,edge(r+1)-pad};
+		// A standard neighbour sets the row height, not the compact tile's hit area.
+		if (compactSlots&(1u<<slot))
+		{
+			int bottom=tile.top+MulDiv(36,dpi,96)-pad;
+			if (tile.bottom>bottom) tile.bottom=bottom;
+		}
 		return tile;
 	}
 
@@ -187,6 +198,15 @@ inline bool Verify()
 	if (normal.Hit(area,96,POINT{120,12})!=1 || normal.Hit(area,96,POINT{118,12})!=-1 ||
 		normal.Hit(area,96,POINT{210,120})!=4 || normal.Hit(area,96,POINT{20,59})!=-1 ||
 		single.Hit(area,96,POINT{20,12})!=0) return false;
+	Layout left(3,order,Compact), right(3,order,Compact<<2);
+	for (int dpi : {96,120,144,192})
+	{
+		RECT pair={0,0,240,left.Height(dpi,1200)};
+		int compactBottom=MulDiv(36,dpi,96)-MulDiv(4,dpi,96), tall=pair.bottom-MulDiv(4,dpi,96);
+		if (left.Tile(pair,0,dpi).bottom!=compactBottom || left.Tile(pair,1,dpi).bottom!=tall ||
+			right.Tile(pair,0,dpi).bottom!=tall || right.Tile(pair,1,dpi).bottom!=compactBottom ||
+			left.Hit(pair,dpi,POINT{20,compactBottom})!=-1 || right.Hit(pair,dpi,POINT{20,compactBottom})!=0) return false;
+	}
 	Layout mixed(15,order,Compact|(Compact<<2)|(Wide<<4));
 	if (mixed.rows!=3 || mixed.Height(96,900)!=140 || mixed.Tile(area,2,96).right!=222) return false;
 	Frame f={};

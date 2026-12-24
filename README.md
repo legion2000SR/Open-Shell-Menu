@@ -88,7 +88,7 @@ Install the optional Hardware Monitor and enable it in Settings. Open **Settings
 
 Click a widget to open the matching pair of graphs. Readings with tray history use that history. Widget-only readings show up to 24 recent samples.
 
-Right-click a widget to change its colour or remove it from Start without affecting the tray. Choose **Compact** for the label and value, **Standard** for the usual trend tile, or **Full width** for a row of its own. Compact rows save height when both tiles are compact. On small displays the menu can fall back to standard sizing.
+Right-click a widget to change its colour or remove it from Start without affecting the tray. Choose **Compact** for the label and value, **Standard** for the usual trend tile, or **Full width** for a row of its own. Compact tiles stay short beside Standard tiles and show the value beside the label when space permits. A row shrinks when all its tiles are Compact. On short displays Full width can temporarily fall back to Standard.
 
 Drag a widget onto another position in Start to preview the new layout. Release to save immediately. Press Esc or drop outside the tiles to cancel.
 

@@ -2614,12 +2614,31 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		int textHeight=fontSize+pad/2;
 		RECT label={left,top+1,right,top+1+textHeight};
 		UINT flags=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX;
+		bool compact=HardwareWidgets::SizeOf(sizes,i)==HardwareWidgets::Compact;
+		SIZE nameSize={}, valueSize={};
+		bool inlineValue=compact &&
+			GetTextExtentPoint32(dc,names[i],(int)wcslen(names[i]),&nameSize) &&
+			GetTextExtentPoint32(dc,value,(int)wcslen(value),&valueSize) &&
+			nameSize.cx+valueSize.cx+pad<=right-left;
+		if (inlineValue)
+		{
+			label.top=top;
+			label.bottom=tile.bottom;
+		}
+		else
+		{
+			// Keep both lines inside short tiles and reserve graph space for Standard.
+			int room=tile.bottom-top-1-(compact?0:pad+2);
+			if (textHeight*2>room) textHeight=room/2;
+			label.bottom=label.top+textHeight;
+		}
 		SetTextColor(dc,caption);
 		DrawText(dc,names[i],-1,&label,flags);
-		OffsetRect(&label,0,textHeight);
+		if (inlineValue) flags|=DT_RIGHT;
+		else OffsetRect(&label,0,textHeight);
 		SetTextColor(dc,accent);
 		DrawText(dc,value,-1,&label,flags);
-		if (HardwareWidgets::SizeOf(sizes,i)==HardwareWidgets::Compact) continue;
+		if (compact) continue;
 		int bottom=tile.bottom-2, graphTop=label.bottom+1;
 		if (!frame.sequence || bottom<=graphTop || right<=left) continue;
 		int peak=network?1:((i<6 || i==11)?1000:10);
