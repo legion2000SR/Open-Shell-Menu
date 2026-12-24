@@ -22,7 +22,9 @@ internal sealed class IndicatorSampler
         var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
         return GlobalMemoryStatusEx(ref status) ? status.Load : null;
     }
-    private (float? Rx,float? Tx) Network(long now)
+    // The live viewer owns a separate sampler so opening it cannot change the
+    // baseline used by independently configured tray and widget intervals.
+    internal (float? Rx,float? Tx) Network(long now)
     {
         double rx = 0, tx = 0;
         bool valid = false;

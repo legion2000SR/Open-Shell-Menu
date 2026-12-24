@@ -331,6 +331,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
             new ToolStripMenuItem("Performance History...", null, (_, _) => ShowTemperatureHistory(1)),
+            new ToolStripMenuItem("Network activity...", null, (_, _) => ShowTemperatureHistory(4)),
             CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
@@ -812,7 +813,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private void UpdateHistoryPollingDemand()
     {
         bool active = !exiting && historyWindow is { Visible: true, IsDisposed: false } form &&
-            form.WindowState != FormWindowState.Minimized;
+            form.WindowState != FormWindowState.Minimized && !form.LiveTraffic;
         if (active == historyPollingDemand) return;
         historyPollingDemand = active;
         settingsChanged.Set(); // interrupt even the longest adaptive wait
@@ -837,6 +838,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             if (historyWindow == null || historyWindow.IsDisposed)
             {
                 historyWindow = new TemperatureHistoryForm(TemperatureHistory.Live);
+                historyWindow.RangeChanged += UpdateHistoryPollingDemand;
                 historyWindow.VisibleChanged += (_, _) => UpdateHistoryPollingDemand();
                 historyWindow.SizeChanged += (_, _) => UpdateHistoryPollingDemand();
                 historyWindow.FormClosed += (_, _) => UpdateHistoryPollingDemand();

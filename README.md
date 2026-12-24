@@ -96,6 +96,12 @@ For keyboard controls, use **Settings → Widget order** to select an enabled re
 
 The panel shows the latest reading and a 24-sample trend. Monitoring continues while Start is closed to keep the trends ready. Only an open menu draws them. The helper shares a small in-memory snapshot with the menu, so Explorer never opens hardware sensors. Missing values show `--`. Widget-only readings do not trigger tray alerts or full history logging. The panel uses up to a third of the available menu height and hides when there isn’t enough room.
 
+### Live network activity (x64)
+
+Right-click any Hardware Monitor tray icon and choose **Network activity** or click a Download or Upload widget in Start. **Live 60 s** shows both directions with independent vertical scales, current speed, minimum, maximum and average. The first sample sets the baseline. The live view samples once per second while visible and pauses when minimised, hidden or switched to a historical range. It does not enable tray icons, alerts or background history.
+
+For longer periods use **5, 15, 30 or 60 min** with network history enabled. Live rates use decimal B/s, KB/s, MB/s or GB/s. Copied data uses MB/s. The totals include active interfaces except loopback and tunnel adapters, so virtual adapters can count traffic twice.
+
 ### Hardware Monitor (x64)
 
 **Apply** saves changes without closing Settings or clearing the search. **OK** saves and closes. **Cancel** lets you discard edits since the last Apply. Utilisation and memory indicators show a percentage (e.g. 57%). Power indicators show watts (e.g. 285W).

@@ -2,10 +2,10 @@ using System.IO.MemoryMappedFiles;
 
 // Single writer on the existing sensor worker. No sensor code runs in Explorer.
 // Layout matches HardwareWidgets.h: sequence, version, tick, mask, then
-// 12 rows of COLORREF + 24 readings in tenths (-1 means missing).
+// 12 rows of COLORREF + 24 readings in tenths (network in 10 B/s steps) (-1 means missing).
 internal sealed class WidgetFeed : IDisposable
 {
-    internal const string Name = @"Local\LegionShell.StartWidgets.v1";
+    internal const string Name = @"Local\LegionShell.StartWidgets.v2";
     private const int Row = 25, Length = 4 + 12 * Row;
     private readonly string name;
     private MemoryMappedFile? file;
@@ -14,6 +14,13 @@ internal sealed class WidgetFeed : IDisposable
     private long retry;
 
     internal WidgetFeed(string name = Name) => this.name = name;
+
+    private static int Encode(int index, float? sample)
+    {
+        if (sample is not float v || !float.IsFinite(v) || v < 0) return -1;
+        double scaled = v * (index is 8 or 9 ? 100000.0 : 10.0);
+        return scaled > int.MaxValue ? -1 : (int)Math.Round(scaled);
+    }
 
     internal void Publish(Indicator[] config, SensorSnapshot sample, long now)
     {
@@ -40,10 +47,9 @@ internal sealed class WidgetFeed : IDisposable
                     Array.Fill(data, -1, start + 1, Row - 2);
                 else
                     Array.Copy(data, start + 2, data, start + 1, Row - 2);
-                data[start + Row - 1] = sample.At(i) is float v && v is >= 0 and <= 1000000
-                    ? (int)Math.Round(v * 10) : -1;
+                data[start + Row - 1] = Encode(i, sample.At(i));
             }
-            data[1] = 1;
+            data[1] = 2;
             data[2] = unchecked((int)now);
             data[3] = mask;
             view.Write(0, unchecked(++data[0]));
@@ -71,6 +77,7 @@ internal sealed class WidgetFeed : IDisposable
 
     internal static bool Verify()
     {
+        if (Encode(8, 0.001f) != 100 || Encode(9, 0.00025f) != 25 || Encode(8, null) != -1) return false;
         using var feed = new WidgetFeed(Name + "." + Guid.NewGuid());
         var config = Indicator.Defaults.Select(d => d with { Enabled = false }).ToArray();
         if (config.Any(x => x.Widget)) return false;
@@ -89,7 +96,7 @@ internal sealed class WidgetFeed : IDisposable
             using var map = reader.CreateViewAccessor(0, Length * 4, MemoryMappedFileAccess.Read);
             int start = (4 + i * Row) * 4;
             if ((map.ReadInt32(0) & 1) != 0 || map.ReadInt32(12) != (1 << i) ||
-                map.ReadInt32(start) != 123 || map.ReadInt32(start + 92) != 420 ||
+                map.ReadInt32(start) != 123 || map.ReadInt32(start + 92) != (i is 8 or 9 ? 4200000 : 420) ||
                 map.ReadInt32(start + 96) != -1) return false;
             config[i] = d;
         }

@@ -47,7 +47,7 @@ struct Order
 struct Line
 {
 	DWORD color;
-	int samples[24];
+	int samples[24]; // Network rates in 10 B/s steps, all other readings in tenths.
 };
 struct Frame
 {
@@ -58,13 +58,13 @@ static_assert(sizeof(Frame)==1216,"Widget feed layout mismatch");
 
 inline bool Valid( const Frame &data, DWORD now )
 {
-	return data.sequence && !(data.sequence&1) && data.version==1 &&
+	return data.sequence && !(data.sequence&1) && data.version==2 &&
 		data.mask && !(data.mask&~0xfffu) && now-data.tick<=65000;
 }
 
 inline bool Read( Frame &data )
 {
-	HANDLE file=OpenFileMapping(FILE_MAP_READ,FALSE,L"Local\\LegionShell.StartWidgets.v1");
+	HANDLE file=OpenFileMapping(FILE_MAP_READ,FALSE,L"Local\\LegionShell.StartWidgets.v2");
 	if (!file) return false;
 	const Frame *view=(const Frame*)MapViewOfFile(file,FILE_MAP_READ,0,0,sizeof(Frame));
 	CloseHandle(file);
@@ -190,7 +190,7 @@ inline bool Verify()
 	Layout mixed(15,order,Compact|(Compact<<2)|(Wide<<4));
 	if (mixed.rows!=3 || mixed.Height(96,900)!=140 || mixed.Tile(area,2,96).right!=222) return false;
 	Frame f={};
-	f.sequence=2; f.version=1; f.mask=1; f.tick=100;
+	f.sequence=2; f.version=2; f.mask=1; f.tick=100;
 	if (!Valid(f,110) || Valid(f,66000)) return false;
 	f.sequence=3;
 	if (Valid(f,110)) return false;

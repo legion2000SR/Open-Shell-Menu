@@ -2599,8 +2599,16 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		}
 		int current=frame.sequence?line.samples[23]:-1;
 		wchar_t value[48];
-		if (current<0 || current>10000000) wcscpy_s(value,L"--");
-		else if (i==8 || i==9) swprintf_s(value,L"%d.%d%s",current/10,current%10,units[i]);
+		bool network=i==8 || i==9;
+		int limit=network?INT_MAX:10000000;
+		if (current<0 || current>limit) wcscpy_s(value,L"--");
+		else if (network)
+		{
+			if (current<100) swprintf_s(value,L"%d B/s",current*10);
+			else if (current<100000) swprintf_s(value,L"%.1f KB/s",current/100.0);
+			else if (current<100000000) swprintf_s(value,L"%.1f MB/s",current/100000.0);
+			else swprintf_s(value,L"%.2f GB/s",current/100000000.0);
+		}
 		else swprintf_s(value,L"%d%s",(current+5)/10,units[i]);
 		int left=tile.left+pad*2, right=tile.right-pad*2;
 		int textHeight=fontSize+pad/2;
@@ -2614,9 +2622,9 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		if (HardwareWidgets::SizeOf(sizes,i)==HardwareWidgets::Compact) continue;
 		int bottom=tile.bottom-2, graphTop=label.bottom+1;
 		if (!frame.sequence || bottom<=graphTop || right<=left) continue;
-		int peak=(i<6 || i==11)?1000:10;
+		int peak=network?1:((i<6 || i==11)?1000:10);
 		for (int v : line.samples)
-			if (v>peak && v<=10000000) peak=v;
+			if (v>peak && v<=limit) peak=v;
 		SetDCPenColor(dc,accent);
 		bool connected=false;
 		for (int j=0;j<24;j++)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open **Network activity** from the tray or a Start network widget for separate live download and upload graphs over the last 60 seconds. Speeds and axes adapt to small transfers. Live sampling stops when the view is hidden or minimised.
+
 - Click a live Start menu widget to open its performance graph. Widget-only readings use the latest 24 samples without turning on tray history.
 - Right-click a widget to change its colour, remove it from Start or choose Compact, Standard or Full width. The layout follows each reading when you reorder widgets.
 
