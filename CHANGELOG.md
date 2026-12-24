@@ -2,11 +2,22 @@
 
 ## Unreleased
 
-- Drag readings directly in Start to preview and save a new layout. Press Esc or release outside the tiles to cancel.
+### Start menu widgets
 
-- Retry Start menu launch after an interactive upgrade if the MSI launch did not bring it back. Allow the previous controller to release its desktop mutex before the replacement starts.
+- Choose which of the 12 readings to show, set their colours and sizes, and arrange them on one **Settings → Start menu widgets** page. **Move up** and **Move down** skip unticked readings. **Reset order** preserves your other choices.
+- Drag widgets directly in Start to preview and save a new layout. Press Esc or release outside the tiles to cancel. Each reading keeps its size and colour when moved.
+- Right-click a widget to change its colour or size, or remove it from Start without affecting its tray indicator.
+- **Compact** tiles stay short beside **Standard** tiles and fit the label and value on one line when space permits. **Standard** shows a trend graph. **Full width** gives the reading its own row.
+- On short displays, Full width can temporarily switch to Standard without resetting Compact tiles. Clicking the gap below a Compact tile no longer activates the reading.
 
-- Reorder enabled Start menu readings in **Settings → Widget order**. Move a reading up or down, or reset the order without changing sensor colours or tray icons.
+### Live graphs
+
+- Click a Start menu widget to open its performance graph. Widget-only readings use the latest 24 samples without enabling tray history.
+- Open **Network activity** from the tray or a network widget to see separate download and upload graphs for the last 60 seconds. The scales adapt to small transfers. Live sampling pauses while the window is hidden or minimised.
+
+### Installation and upgrades
+
+- Retry Start menu launch after an interactive upgrade if the installer fails to bring it back. Wait for the previous instance to release its desktop mutex before starting the replacement.
 
 - Keep the Windows upgrade test working after old beta downloads are retired. Verify the original v0.0.9 installer by SHA-256 and use the pinned source revision if the build artifact and cache expire.
 

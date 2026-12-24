@@ -94,3 +94,5 @@ bool SaveWidgetOrder(const wchar_t *value);
 STARTMENUAPI void EditSettings( bool bModal, int tab );
 STARTMENUAPI bool DllImportSettingsXml( const wchar_t *fname );
 STARTMENUAPI bool DllExportSettingsXml( const wchar_t *fname );
+
+bool SaveWidgetValue(const wchar_t *name,int value);

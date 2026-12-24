@@ -6,12 +6,16 @@ using System.Windows.Forms;
 internal sealed class TemperatureHistory
 {
     private const int WindowMs = 3_600_000;
-    private const int Capacity = 3601; // Both endpoints at the fastest (1 s) poll rate.
+    private readonly int Capacity; // Both endpoints at the fastest (1 s) poll rate.
     internal readonly record struct Sample(long Time, float? Cpu, float? Gpu, int Interval);
     internal static readonly TemperatureHistory Live = new();
     internal static readonly TemperatureHistory[] Groups = { Live, new(true), new(true), new(true), new(true), new(true) };
     private readonly bool extended;
-    internal TemperatureHistory(bool extended = false) => this.extended = extended;
+    internal TemperatureHistory(bool extended = false, int capacity = 3601)
+    {
+        this.extended = extended;
+        Capacity = capacity;
+    }
     private const int InitialCapacity = 64;
     private readonly Queue<Sample> samples = new(InitialCapacity);
 
@@ -32,11 +36,47 @@ internal sealed class TemperatureHistory
         }
     }
 
+    private readonly Queue<Sample> recent = new(24);
+
+    internal void RecordRecent(long now, float? first, float? second, int interval)
+    {
+        lock (samples)
+        {
+            if (recent.Count >= 24) recent.Dequeue();
+            recent.Enqueue(new(now, Valid(first), Valid(second), interval));
+        }
+    }
+
+    internal Sample[] GraphData(long now, int duration, Indicator first, Indicator second)
+    {
+        bool fullA = first.Enabled && first.History, fullB = second.Enabled && second.History;
+        bool shortA = first.Widget && !fullA, shortB = second.Widget && !fullB;
+        lock (samples)
+        {
+            if (!shortA && !shortB) return Snapshot(now, duration);
+            // Merge by sampling time so copy, labels and curves agree for mixed pairs.
+            var rows = new SortedDictionary<long, Sample>();
+            if (fullA || fullB)
+                foreach (var s in samples)
+                    if (now - s.Time <= duration)
+                        rows[s.Time] = new(s.Time, fullA ? s.Cpu : null, fullB ? s.Gpu : null, s.Interval);
+            foreach (var s in recent)
+            {
+                if (now - s.Time > duration) continue;
+                rows.TryGetValue(s.Time, out var existing);
+                rows[s.Time] = new(s.Time, shortA ? s.Cpu : existing.Cpu,
+                    shortB ? s.Gpu : existing.Gpu, s.Interval);
+            }
+            return rows.Values.ToArray();
+        }
+    }
+
     internal void Reset()
     {
         lock (samples)
         {
             samples.Clear();
+            recent.Clear();
             if (samples.EnsureCapacity(0) > InitialCapacity)
             {
                 samples.TrimExcess();
@@ -75,7 +115,27 @@ internal sealed class TemperatureHistory
 
     internal static bool Verify()
     {
+        var live = new TemperatureHistory(true, 61);
+        for (int i = 0; i < 80; ++i) live.Record(i * 1000, 0.015f, 2, 1000);
+        if (live.Snapshot(79000, 60000).Length != 61 ||
+            TemperatureGraphs.Rate(0.00025f) != "250 B/s" ||
+            TemperatureGraphs.Rate(0.015f) != "15 KB/s" ||
+            TemperatureGraphs.Rate(2) != "2 MB/s" ||
+            TemperatureGraphs.Rate(1000) != "1 GB/s" ||
+            TemperatureGraphs.NetworkCeiling(0.015f) is < 0.015f or > 0.021f) return false;
         var history = new TemperatureHistory();
+        var widget = Indicator.Defaults[0] with { Widget = true, Enabled = false };
+        var tray = Indicator.Defaults[1];
+        for (int i = 0; i < 30; ++i)
+        {
+            history.Record(i * 1000, null, 50, 1000);
+            history.RecordRecent(i * 1000, i, null, 1000);
+        }
+        var paired = history.GraphData(30000, WindowMs, widget, tray);
+        if (paired.Length != 30 || paired[5].Cpu != null || paired[6].Cpu != 6 ||
+            paired[^1].Gpu != 50 || history.Snapshot(30000)[^1].Cpu != null) return false;
+        history.Reset();
+        if (history.GraphData(30000, WindowMs, widget, tray).Length != 0) return false;
         if (history.samples.EnsureCapacity(0) != InitialCapacity) return false;
         history.Record(0, 42, 50, 2000);
         history.Record(2000, null, 60, 2000);
@@ -120,6 +180,27 @@ internal sealed class TemperatureGraphs : Control
     private Indicator First => options.Indicators[group * 2];
     private Indicator Second => options.Indicators[group * 2 + 1];
     internal int Minutes { get; set; } = 5;
+    internal bool LiveTraffic => group == 4 && Minutes == 1;
+    internal readonly TemperatureHistory Traffic = new(true, 61);
+    private TemperatureHistory.Sample[] Readings(long now) => LiveTraffic
+        ? Traffic.Snapshot(now, Duration) : history.GraphData(now, Duration, First, Second);
+
+    // Counters and exported data use decimal MB/s. Pick readable display units
+    // independently for each direction, including very small background transfers.
+    internal static string Rate(float mb) => mb switch
+    {
+        < 0.001f => $"{mb * 1000000:0} B/s",
+        < 1 => $"{mb * 1000:0.#} KB/s",
+        < 1000 => $"{mb:0.##} MB/s",
+        _ => $"{mb / 1000:0.##} GB/s"
+    };
+
+    internal static float NetworkCeiling(float peak)
+    {
+        if (peak <= 0) return 0.001f;
+        float step = MathF.Pow(10, MathF.Floor(MathF.Log10(peak)));
+        return MathF.Max(0.000002f, MathF.Ceiling(peak / step) * step);
+    }
     private int Duration => Minutes * 60_000;
     private MonitorOptions options = MonitorOptions.Load();
 
@@ -148,9 +229,10 @@ internal sealed class TemperatureGraphs : Control
     internal string CopyText()
     {
         long now = Environment.TickCount64;
+        string digits = group == 4 ? "0.######" : "0.#";
         var lines = new List<string> { $"Seconds ago\t{First.Name} ({First.Unit})\t{Second.Name} ({Second.Unit})" };
-        foreach (var s in history.Snapshot(now, Duration))
-            lines.Add($"{(now - s.Time) / 1000.0:0.0}\t{s.Cpu?.ToString("0.#") ?? "N/A"}\t{s.Gpu?.ToString("0.#") ?? "N/A"}");
+        foreach (var s in Readings(now))
+            lines.Add($"{(now - s.Time) / 1000.0:0.0}\t{s.Cpu?.ToString(digits) ?? "N/A"}\t{s.Gpu?.ToString(digits) ?? "N/A"}");
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -159,10 +241,10 @@ internal sealed class TemperatureGraphs : Control
         base.OnPaint(e);
         var g = e.Graphics;
         long now = Environment.TickCount64;
-        var data = history.Snapshot(now, Duration);
+        var data = Readings(now);
         float scale = DeviceDpi / 96f;
         int line = Font.Height + 4;
-        int left = TextRenderer.MeasureText("10000", Font).Width + 4;
+        int left = TextRenderer.MeasureText(group == 4 ? "999.9 MB/s" : "10000", Font).Width + 4;
         int right = Width - 12;
         int tickWidth = TextRenderer.MeasureText("60 min", Font).Width + 8;
         int height = (Height - line - 4) / 2;
@@ -184,13 +266,16 @@ internal sealed class TemperatureGraphs : Control
             bool cpu = row == 0;
             var indicator = cpu ? First : Second;
             string name = group == 0 ? (cpu ? "CPU" : "GPU") : indicator.Name;
-            string Degrees(float? value) => value is float t ? $"{t:0.#} {indicator.Unit}" : "N/A";
-            bool enabled = indicator.Enabled && indicator.History;
-            Color color = MonitorOptions.FromColorRef(indicator.ColorRef);
+            string FormatValue(float? value) => value is float t
+                ? (group == 4 ? Rate(t) : $"{t:0.#} {indicator.Unit}") : "N/A";
+            bool fullHistory = indicator.Enabled && indicator.History;
+            bool enabled = LiveTraffic || fullHistory || indicator.Widget;
+            Color color = MonitorOptions.FromColorRef(indicator.Widget && !fullHistory ? indicator.WidgetColor : indicator.ColorRef);
             var stats = enabled ? TemperatureHistory.Statistics(data, cpu) : default;
             float peak = stats.Max ?? 0;
             float ceiling = indicator.Unit switch
             {
+                "MB/s" => NetworkCeiling(peak),
                 "%" => 100, "°C" => peak > 100 ? 150 : 100,
                 _ => Math.Max(2, MathF.Ceiling(peak * 0.55f) * 2)
             };
@@ -200,8 +285,9 @@ internal sealed class TemperatureGraphs : Control
             int top = y + line + 5, bottom = y + height - 6;
             float? current = enabled && data.Length > 0 && !Stale(now - data[^1].Time, data[^1].Interval)
                 ? Reading(data[^1], cpu) : null;
-            string heading = name + "   " + (enabled ? Degrees(current) : "Off");
-            string range = !stats.Average.HasValue ? "" : $"Min  {Degrees(stats.Min)}    Max  {Degrees(stats.Max)}    Avg  {Degrees(stats.Average)}";
+            string heading = name + "   " + (enabled ? FormatValue(current) : "Off");
+            string range = !stats.Average.HasValue ? "" : $"Min  {FormatValue(stats.Min)}    Max  {FormatValue(stats.Max)}    Avg  {FormatValue(stats.Average)}";
+            if (!LiveTraffic && indicator.Widget && !fullHistory) range = "Last 24 samples   " + range;
             descriptions.Add(heading + " " + range);
             Label(heading, 8, y, Width / 3, color, true);
             Label(range, Width / 3, y, right - Width / 3, muted, false, TextFormatFlags.Right);
@@ -211,14 +297,14 @@ internal sealed class TemperatureGraphs : Control
                 int py = bottom - (bottom - top) * i / 2;
                 g.DrawLine(grid, left, py, right, py);
                 if (i != 1 || bottom - top >= 3 * line)
-                    Label($"{ceiling * i / 2:0}", 0, py - line / 2, left - 4, muted, false, TextFormatFlags.Right);
+                    Label(group == 4 ? Rate(ceiling * i / 2) : $"{ceiling * i / 2:0}", 0, py - line / 2, left - 4, muted, false, TextFormatFlags.Right);
             }
             for (int i = 0; i <= 5; i++)
             {
                 int px = left + (right - left) * i / 5;
                 g.DrawLine(grid, px, top, px, bottom);
                 if (!cpu)
-                    Label(i == 5 ? "Now" : $"{Minutes * (5 - i) / 5} min", Math.Clamp(px - tickWidth / 2, 0, Math.Max(0, Width - tickWidth)),
+                    Label(i == 5 ? "Now" : LiveTraffic ? $"{12 * (5 - i)} s" : $"{Minutes * (5 - i) / 5} min", Math.Clamp(px - tickWidth / 2, 0, Math.Max(0, Width - tickWidth)),
                         bottom + 6, tickWidth, muted, false, TextFormatFlags.HorizontalCenter);
             }
             if (!stats.Average.HasValue)
@@ -260,7 +346,62 @@ internal sealed class TemperatureHistoryForm : Form
     private readonly TemperatureGraphs chart;
     private readonly ComboBox groups = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 185,
         AccessibleName = "History group" };
-    internal void SelectGroup(int index) => groups.SelectedIndex = index;
+    internal bool LiveTraffic => chart.LiveTraffic;
+    internal event Action? RangeChanged;
+    private readonly System.Windows.Forms.Timer trafficTimer = new() { Interval = 1000 };
+    private IndicatorSampler? trafficSampler;
+    private bool readingTraffic;
+    private int historyMinutes = 5;
+    private readonly Button liveButton;
+
+    internal void SelectGroup(int index)
+    {
+        if (index == 4 && groups.SelectedIndex == 4) ChangeRange(1);
+        else groups.SelectedIndex = index;
+    }
+
+    private void ChangeRange(int minutes)
+    {
+        if (minutes != 1) historyMinutes = minutes;
+        chart.Minutes = minutes;
+        UpdateTraffic();
+        StyleButtons();
+        chart.Invalidate();
+        RangeChanged?.Invoke();
+    }
+
+    private void UpdateTraffic()
+    {
+        bool active = Visible && !IsDisposed && !Disposing &&
+            WindowState != FormWindowState.Minimized && LiveTraffic;
+        if (active == (trafficSampler != null)) return;
+        if (!active)
+        {
+            trafficTimer.Stop();
+            trafficSampler = null;
+            return;
+        }
+        trafficSampler = new IndicatorSampler();
+        chart.Traffic.Reset();
+        trafficTimer.Start();
+        ReadTraffic();
+    }
+
+    private async void ReadTraffic()
+    {
+        var sampler = trafficSampler;
+        if (sampler == null || readingTraffic) return;
+        readingTraffic = true;
+        try
+        {
+            long now = Environment.TickCount64;
+            var rates = await Task.Run(() => sampler.Network(now));
+            if (sampler != trafficSampler || IsDisposed || Disposing) return;
+            chart.Traffic.Record(now, rates.Rx, rates.Tx, 1000);
+            chart.Invalidate();
+        }
+        finally { readingTraffic = false; }
+    }
     private readonly Icon windowIcon;
     private readonly FlowLayoutPanel toolbar = new()
     {
@@ -313,21 +454,25 @@ internal sealed class TemperatureHistoryForm : Form
 
         groups.Items.AddRange(new object[] { "CPU / GPU temperatures", "CPU / GPU utilisation",
             "RAM / VRAM", "CPU / GPU power", "Download / upload", "GPU fan / drive temperature" });
+        toolbar.Controls.Add(groups);
+        liveButton = AddButton("Live 60 s", () => ChangeRange(1));
+        liveButton.Tag = 1;
         groups.SelectedIndexChanged += (_, _) =>
         {
             chart.SelectGroup(groups.SelectedIndex);
-            Text = groups.SelectedIndex == 0 ? "Temperature History - LegionShell" : "Performance History - LegionShell";
+            bool network = groups.SelectedIndex == 4;
+            liveButton.Visible = network;
+            Text = network ? "Network activity - LegionShell" :
+                groups.SelectedIndex == 0 ? "Temperature History - LegionShell" : "Performance History - LegionShell";
+            ChangeRange(network ? 1 : historyMinutes);
         };
-        toolbar.Controls.Add(groups);
+        trafficTimer.Tick += (_, _) => ReadTraffic();
+        VisibleChanged += (_, _) => UpdateTraffic();
+        SizeChanged += (_, _) => UpdateTraffic();
         groups.SelectedIndex = 0;
         foreach (int minutes in new[] { 5, 15, 30, 60 })
         {
-            AddButton($"{minutes} min", () =>
-            {
-                chart.Minutes = minutes;
-                StyleButtons();
-                chart.Invalidate();
-            }).Tag = minutes;
+            AddButton($"{minutes} min", () => ChangeRange(minutes)).Tag = minutes;
         }
         AddButton("Copy data", () =>
         {
@@ -339,7 +484,8 @@ internal sealed class TemperatureHistoryForm : Form
         });
         AddButton("Reset history", () =>
         {
-            TemperatureHistory.Groups[groups.SelectedIndex].Reset();
+            if (LiveTraffic) chart.Traffic.Reset();
+            else TemperatureHistory.Groups[groups.SelectedIndex].Reset();
             chart.Invalidate();
         });
         Activated += (_, _) => StyleButtons();
@@ -348,6 +494,11 @@ internal sealed class TemperatureHistoryForm : Form
 
     protected override void Dispose(bool disposing)
     {
+        if (disposing)
+        {
+            trafficSampler = null;
+            trafficTimer.Dispose();
+        }
         try { base.Dispose(disposing); }
         finally { if (disposing) windowIcon?.Dispose(); }
     }

@@ -153,11 +153,16 @@ IDD_WIDGET_ORDER DIALOGEX 0, 0, 362, 249
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPCHILDREN
 FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
-    LTEXT "Enable readings in Start menu widgets, then move them into order here. Start fills each row from left to right. A single reading in the last row uses the full width.",IDC_WIDGET_HELP,7,7,348,32
-    LISTBOX IDC_WIDGET_LIST,7,44,244,198,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "Move &up",IDC_WIDGET_UP,258,44,97,18
-    PUSHBUTTON "Move &down",IDC_WIDGET_DOWN,258,66,97,18
-    PUSHBUTTON "&Reset order",IDC_WIDGET_RESET,258,94,97,18
+    LTEXT "",IDC_WIDGET_HELP,7,7,348,28
+    CONTROL "",IDC_WIDGET_LIST,"SysListView32",LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | WS_BORDER | WS_TABSTOP,7,39,240,203
+    PUSHBUTTON "Move &up",IDC_WIDGET_UP,254,39,101,18
+    PUSHBUTTON "Move &down",IDC_WIDGET_DOWN,254,61,101,18
+    PUSHBUTTON "&Reset order",IDC_WIDGET_RESET,254,83,101,18
+    LTEXT "&Size",IDC_WIDGET_SIZE_LABEL,254,114,101,10
+    COMBOBOX IDC_WIDGET_SIZE,254,127,101,70,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL "",IDC_WIDGET_SWATCH,"Static",SS_OWNERDRAW,254,157,18,18
+    PUSHBUTTON "&Colour...",IDC_WIDGET_COLOUR,276,157,79,18
+    PUSHBUTTON "Default colour",IDC_WIDGET_DEFAULT_COLOUR,254,179,101,18
 END
 
 IDD_STYLESETTINGS DIALOGEX 0, 0, 362, 249
@@ -1389,7 +1394,6 @@ BEGIN
     IDS_LS_TINT_11 "These legacy effects may have no visible effect on the native Windows 11 taskbar."
     IDS_MENU_OPACITY "Menu opacity (%)"
     IDS_MENU_OPACITY_TIP "Set whole-menu opacity (50 - translucent, 100 - original skin appearance). Text and icons are also affected. High contrast retains the original rendering."
-    IDS_WIDGET_ORDER "Widget order"
     IDS_LS_WIDGETS "Start menu widgets"
     IDS_LS_WIDGET_TIP "Show this live reading and its recent trend in Start, independently of its tray icon. Requires Hardware Monitor to be enabled."
     IDS_LS_WIDGET_COLOR "Widget colour"

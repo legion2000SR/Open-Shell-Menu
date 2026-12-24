@@ -42,6 +42,38 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private TemperatureHistoryForm? historyWindow;
+    private readonly List<(EventWaitHandle Signal, RegisteredWaitHandle Wait)> widgetRequests = new();
+
+    private void RegisterWidgetHistory()
+    {
+        for (int i = 0; i < TemperatureHistory.Groups.Length; ++i)
+        {
+            int group = i;
+            EventWaitHandle? signal = null;
+            try
+            {
+                signal = CreateUserSignalEvent(@"Local\LegionShell.WidgetHistory.v1." + group);
+                var wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, timedOut) =>
+                {
+                    if (timedOut || exiting) return;
+                    try
+                    {
+                        systemInfoDispatcher.BeginInvoke((Action)(() =>
+                        {
+                            if (!exiting) ShowTemperatureHistory(group);
+                        }));
+                    }
+                    catch (InvalidOperationException) { /* dispatcher shutting down */ }
+                }, null, Timeout.Infinite, false);
+                widgetRequests.Add((signal, wait));
+            }
+            catch (Exception error)
+            {
+                signal?.Dispose();
+                TemperatureDiagnostics.Log("Widget graph registration failed: " + error.Message);
+            }
+        }
+    }
     private volatile bool historyPollingDemand;
     private readonly System.Windows.Forms.Timer historyActivation = new() { Interval = 400 };
     private readonly bool verifyMenuOnly;
@@ -299,6 +331,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
             new ToolStripMenuItem("Performance History...", null, (_, _) => ShowTemperatureHistory(1)),
+            new ToolStripMenuItem("Network activity...", null, (_, _) => ShowTemperatureHistory(4)),
             CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
@@ -339,6 +372,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             try
             {
                 _ = systemInfoDispatcher.Handle; // Stable STA dispatcher.
+                RegisterWidgetHistory();
                 systemInfoShowEvent = CreateUserSignalEvent(SystemInfoShowEvent);
                 systemInfoShowWait = ThreadPool.RegisterWaitForSingleObject(
                     systemInfoShowEvent,
@@ -779,7 +813,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private void UpdateHistoryPollingDemand()
     {
         bool active = !exiting && historyWindow is { Visible: true, IsDisposed: false } form &&
-            form.WindowState != FormWindowState.Minimized;
+            form.WindowState != FormWindowState.Minimized && !form.LiveTraffic;
         if (active == historyPollingDemand) return;
         historyPollingDemand = active;
         settingsChanged.Set(); // interrupt even the longest adaptive wait
@@ -804,6 +838,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             if (historyWindow == null || historyWindow.IsDisposed)
             {
                 historyWindow = new TemperatureHistoryForm(TemperatureHistory.Live);
+                historyWindow.RangeChanged += UpdateHistoryPollingDemand;
                 historyWindow.VisibleChanged += (_, _) => UpdateHistoryPollingDemand();
                 historyWindow.SizeChanged += (_, _) => UpdateHistoryPollingDemand();
                 historyWindow.FormClosed += (_, _) => UpdateHistoryPollingDemand();
@@ -1982,6 +2017,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
             optionsWatcher?.Dispose();
             elevationHandoffWait?.Unregister(null);
             parentProcess?.Dispose();
+            foreach (var request in widgetRequests)
+            {
+                request.Wait.Unregister(null);
+                request.Signal.Dispose();
+            }
+            widgetRequests.Clear();
             systemInfoShowWait?.Unregister(null);
             systemInfoShowEvent?.Dispose();
             trayShutdownWait?.Unregister(null);

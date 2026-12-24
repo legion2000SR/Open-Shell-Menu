@@ -2542,7 +2542,7 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 
 // Only the main menu consumes the immutable sensor snapshot. Use ordinary
 // GDI inside the existing buffered paint, with no child windows or UI thread I/O.
-static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1 )
+static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1, DWORD sizes=0, const HardwareWidgets::Order *fixedOrder=NULL )
 {
 	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
 	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
@@ -2553,8 +2553,16 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	IntersectClipRect(dc,area.left,area.top,area.right,area.bottom);
 	HIGHCONTRAST contrast={sizeof(contrast)};
 	bool hc=SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON);
-	int pad=MulDiv(4,dpi,96), rows=(count+1)/2;
-	int height=(area.bottom-area.top)/rows;
+	HardwareWidgets::Order initial;
+	if (!order) { initial.Parse(L""); order=&initial; }
+	HardwareWidgets::Layout layout(frame.mask,fixedOrder?*fixedOrder:*order,sizes);
+	int pad=MulDiv(4,dpi,96);
+	int height=area.bottom-area.top;
+	for (int n=0;n<count;n++)
+	{
+		RECT bounds=layout.Tile(area,n,dpi);
+		if (bounds.bottom-bounds.top+pad<height) height=bounds.bottom-bounds.top+pad;
+	}
 	int fontSize=MulDiv(12,dpi,96);
 	if (height<fontSize*3) fontSize=height/3;
 	HFONT font=CreateFont(-fontSize,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
@@ -2568,7 +2576,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	{
 		int i=order?order->ids[pos]:pos;
 		if (!(frame.mask&(1u<<i))) continue;
-		RECT tile=HardwareWidgets::Tile(area,count,slot,pad);
+		RECT tile=layout.Tile(area,slot,dpi);
 		int top=tile.top;
 		bool dropping=slot++==dropSlot;
 		const auto &line=frame.lines[i];
@@ -2591,23 +2599,51 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		}
 		int current=frame.sequence?line.samples[23]:-1;
 		wchar_t value[48];
-		if (current<0 || current>10000000) wcscpy_s(value,L"--");
-		else if (i==8 || i==9) swprintf_s(value,L"%d.%d%s",current/10,current%10,units[i]);
+		bool network=i==8 || i==9;
+		int limit=network?INT_MAX:10000000;
+		if (current<0 || current>limit) wcscpy_s(value,L"--");
+		else if (network)
+		{
+			if (current<100) swprintf_s(value,L"%d B/s",current*10);
+			else if (current<100000) swprintf_s(value,L"%.1f KB/s",current/100.0);
+			else if (current<100000000) swprintf_s(value,L"%.1f MB/s",current/100000.0);
+			else swprintf_s(value,L"%.2f GB/s",current/100000000.0);
+		}
 		else swprintf_s(value,L"%d%s",(current+5)/10,units[i]);
 		int left=tile.left+pad*2, right=tile.right-pad*2;
 		int textHeight=fontSize+pad/2;
 		RECT label={left,top+1,right,top+1+textHeight};
 		UINT flags=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX;
+		bool compact=HardwareWidgets::SizeOf(sizes,i)==HardwareWidgets::Compact;
+		SIZE nameSize={}, valueSize={};
+		bool inlineValue=compact &&
+			GetTextExtentPoint32(dc,names[i],(int)wcslen(names[i]),&nameSize) &&
+			GetTextExtentPoint32(dc,value,(int)wcslen(value),&valueSize) &&
+			nameSize.cx+valueSize.cx+pad<=right-left;
+		if (inlineValue)
+		{
+			label.top=top;
+			label.bottom=tile.bottom;
+		}
+		else
+		{
+			// Keep both lines inside short tiles and reserve graph space for Standard.
+			int room=tile.bottom-top-1-(compact?0:pad+2);
+			if (textHeight*2>room) textHeight=room/2;
+			label.bottom=label.top+textHeight;
+		}
 		SetTextColor(dc,caption);
 		DrawText(dc,names[i],-1,&label,flags);
-		OffsetRect(&label,0,textHeight);
+		if (inlineValue) flags|=DT_RIGHT;
+		else OffsetRect(&label,0,textHeight);
 		SetTextColor(dc,accent);
 		DrawText(dc,value,-1,&label,flags);
+		if (compact) continue;
 		int bottom=tile.bottom-2, graphTop=label.bottom+1;
 		if (!frame.sequence || bottom<=graphTop || right<=left) continue;
-		int peak=(i<6 || i==11)?1000:10;
+		int peak=network?1:((i<6 || i==11)?1000:10);
 		for (int v : line.samples)
-			if (v>peak && v<=10000000) peak=v;
+			if (v>peak && v<=limit) peak=v;
 		SetDCPenColor(dc,accent);
 		bool connected=false;
 		for (int j=0;j<24;j++)
@@ -2794,7 +2830,7 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 			{
 				HardwareWidgets::Order preview=m_WidgetOrder;
 				if (m_WidgetTo>=0) preview.Move(m_Widgets->mask,m_WidgetFrom,m_WidgetTo);
-				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi,&preview,m_WidgetTo);
+				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi,&preview,m_WidgetTo,m_WidgetSizes,&m_WidgetOrder);
 				BufferedPaintSetAlpha(hBufferedPaint,&dirty,255);
 			}
 		}

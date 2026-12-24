@@ -84,13 +84,23 @@ Choose **Settings → Skin → Legion Midnight** in any of the three Start menu 
 
 ### Start menu widgets (x64)
 
-Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 12 readings, click **Apply** and reopen Start. All widgets default to off. Enable **Show all settings** to customise each widget colour. The corresponding tray icons can stay off.
+Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 12 readings, click **Apply** and reopen Start. All widgets default to off. Select a ticked reading to change its colour and size on the same page. The corresponding tray icons can stay off.
+
+Click a widget to open the matching pair of graphs. Readings with tray history use that history. Widget-only readings show up to 24 recent samples.
+
+Right-click a widget to change its colour or remove it from Start without affecting the tray. Choose **Compact** for the label and value, **Standard** for the usual trend tile, or **Full width** for a row of its own. Compact tiles stay short beside Standard tiles and show the value beside the label when space permits. A row shrinks when all its tiles are Compact. On short displays Full width can temporarily fall back to Standard.
 
 Drag a widget onto another position in Start to preview the new layout. Release to save immediately. Press Esc or drop outside the tiles to cancel.
 
-For keyboard controls, use **Settings → Widget order** to select an enabled reading and choose **Move up** or **Move down**. Start fills each row from left to right. When an odd number of readings is enabled, the last one spans the full width. **Reset order** restores the original sequence without changing colours or enabled readings. Click **Apply** and reopen Start.
+In **Settings → Start menu widgets**, use the arrow keys to select a reading and Space to tick or untick it. **Move up** and **Move down** skip unticked readings. Start fills each row from left to right. A reading on its own in a row spans the full width. **Reset order** restores the original sequence without changing colours or enabled readings. Click **Apply** and reopen Start.
 
 The panel shows the latest reading and a 24-sample trend. Monitoring continues while Start is closed to keep the trends ready. Only an open menu draws them. The helper shares a small in-memory snapshot with the menu, so Explorer never opens hardware sensors. Missing values show `--`. Widget-only readings do not trigger tray alerts or full history logging. The panel uses up to a third of the available menu height and hides when there isn’t enough room.
+
+### Live network activity (x64)
+
+Right-click any Hardware Monitor tray icon and choose **Network activity** or click a Download or Upload widget in Start. **Live 60 s** shows both directions with independent vertical scales, current speed, minimum, maximum and average. The first sample sets the baseline. The live view samples once per second while visible and pauses when minimised, hidden or switched to a historical range. It does not enable tray icons, alerts or background history.
+
+For longer periods use **5, 15, 30 or 60 min** with network history enabled. Live rates use decimal B/s, KB/s, MB/s or GB/s. Copied data uses MB/s. The totals include active interfaces except loopback and tunnel adapters, so virtual adapters can count traffic twice.
 
 ### Hardware Monitor (x64)
 

@@ -676,7 +676,10 @@ private:
 	RECT m_rMenu;
 	std::unique_ptr<HardwareWidgets::Frame> m_Widgets;
 	HardwareWidgets::Order m_WidgetOrder;
-	int m_WidgetFrom=-1, m_WidgetTo=-1;
+	DWORD m_WidgetSizes=0;
+	int m_WidgetFrom=-1, m_WidgetTo=-1, m_WidgetContext=-1;
+	void ShowWidgetMenu(int id,POINT pt);
+	void OpenWidgetHistory(int id);
 	POINT m_WidgetStart={};
 	bool m_WidgetDragging=false;
 	int WidgetAt(POINT pt) const;
