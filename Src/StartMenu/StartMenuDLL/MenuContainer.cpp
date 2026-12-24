@@ -24,6 +24,7 @@
 #include "ProgramsTree.h"
 #include "dllmain.h"
 #include "resource.h"
+#include <commdlg.h>
 #include <uxtheme.h>
 #include <vsstyle.h>
 #include <vssym32.h>
@@ -3156,7 +3157,13 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 	if (m_Widgets && s_MenuMode!=MODE_SEARCH)
 	{
 		int available=(m_Options&CONTAINER_TOP)?s_MainMenuLimits.bottom-corner.y:corner.y-s_MainMenuLimits.top;
-		m_WidgetHeight=HardwareWidgets::Height(m_Widgets->mask,s_Skin.Dpi,available);
+		m_WidgetHeight=HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes).Height(s_Skin.Dpi,available);
+		// On a short display keep controls reachable if wide rows would hide the panel.
+		if (!m_WidgetHeight && m_WidgetSizes)
+		{
+			m_WidgetSizes=0;
+			m_WidgetHeight=HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,0).Height(s_Skin.Dpi,available);
+		}
 		menuPadding[0].top+=m_WidgetHeight;
 	}
 
@@ -6585,6 +6592,11 @@ LRESULT CMenuContainer::OnMouseMove( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 		if (!m_WidgetDragging && abs(pt.x-m_WidgetStart.x)<GetSystemMetrics(SM_CXDRAG) &&
 			abs(pt.y-m_WidgetStart.y)<GetSystemMetrics(SM_CYDRAG)) return 0;
 		m_WidgetDragging=true;
+		if (HardwareWidgets::Count(m_Widgets->mask)<2 || IsSettingLocked(L"WidgetOrder") || IsSettingForcedDefault(L"WidgetOrder"))
+		{
+			SetCursor(LoadCursor(NULL,IDC_NO));
+			return 0;
+		}
 		int target=WidgetAt(pt);
 		if (target!=m_WidgetTo)
 		{
@@ -6922,13 +6934,86 @@ bool CMenuContainer::GetDescription( int index, wchar_t *text, int size )
 	return bLabel;
 }
 
+void CMenuContainer::OpenWidgetHistory(int id)
+{
+	if (id<0 || id>=12) return;
+	wchar_t name[80];
+	Sprintf(name,_countof(name),L"Local\\LegionShell.WidgetHistory.v1.%d",id/2);
+	HANDLE request=OpenEvent(EVENT_MODIFY_STATE,FALSE,name);
+	if (!request) { MessageBeep(MB_ICONWARNING); return; }
+	CloseStartMenu();
+	SetEvent(request);
+	CloseHandle(request);
+}
+
+void CMenuContainer::ShowWidgetMenu(int id,POINT pt)
+{
+	if (!m_Widgets || id<0 || id>=12) return;
+	const wchar_t *key=HardwareWidgets::Key(id);
+	CString colorKey=key;
+	colorKey+=L"Color";
+	auto locked=[](const wchar_t *name) { return IsSettingLocked(name) || IsSettingForcedDefault(name); };
+	HMENU popup=CreatePopupMenu();
+	if (!popup) return;
+	enum { Graph=1, Colour, Remove, SizeBase=10 };
+	AppendMenu(popup,MF_STRING,Graph,L"View &history");
+	AppendMenu(popup,MF_SEPARATOR,0,NULL);
+	UINT sizeFlags=MF_STRING|(locked(L"WidgetSizes")?MF_GRAYED:0);
+	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Compact,L"&Compact");
+	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Standard,L"&Standard");
+	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Wide,L"&Full width");
+	CheckMenuRadioItem(popup,SizeBase,SizeBase+2,SizeBase+HardwareWidgets::SizeOf(m_WidgetSizes,id),MF_BYCOMMAND);
+	AppendMenu(popup,MF_SEPARATOR,0,NULL);
+	AppendMenu(popup,MF_STRING|(locked(colorKey)?MF_GRAYED:0),Colour,L"Change c&olour...");
+	AppendMenu(popup,MF_STRING|(locked(key)?MF_GRAYED:0),Remove,L"&Remove widget");
+	KillTimer(TIMER_HOVER);
+	m_HoverItem=-1;
+	if (m_Submenu>=0) { SetActiveWindow(); CloseSubMenus(0,this); }
+	SetHotItem(-1);
+	ClientToScreen(&pt);
+	bool previous=s_bPreventClosing;
+	s_bPreventClosing=true;
+	int cmd=TrackPopupMenuEx(popup,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,m_hWnd,NULL);
+	DestroyMenu(popup);
+	COLORREF custom[16]={};
+	CHOOSECOLOR choose={sizeof(choose)};
+	if (cmd==Colour && !m_bDestroyed)
+	{
+		choose.hwndOwner=m_hWnd;
+		choose.lpCustColors=custom;
+		choose.rgbResult=m_Widgets->lines[id].color&0xffffff;
+		choose.Flags=CC_FULLOPEN|CC_RGBINIT;
+		if (!ChooseColor(&choose)) cmd=0;
+	}
+	s_bPreventClosing=previous;
+	if (!cmd || m_bDestroyed || m_bClosing || !m_Widgets) return;
+	if (cmd==Graph) { OpenWidgetHistory(id); return; }
+	if (cmd==Colour)
+	{
+		if (!SaveWidgetValue(colorKey,choose.rgbResult)) { MessageBeep(MB_ICONWARNING); return; }
+		m_Widgets->lines[id].color=choose.rgbResult;
+	}
+	else if (cmd==Remove)
+	{
+		if (!SaveWidgetValue(key,0)) { MessageBeep(MB_ICONWARNING); return; }
+		m_Widgets->mask&=~(1u<<id);
+		if (!m_Widgets->mask) KillTimer(TIMER_WIDGETS);
+	}
+	else if (cmd>=SizeBase && cmd<=SizeBase+2)
+	{
+		DWORD sizes=(m_WidgetSizes&~(3u<<(2*id)))|((DWORD)(cmd-SizeBase)<<(2*id));
+		if (!SaveWidgetValue(L"WidgetSizes",sizes)) { MessageBeep(MB_ICONWARNING); return; }
+		m_WidgetSizes=sizes;
+	}
+	InitWindow();
+	Invalidate();
+}
+
 int CMenuContainer::WidgetAt(POINT pt) const
 {
 	if (!m_Widgets || !WidgetInset() || s_OldMenuState.mode!=MODE_UNKNOWN) return -1;
 	RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset());
-	int slot=HardwareWidgets::Hit(area,HardwareWidgets::Count(m_Widgets->mask),MulDiv(4,s_Skin.Dpi,96),pt);
-	if (slot<0 || IsSettingLocked(L"WidgetOrder") || IsSettingForcedDefault(L"WidgetOrder")) return -1;
-	return slot;
+	return HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes).Hit(area,s_Skin.Dpi,pt);
 }
 
 void CMenuContainer::EndWidgetDrag(int target)
@@ -6944,7 +7029,11 @@ void CMenuContainer::EndWidgetDrag(int target)
 		{
 			wchar_t value[13];
 			next.Encode(value);
-			if (SaveWidgetOrder(value)) m_WidgetOrder=next;
+			if (SaveWidgetOrder(value))
+			{
+				m_WidgetOrder=next;
+				if (m_WidgetSizes) { InitWindow(); Invalidate(); }
+			}
 		}
 	}
 	if (GetCapture()==m_hWnd) ReleaseCapture();
@@ -6954,6 +7043,7 @@ void CMenuContainer::EndWidgetDrag(int target)
 
 LRESULT CMenuContainer::OnWidgetCaptureLost(UINT, WPARAM, LPARAM, BOOL& bHandled)
 {
+	m_WidgetContext=-1;
 	if (m_WidgetFrom>=0) EndWidgetDrag(-1);
 	bHandled=FALSE;
 	return 0;
@@ -7045,7 +7135,11 @@ LRESULT CMenuContainer::OnLButtonUp( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 	if (m_WidgetFrom>=0)
 	{
 		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
-		EndWidgetDrag(m_WidgetDragging && GetCapture()==m_hWnd?WidgetAt(pt):-1);
+		int slot=GetCapture()==m_hWnd?WidgetAt(pt):-1;
+		int clicked=(!m_WidgetDragging && slot>=0 && slot==m_WidgetFrom)?
+			HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes).ids[slot]:-1;
+		EndWidgetDrag(m_WidgetDragging?slot:-1);
+		if (clicked>=0) OpenWidgetHistory(clicked);
 		return 0;
 	}
 	if (GetCapture()==m_hWnd)
@@ -7125,6 +7219,13 @@ LRESULT CMenuContainer::OnRButtonDown( UINT uMsg, WPARAM wParam, LPARAM lParam, 
 	{
 		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
 		SetClickItem(-1);
+		m_WidgetContext=WidgetAt(pt);
+		if (m_WidgetContext>=0)
+		{
+			SetCapture();
+			if (GetCapture()!=m_hWnd) m_WidgetContext=-1;
+			return 0;
+		}
 		int index=HitTest(pt,NULL);
 		if (index>=0)
 		{
@@ -7142,9 +7243,22 @@ LRESULT CMenuContainer::OnRButtonUp( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 {
 	if (GetCapture()!=m_hWnd)
 		return 0;
+	int widget=m_WidgetContext;
+	m_WidgetContext=-1;
 	ReleaseCapture();
 	if (s_bNoContextMenu) return 0;
 	POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
+	if (widget>=0)
+	{
+		if (widget==WidgetAt(pt))
+		{
+			int id=HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes).ids[widget];
+			AddRef(); // The menu or colour dialog runs a nested message loop.
+			ShowWidgetMenu(id,pt);
+			Release();
+		}
+		return 0;
+	}
 	bool bArrow=false;
 	int index=HitTest(pt,&bArrow);
 	if (index>=0)
@@ -7172,7 +7286,7 @@ LRESULT CMenuContainer::OnSetCursor( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 		ScreenToClient(&pt);
 		if (WidgetAt(pt)>=0)
 		{
-			SetCursor(LoadCursor(NULL,IDC_SIZEALL));
+			SetCursor(LoadCursor(NULL,IDC_HAND));
 			return TRUE;
 		}
 	}
@@ -8806,6 +8920,10 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		if (HardwareWidgets::Read(frame))
 		{
 			pStartMenu->m_WidgetOrder.Parse(GetSettingString(L"WidgetOrder"));
+			pStartMenu->m_WidgetSizes=GetSettingInt(L"WidgetSizes");
+			for (int id=0;id<12;id++)
+				if ((frame.mask&(1u<<id)) && !GetSettingBool(HardwareWidgets::Key(id)))
+					frame.mask&=~(1u<<id);
 			pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
 			pStartMenu->SetTimer(TIMER_WIDGETS,1000);
 		}

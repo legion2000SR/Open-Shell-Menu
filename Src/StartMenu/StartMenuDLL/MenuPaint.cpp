@@ -2542,7 +2542,7 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 
 // Only the main menu consumes the immutable sensor snapshot. Use ordinary
 // GDI inside the existing buffered paint, with no child windows or UI thread I/O.
-static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1 )
+static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1, DWORD sizes=0, const HardwareWidgets::Order *fixedOrder=NULL )
 {
 	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
 	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
@@ -2553,8 +2553,16 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	IntersectClipRect(dc,area.left,area.top,area.right,area.bottom);
 	HIGHCONTRAST contrast={sizeof(contrast)};
 	bool hc=SystemParametersInfo(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON);
-	int pad=MulDiv(4,dpi,96), rows=(count+1)/2;
-	int height=(area.bottom-area.top)/rows;
+	HardwareWidgets::Order initial;
+	if (!order) { initial.Parse(L""); order=&initial; }
+	HardwareWidgets::Layout layout(frame.mask,fixedOrder?*fixedOrder:*order,sizes);
+	int pad=MulDiv(4,dpi,96);
+	int height=area.bottom-area.top;
+	for (int n=0;n<count;n++)
+	{
+		RECT bounds=layout.Tile(area,n,dpi);
+		if (bounds.bottom-bounds.top+pad<height) height=bounds.bottom-bounds.top+pad;
+	}
 	int fontSize=MulDiv(12,dpi,96);
 	if (height<fontSize*3) fontSize=height/3;
 	HFONT font=CreateFont(-fontSize,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
@@ -2568,7 +2576,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	{
 		int i=order?order->ids[pos]:pos;
 		if (!(frame.mask&(1u<<i))) continue;
-		RECT tile=HardwareWidgets::Tile(area,count,slot,pad);
+		RECT tile=layout.Tile(area,slot,dpi);
 		int top=tile.top;
 		bool dropping=slot++==dropSlot;
 		const auto &line=frame.lines[i];
@@ -2603,6 +2611,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		OffsetRect(&label,0,textHeight);
 		SetTextColor(dc,accent);
 		DrawText(dc,value,-1,&label,flags);
+		if (HardwareWidgets::SizeOf(sizes,i)==HardwareWidgets::Compact) continue;
 		int bottom=tile.bottom-2, graphTop=label.bottom+1;
 		if (!frame.sequence || bottom<=graphTop || right<=left) continue;
 		int peak=(i<6 || i==11)?1000:10;
@@ -2794,7 +2803,7 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 			{
 				HardwareWidgets::Order preview=m_WidgetOrder;
 				if (m_WidgetTo>=0) preview.Move(m_Widgets->mask,m_WidgetFrom,m_WidgetTo);
-				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi,&preview,m_WidgetTo);
+				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi,&preview,m_WidgetTo,m_WidgetSizes,&m_WidgetOrder);
 				BufferedPaintSetAlpha(hBufferedPaint,&dirty,255);
 			}
 		}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Click a live Start menu widget to open its performance graph. Widget-only readings use the latest 24 samples without turning on tray history.
+- Right-click a widget to change its colour, remove it from Start or choose Compact, Standard or Full width. The layout follows each reading when you reorder widgets.
+
 - Drag readings directly in Start to preview and save a new layout. Press Esc or release outside the tiles to cancel.
 
 - Retry Start menu launch after an interactive upgrade if the MSI launch did not bring it back. Allow the previous controller to release its desktop mutex before the replacement starts.

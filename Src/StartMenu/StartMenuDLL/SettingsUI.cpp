@@ -4188,14 +4188,12 @@ public:
 
 	void Refresh( int selected )
 	{
-		static const wchar_t *const keys[]={L"WidgetCpu",L"WidgetGpu",L"WidgetCpuLoad",L"WidgetGpuLoad",
-			L"WidgetRam",L"WidgetVram",L"WidgetCpuPower",L"WidgetGpuPower",L"WidgetDownload",L"WidgetUpload",L"WidgetFan",L"WidgetDrive"};
 		count=0;
 		SendDlgItemMessage(IDC_WIDGET_LIST,LB_RESETCONTENT);
 		for (int i=0;i<12;i++)
 		{
 			int id=order.ids[i];
-			if (!GetSettingBool(keys[id])) continue;
+			if (!GetSettingBool(HardwareWidgets::Key(id))) continue;
 			slots[count++]=i;
 			CString label=LoadStringEx(IDS_LS_WIDGET_CPU+id);
 			SendDlgItemMessage(IDC_WIDGET_LIST,LB_ADDSTRING,0,(LPARAM)label.GetString());
@@ -4324,6 +4322,26 @@ bool SaveWidgetOrder(const wchar_t *value)
 			setting->value=CComVariant(value);
 			setting->flags&=~CSetting::FLAG_DEFAULT;
 		}
+		setting->tempValue=setting->value;
+		setting->tempFlags=setting->flags;
+	}
+	g_WidgetOrderPanel.NotifyOrderChanged();
+	return true;
+}
+
+bool SaveWidgetValue(const wchar_t *name,int value)
+{
+	{
+		CSettingsLockWrite lock;
+		CSetting *setting=FindSetting(name);
+		if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return false;
+		CString path=GetSettingsRegPath();
+		path+=L"\\Settings";
+		CRegKey key;
+		if (key.Create(HKEY_CURRENT_USER,path,NULL,REG_OPTION_NON_VOLATILE,KEY_SET_VALUE)!=ERROR_SUCCESS ||
+			key.SetDWORDValue(name,value)!=ERROR_SUCCESS) return false;
+		setting->value=CComVariant(value);
+		setting->flags&=~CSetting::FLAG_DEFAULT;
 		setting->tempValue=setting->value;
 		setting->tempFlags=setting->flags;
 	}
@@ -4847,6 +4865,7 @@ CSetting g_Settings[]={
 
 {L"WidgetOrderGroup",CSetting::TYPE_GROUP,IDS_WIDGET_ORDER,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_WidgetOrderPanel},
 	{L"WidgetOrder",CSetting::TYPE_STRING,0,0,L"",0},
+	{L"WidgetSizes",CSetting::TYPE_INT,0,0,0,0},
 
 {L"Metro",CSetting::TYPE_GROUP,IDS_METRO_SETTINGS},
 	{L"SkipMetro",CSetting::TYPE_BOOL,IDS_SKIP_METRO,IDS_SKIP_METRO_TIP,1,CSetting::FLAG_BASIC},

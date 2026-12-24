@@ -32,11 +32,47 @@ internal sealed class TemperatureHistory
         }
     }
 
+    private readonly Queue<Sample> recent = new(24);
+
+    internal void RecordRecent(long now, float? first, float? second, int interval)
+    {
+        lock (samples)
+        {
+            if (recent.Count >= 24) recent.Dequeue();
+            recent.Enqueue(new(now, Valid(first), Valid(second), interval));
+        }
+    }
+
+    internal Sample[] GraphData(long now, int duration, Indicator first, Indicator second)
+    {
+        bool fullA = first.Enabled && first.History, fullB = second.Enabled && second.History;
+        bool shortA = first.Widget && !fullA, shortB = second.Widget && !fullB;
+        lock (samples)
+        {
+            if (!shortA && !shortB) return Snapshot(now, duration);
+            // Merge by sampling time so copy, labels and curves agree for mixed pairs.
+            var rows = new SortedDictionary<long, Sample>();
+            if (fullA || fullB)
+                foreach (var s in samples)
+                    if (now - s.Time <= duration)
+                        rows[s.Time] = new(s.Time, fullA ? s.Cpu : null, fullB ? s.Gpu : null, s.Interval);
+            foreach (var s in recent)
+            {
+                if (now - s.Time > duration) continue;
+                rows.TryGetValue(s.Time, out var existing);
+                rows[s.Time] = new(s.Time, shortA ? s.Cpu : existing.Cpu,
+                    shortB ? s.Gpu : existing.Gpu, s.Interval);
+            }
+            return rows.Values.ToArray();
+        }
+    }
+
     internal void Reset()
     {
         lock (samples)
         {
             samples.Clear();
+            recent.Clear();
             if (samples.EnsureCapacity(0) > InitialCapacity)
             {
                 samples.TrimExcess();
@@ -76,6 +112,18 @@ internal sealed class TemperatureHistory
     internal static bool Verify()
     {
         var history = new TemperatureHistory();
+        var widget = Indicator.Defaults[0] with { Widget = true, Enabled = false };
+        var tray = Indicator.Defaults[1];
+        for (int i = 0; i < 30; ++i)
+        {
+            history.Record(i * 1000, null, 50, 1000);
+            history.RecordRecent(i * 1000, i, null, 1000);
+        }
+        var paired = history.GraphData(30000, WindowMs, widget, tray);
+        if (paired.Length != 30 || paired[5].Cpu != null || paired[6].Cpu != 6 ||
+            paired[^1].Gpu != 50 || history.Snapshot(30000)[^1].Cpu != null) return false;
+        history.Reset();
+        if (history.GraphData(30000, WindowMs, widget, tray).Length != 0) return false;
         if (history.samples.EnsureCapacity(0) != InitialCapacity) return false;
         history.Record(0, 42, 50, 2000);
         history.Record(2000, null, 60, 2000);
@@ -149,7 +197,7 @@ internal sealed class TemperatureGraphs : Control
     {
         long now = Environment.TickCount64;
         var lines = new List<string> { $"Seconds ago\t{First.Name} ({First.Unit})\t{Second.Name} ({Second.Unit})" };
-        foreach (var s in history.Snapshot(now, Duration))
+        foreach (var s in history.GraphData(now, Duration, First, Second))
             lines.Add($"{(now - s.Time) / 1000.0:0.0}\t{s.Cpu?.ToString("0.#") ?? "N/A"}\t{s.Gpu?.ToString("0.#") ?? "N/A"}");
         return string.Join(Environment.NewLine, lines);
     }
@@ -159,7 +207,7 @@ internal sealed class TemperatureGraphs : Control
         base.OnPaint(e);
         var g = e.Graphics;
         long now = Environment.TickCount64;
-        var data = history.Snapshot(now, Duration);
+        var data = history.GraphData(now, Duration, First, Second);
         float scale = DeviceDpi / 96f;
         int line = Font.Height + 4;
         int left = TextRenderer.MeasureText("10000", Font).Width + 4;
@@ -185,8 +233,9 @@ internal sealed class TemperatureGraphs : Control
             var indicator = cpu ? First : Second;
             string name = group == 0 ? (cpu ? "CPU" : "GPU") : indicator.Name;
             string Degrees(float? value) => value is float t ? $"{t:0.#} {indicator.Unit}" : "N/A";
-            bool enabled = indicator.Enabled && indicator.History;
-            Color color = MonitorOptions.FromColorRef(indicator.ColorRef);
+            bool fullHistory = indicator.Enabled && indicator.History;
+            bool enabled = fullHistory || indicator.Widget;
+            Color color = MonitorOptions.FromColorRef(indicator.Widget && !fullHistory ? indicator.WidgetColor : indicator.ColorRef);
             var stats = enabled ? TemperatureHistory.Statistics(data, cpu) : default;
             float peak = stats.Max ?? 0;
             float ceiling = indicator.Unit switch
@@ -202,6 +251,7 @@ internal sealed class TemperatureGraphs : Control
                 ? Reading(data[^1], cpu) : null;
             string heading = name + "   " + (enabled ? Degrees(current) : "Off");
             string range = !stats.Average.HasValue ? "" : $"Min  {Degrees(stats.Min)}    Max  {Degrees(stats.Max)}    Avg  {Degrees(stats.Average)}";
+            if (indicator.Widget && !fullHistory) range = "Last 24 samples   " + range;
             descriptions.Add(heading + " " + range);
             Label(heading, 8, y, Width / 3, color, true);
             Label(range, Width / 3, y, right - Width / 3, muted, false, TextFormatFlags.Right);

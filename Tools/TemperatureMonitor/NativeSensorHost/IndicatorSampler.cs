@@ -85,9 +85,13 @@ internal sealed class IndicatorSampler
         {
             bool first = config[i].Enabled && config[i].History;
             bool second = config[i+1].Enabled && config[i+1].History;
+            var history = TemperatureHistory.Groups[i / 2];
             if (first || second)
-                TemperatureHistory.Groups[i / 2].Record(now, first ? values[i] : null,
-                    second ? values[i+1] : null, delay);
+                history.Record(now, first ? values[i] : null, second ? values[i+1] : null, delay);
+            // A tile alone never enables full history or alerts.
+            bool shortA = !first && config[i].Widget, shortB = !second && config[i+1].Widget;
+            if (shortA || shortB)
+                history.RecordRecent(now, shortA ? values[i] : null, shortB ? values[i+1] : null, delay);
         }
         return new SensorSnapshot(values[0], values[1], raw.CpuName, raw.GpuName)
             { Metrics = config.Skip(2).Any(d => d.Active) ? (float?[])values.Clone() : null };

@@ -86,41 +86,84 @@ inline int Count( DWORD mask )
 	return count;
 }
 
-inline int Height( DWORD mask, int dpi, int available )
+enum TileSize { Standard, Compact, Wide };
+
+inline TileSize SizeOf(DWORD sizes,int id)
 {
-	int rows=(Count(mask)+1)/2;
-	if (!rows) return 0;
-	int row=MulDiv(52,dpi,96);
-	if (row*rows>available/3) row=available/(3*rows);
-	return row>=MulDiv(24,dpi,96)?row*rows:0;
+	unsigned int size=(sizes>>(2*id))&3;
+	return size<=Wide?(TileSize)size:Standard;
 }
 
-inline RECT Bounds( const RECT &content, int height )
+inline const wchar_t *Key(int id)
+{
+	static const wchar_t *const keys[]={L"WidgetCpu",L"WidgetGpu",L"WidgetCpuLoad",L"WidgetGpuLoad",
+		L"WidgetRam",L"WidgetVram",L"WidgetCpuPower",L"WidgetGpuPower",L"WidgetDownload",L"WidgetUpload",L"WidgetFan",L"WidgetDrive"};
+	return keys[id];
+}
+
+inline RECT Bounds(const RECT &content,int height)
 {
 	RECT rc={content.left,content.top-height,content.right,content.top};
 	return rc;
 }
 
-// Painting and pointer handling share the same gutters and odd final row.
-inline RECT Tile(const RECT &area,int count,int slot,int pad)
+// Slot geometry is stable throughout a drag. Settings follow the sensor ID.
+struct Layout
 {
-	int height=(area.bottom-area.top)/((count+1)/2);
-	int top=area.top+(slot/2)*height;
-	int mid=(area.left+area.right)/2;
-	RECT tile={(slot&1)?mid+pad:area.left,top,(slot&1)||slot==count-1?area.right:mid,top+height-pad};
-	return tile;
-}
+	int ids[12], row[12], units[13];
+	int count=0, rows=0;
 
-inline int Hit(const RECT &area,int count,int pad,POINT pt)
-{
-	if (count<2 || !PtInRect(&area,pt)) return -1;
-	for (int slot=0;slot<count;slot++)
+	Layout(DWORD mask,const Order &order,DWORD sizes)
 	{
-		RECT tile=Tile(area,count,slot,pad);
-		if (PtInRect(&tile,pt)) return slot;
+		for (int id : order.ids)
+			if (mask&(1u<<id)) ids[count++]=id;
+		units[0]=0;
+		for (int slot=0;slot<count;)
+		{
+			TileSize size=SizeOf(sizes,ids[slot]);
+			bool pair=size!=Wide && slot+1<count && SizeOf(sizes,ids[slot+1])!=Wide;
+			bool compact=size==Compact && (!pair || SizeOf(sizes,ids[slot+1])==Compact);
+			row[slot++]=rows;
+			if (pair) row[slot++]=rows;
+			units[rows+1]=units[rows]+(compact?36:52);
+			rows++;
+		}
 	}
-	return -1;
-}
+
+	int Height(int dpi,int available) const
+	{
+		if (!rows) return 0;
+		int desired=MulDiv(units[rows],dpi,96);
+		int cap=available/3;
+		int minimum=rows*MulDiv(24,dpi,96);
+		if (cap<minimum) return 0;
+		return desired<cap?desired:cap;
+	}
+
+	RECT Tile(const RECT &area,int slot,int dpi) const
+	{
+		int r=row[slot], pad=MulDiv(4,dpi,96), mid=(area.left+area.right)/2;
+		int h=area.bottom-area.top;
+		int minimum=MulDiv(24,dpi,96);
+		if (minimum*rows>h) minimum=h/rows;
+		int extra=h-minimum*rows, weight=units[rows]-24*rows;
+		auto edge=[&](int index) { return area.top+minimum*index+MulDiv(extra,units[index]-24*index,weight); };
+		RECT tile={slot>0 && row[slot-1]==r?mid+pad:area.left,edge(r),
+			slot+1<count && row[slot+1]==r?mid:area.right,edge(r+1)-pad};
+		return tile;
+	}
+
+	int Hit(const RECT &area,int dpi,POINT pt) const
+	{
+		if (!PtInRect(&area,pt)) return -1;
+		for (int slot=0;slot<count;slot++)
+		{
+			RECT tile=Tile(area,slot,dpi);
+			if (PtInRect(&tile,pt)) return slot;
+		}
+		return -1;
+	}
+};
 
 inline bool Verify()
 {
@@ -140,17 +183,20 @@ inline bool Verify()
 	order.Encode(value);
 	if (wcscmp(value,L"0123456789AB")!=0) return false;
 	RECT area={10,10,222,166};
-	if (Hit(area,5,4,POINT{120,12})!=1 || Hit(area,5,4,POINT{118,12})!=-1 ||
-		Hit(area,5,4,POINT{210,120})!=4 || Hit(area,5,4,POINT{20,59})!=-1 ||
-		Hit(area,1,4,POINT{20,12})!=-1) return false;
+	Layout normal(31,order,0), single(1,order,0);
+	if (normal.Hit(area,96,POINT{120,12})!=1 || normal.Hit(area,96,POINT{118,12})!=-1 ||
+		normal.Hit(area,96,POINT{210,120})!=4 || normal.Hit(area,96,POINT{20,59})!=-1 ||
+		single.Hit(area,96,POINT{20,12})!=0) return false;
+	Layout mixed(15,order,Compact|(Compact<<2)|(Wide<<4));
+	if (mixed.rows!=3 || mixed.Height(96,900)!=140 || mixed.Tile(area,2,96).right!=222) return false;
 	Frame f={};
 	f.sequence=2; f.version=1; f.mask=1; f.tick=100;
 	if (!Valid(f,110) || Valid(f,66000)) return false;
 	f.sequence=3;
 	if (Valid(f,110)) return false;
 	f.sequence=4; f.mask=4096;
-	return !Valid(f,110) && Height(0,96,900)==0 && Height(1,96,900)==52 &&
-		Height(3,144,1200)==78 && Height(0xfff,96,900)==300 &&
-		Height(0xfff,192,600)==0;
+	return !Valid(f,110) && Layout(0,order,0).Height(96,900)==0 && Layout(1,order,0).Height(96,900)==52 &&
+		Layout(3,order,0).Height(144,1200)==78 && Layout(0xfff,order,0).Height(96,900)==300 &&
+		Layout(0xfff,order,0).Height(192,600)==0;
 }
 }
