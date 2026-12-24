@@ -3166,6 +3166,7 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 		}
 		menuPadding[0].top+=m_WidgetHeight;
 	}
+	SyncWidgetTimer();
 
 	// calculate maximum height
 	int maxHeight[2]; // excluding padding
@@ -5320,29 +5321,48 @@ LRESULT CMenuContainer::OnWorkAreaChanged( UINT uMsg, WPARAM wParam, LPARAM lPar
 	return 0;
 }
 
+// The widget timer belongs to the visible layout, not the entire lifetime
+// of the menu. Stop it while searching or when a short display hides the panel.
+void CMenuContainer::SyncWidgetTimer()
+{
+	bool wanted=m_Widgets && m_Widgets->mask && WidgetInset()>0;
+	if (wanted==m_WidgetTimerActive) return;
+	if (wanted)
+	{
+		m_WidgetTimerActive=SetTimer(TIMER_WIDGETS,1000)!=0;
+		if (m_WidgetTimerActive && IsWindowVisible())
+			PostMessage(WM_TIMER,TIMER_WIDGETS);
+	}
+	else
+	{
+		KillTimer(TIMER_WIDGETS);
+		m_WidgetTimerActive=false;
+	}
+}
+
 LRESULT CMenuContainer::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (wParam==TIMER_WIDGETS)
 	{
-		if (!m_Widgets || !WidgetInset() || !IsWindowVisible()) return 0;
+		if (!m_WidgetTimerActive || !m_Widgets || !WidgetInset() || !IsWindowVisible()) return 0;
 		HardwareWidgets::Frame next;
-		if (!HardwareWidgets::Read(next))
-		{
-			if (!m_Widgets->sequence) return 0;
-			m_Widgets->sequence=0;
-		}
+		DWORD dirty=HardwareWidgets::MergeSnapshot(*m_Widgets,HardwareWidgets::Read(next)?&next:NULL,m_WidgetSizes);
+		if (!dirty) return 0;
+		RECT area=HardwareWidgets::Bounds(m_rContent,m_WidgetHeight);
+		// A drag preview can reorder display slots; invalidate the full panel
+		// during a drag/transition, otherwise invalidate just the dirty tiles.
+		if (m_WidgetFrom>=0 || s_OldMenuState.mode!=MODE_UNKNOWN)
+			InvalidateRect(&area,FALSE);
 		else
 		{
-			if (next.sequence==m_Widgets->sequence && next.tick==m_Widgets->tick) return 0;
-			// Reserve a stable layout until the next menu opening.
-			DWORD mask=m_Widgets->mask;
-			*m_Widgets=next;
-			m_Widgets->mask=mask;
-			for (int i=0;i<12;i++)
-				if (!(next.mask&(1u<<i))) memset(&m_Widgets->lines[i],0xff,sizeof(HardwareWidgets::Line));
+			HardwareWidgets::Layout layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes);
+			for (int slot=0;slot<layout.count;slot++)
+				if (dirty&(1u<<layout.ids[slot]))
+				{
+					RECT tile=layout.Tile(area,slot,s_Skin.Dpi);
+					InvalidateRect(&tile,FALSE);
+				}
 		}
-		RECT rc=HardwareWidgets::Bounds(m_rContent,m_WidgetHeight);
-		InvalidateRect(&rc,FALSE);
 		return 0;
 	}
 	if (wParam==TIMER_HOVER)
@@ -6296,7 +6316,8 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 {
 	if (m_WidgetFrom>=0) EndWidgetDrag(-1);
 	LOG_MENU(LOG_OPEN,L"Close Menu, ptr=%p",this);
-	if (m_Widgets) KillTimer(TIMER_WIDGETS);
+	if (m_WidgetTimerActive) KillTimer(TIMER_WIDGETS);
+	m_WidgetTimerActive=false;
 	if (m_pAccessible)
 	{
 		NotifyWinEvent(EVENT_SYSTEM_MENUPOPUPEND,m_hWnd,OBJID_CLIENT,CHILDID_SELF);
@@ -6997,7 +7018,6 @@ void CMenuContainer::ShowWidgetMenu(int id,POINT pt)
 	{
 		if (!SaveWidgetValue(key,0)) { MessageBeep(MB_ICONWARNING); return; }
 		m_Widgets->mask&=~(1u<<id);
-		if (!m_Widgets->mask) KillTimer(TIMER_WIDGETS);
 	}
 	else if (cmd>=SizeBase && cmd<=SizeBase+2)
 	{
@@ -7704,6 +7724,12 @@ static void NewVersionCallback( VersionData &data )
 		CloseHandle(processInfo.hThread);
 		CloseHandle(processInfo.hProcess);
 	}
+}
+
+// Keep DownloadHelper's settings/UI dependencies inside StartMenuDLL.
+STARTMENUAPI void DllCheckForNewVersion( void )
+{
+	CheckForNewVersion(NULL,COMPONENT_MENU,CHECK_AUTO,NewVersionCallback);
 }
 
 static bool CheckForUpdates( void )
@@ -8924,8 +8950,8 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 			for (int id=0;id<12;id++)
 				if ((frame.mask&(1u<<id)) && !GetSettingBool(HardwareWidgets::Key(id)))
 					frame.mask&=~(1u<<id);
-			pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
-			pStartMenu->SetTimer(TIMER_WIDGETS,1000);
+			if (frame.mask)
+				pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
 		}
 	}
 	pStartMenu->InitItems();
@@ -9023,7 +9049,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		s_TooltipBalloon.SendMessage(TTM_TRACKACTIVATE,TRUE,(LPARAM)&tool);
 		pStartMenu->SetTimer(TIMER_BALLOON_HIDE,10000);
 	}
-	CheckForNewVersion(NULL,COMPONENT_MENU,CHECK_AUTO,NewVersionCallback);
+	DllCheckForNewVersion();
 
 	return pStartMenu->m_hWnd;
 }

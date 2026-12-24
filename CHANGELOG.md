@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Native performance and event-driven processing
+
+- Dynamic taskbar tint now wakes on foreground, minimize/restore and move/resize-end events. With all hooks registered, the quiet fallback timer runs every 1 second instead of 500 ms, and the full window scan every 6 seconds instead of 1.5 seconds. Interactive cadence is unchanged; hook failures retain the previous bounded fallback.
+- Cache taskbar rectangles, visibility and monitor assignment until a geometry event or fallback scan. Ordinary cursor movement away from the taskbar no longer promotes the tint scheduler to its active rate.
+- Start menu widget refreshes stop while search or a short display hides the panel. Timestamp-only feed changes and hidden readings do not trigger repaints; Compact tiles ignore history-only changes; changed tiles invalidate their own rectangles. Stable layout, drag previews and stale-feed handling are retained.
+- Keep automatic update scheduling inside the existing native Start menu DLL, rather than linking its settings/dialog implementation into the lightweight controller executable.
+- Extend deterministic policy and widget snapshot checks. The timer-rate reduction is a design property; CPU, power, responsiveness and hardware-specific behaviour still require matched on-device measurement.
+
 ### Update notifications
 
 - Show a Windows notification with the new release version once per available beta or stable release. Selecting the notification opens LegionShell Update; updates are never installed automatically.
