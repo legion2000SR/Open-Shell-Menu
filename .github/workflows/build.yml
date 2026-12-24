@@ -140,6 +140,12 @@ jobs:
               "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.15]') }}" -eq "true") {
             $releaseBaseline = 15
           }
+          # The explicitly approved v0.0.16 beta must not offer itself as an update.
+          if ("${{ github.event_name }}" -eq "push" -and
+              "${{ github.ref }}" -eq "refs/heads/master" -and
+              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.16]') }}" -eq "true") {
+            $releaseBaseline = 16
+          }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
           }
@@ -1749,3 +1755,57 @@ jobs:
           491969397 v0.0.13
           494643933 v0.0.14
           BETAS
+
+  publish-legionshell-v016:
+    if: >-
+      github.repository == 'legion2000SR/Open-Shell-Menu' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.16]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Beta setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.16-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.16-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish and verify LegionShell v0.0.16 beta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v0.0.16 --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "LegionShell v0.0.16 beta — Interactive Start widgets and live network graphs" \
+            --notes-file docs/releases/v0.0.16.md \
+            release/LegionShell-v0.0.16-Windows-x64.exe release/SHA256SUMS.txt
+          gh release view v0.0.16 --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
+          gh release download v0.0.16 --dir verified
+          cmp release/SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum -c SHA256SUMS.txt)
