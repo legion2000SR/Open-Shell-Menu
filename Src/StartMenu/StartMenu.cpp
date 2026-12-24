@@ -752,7 +752,8 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	ULONG_PTR initStart=elapsedUs();
 	const bool startup=wcsstr(lpstrCmdLine,L"-startup")!=NULL;
 	const bool autorun=wcsstr(lpstrCmdLine,L"-autorun")!=NULL;
-	const bool controllerOnly=(!*lpstrCmdLine || !wcscmp(lpstrCmdLine,L"-startup") ||
+	const bool postInstall=wcscmp(lpstrCmdLine,L"-postinstall")==0;
+	const bool controllerOnly=(postInstall || !*lpstrCmdLine || !wcscmp(lpstrCmdLine,L"-startup") ||
 		!wcscmp(lpstrCmdLine,L"-autorun") || !wcscmp(lpstrCmdLine,L"-exit"));
 	const bool compareFull=initStart && GetEnvironmentVariable(L"LEGIONSHELL_PROFILE_FULL",NULL,0)>0;
 	if (compareFull) WaitDllInitThread();
@@ -993,6 +994,18 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	if (bHookExplorer)
 	{
 		hMutex=CreateMutex(NULL,TRUE,mutexName);
+		// An outgoing controller may still own the desktop mutex when MSI
+		// launches its replacement. Never terminate a running instance.
+		if (postInstall && hMutex && GetLastError()==ERROR_ALREADY_EXISTS)
+		{
+			DWORD wait=WaitForSingleObject(hMutex,5000);
+			if (wait!=WAIT_OBJECT_0 && wait!=WAIT_ABANDONED)
+			{
+				CloseHandle(hMutex);
+				return 0;
+			}
+			SetLastError(ERROR_SUCCESS);
+		}
 		if ((GetLastError()==ERROR_ALREADY_EXISTS || GetLastError()==ERROR_ACCESS_DENIED) && bReload && hMutex)
 		{
 			if (!TakeOverFromRunningMenu(hMutex))

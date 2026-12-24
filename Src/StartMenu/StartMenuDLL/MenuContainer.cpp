@@ -5590,6 +5590,11 @@ bool CMenuContainer::CanSelectItem( int index, bool bKeyboard )
 
 LRESULT CMenuContainer::OnKeyDown( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_WidgetFrom>=0 && wParam==VK_ESCAPE)
+	{
+		EndWidgetDrag(-1);
+		return 0;
+	}
 	ShowKeyboardCues((HIWORD(lParam)&KF_ALTDOWN)!=0);
 	bool bOldOverride=s_bOverrideFirstDown;
 	s_bOverrideFirstDown=false;
@@ -6282,6 +6287,7 @@ LRESULT CMenuContainer::OnChar( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
 
 LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_WidgetFrom>=0) EndWidgetDrag(-1);
 	LOG_MENU(LOG_OPEN,L"Close Menu, ptr=%p",this);
 	if (m_Widgets) KillTimer(TIMER_WIDGETS);
 	if (m_pAccessible)
@@ -6568,6 +6574,27 @@ LRESULT CMenuContainer::OnMouseActivate( UINT uMsg, WPARAM wParam, LPARAM lParam
 
 LRESULT CMenuContainer::OnMouseMove( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_WidgetFrom>=0)
+	{
+		if (GetCapture()!=m_hWnd || !(wParam&MK_LBUTTON))
+		{
+			EndWidgetDrag(-1);
+			return 0;
+		}
+		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
+		if (!m_WidgetDragging && abs(pt.x-m_WidgetStart.x)<GetSystemMetrics(SM_CXDRAG) &&
+			abs(pt.y-m_WidgetStart.y)<GetSystemMetrics(SM_CYDRAG)) return 0;
+		m_WidgetDragging=true;
+		int target=WidgetAt(pt);
+		if (target!=m_WidgetTo)
+		{
+			m_WidgetTo=target;
+			RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset());
+			InvalidateRect(&area,FALSE);
+		}
+		SetCursor(LoadCursor(NULL,target<0?IDC_NO:IDC_SIZEALL));
+		return 0;
+	}
 	if (!m_bTrackMouse)
 	{
 		TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,m_hWnd,0};
@@ -6895,6 +6922,43 @@ bool CMenuContainer::GetDescription( int index, wchar_t *text, int size )
 	return bLabel;
 }
 
+int CMenuContainer::WidgetAt(POINT pt) const
+{
+	if (!m_Widgets || !WidgetInset() || s_OldMenuState.mode!=MODE_UNKNOWN) return -1;
+	RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset());
+	int slot=HardwareWidgets::Hit(area,HardwareWidgets::Count(m_Widgets->mask),MulDiv(4,s_Skin.Dpi,96),pt);
+	if (slot<0 || IsSettingLocked(L"WidgetOrder") || IsSettingForcedDefault(L"WidgetOrder")) return -1;
+	return slot;
+}
+
+void CMenuContainer::EndWidgetDrag(int target)
+{
+	int from=m_WidgetFrom;
+	m_WidgetFrom=m_WidgetTo=-1;
+	m_WidgetDragging=false;
+	// ReleaseCapture sends WM_CAPTURECHANGED synchronously.
+	if (target>=0 && m_Widgets)
+	{
+		HardwareWidgets::Order next=m_WidgetOrder;
+		if (next.Move(m_Widgets->mask,from,target))
+		{
+			wchar_t value[13];
+			next.Encode(value);
+			if (SaveWidgetOrder(value)) m_WidgetOrder=next;
+		}
+	}
+	if (GetCapture()==m_hWnd) ReleaseCapture();
+	RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset());
+	InvalidateRect(&area,FALSE);
+}
+
+LRESULT CMenuContainer::OnWidgetCaptureLost(UINT, WPARAM, LPARAM, BOOL& bHandled)
+{
+	if (m_WidgetFrom>=0) EndWidgetDrag(-1);
+	bHandled=FALSE;
+	return 0;
+}
+
 LRESULT CMenuContainer::OnLButtonDown( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (!GetCapture())
@@ -6903,6 +6967,26 @@ LRESULT CMenuContainer::OnLButtonDown( UINT uMsg, WPARAM wParam, LPARAM lParam, 
 			SetFocus();
 		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
 		SetClickItem(-1);
+		int slot=WidgetAt(pt);
+		if (slot>=0)
+		{
+			KillTimer(TIMER_HOVER);
+			m_HoverItem=-1;
+			if (m_Submenu>=0)
+			{
+				SetActiveWindow();
+				CloseSubMenus(0,this);
+			}
+			SetHotItem(-1);
+			SetFocus();
+			SetCapture();
+			if (GetCapture()==m_hWnd)
+			{
+				m_WidgetFrom=slot;
+				m_WidgetStart=pt;
+			}
+			return 0;
+		}
 		if (m_rUser1.left<m_rUser1.right && PtInRect(&m_rUser1,pt))
 		{
 			RunUserCommand(true);
@@ -6958,6 +7042,12 @@ LRESULT CMenuContainer::OnLButtonDblClick( UINT uMsg, WPARAM wParam, LPARAM lPar
 
 LRESULT CMenuContainer::OnLButtonUp( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_WidgetFrom>=0)
+	{
+		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
+		EndWidgetDrag(m_WidgetDragging && GetCapture()==m_hWnd?WidgetAt(pt):-1);
+		return 0;
+	}
 	if (GetCapture()==m_hWnd)
 		ReleaseCapture();
 	else if (m_ClickIndex!=-2)
@@ -7026,6 +7116,11 @@ LRESULT CMenuContainer::OnLButtonUp( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 
 LRESULT CMenuContainer::OnRButtonDown( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_WidgetFrom>=0)
+	{
+		EndWidgetDrag(-1);
+		return 0;
+	}
 	if (!GetCapture())
 	{
 		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
@@ -7070,6 +7165,17 @@ LRESULT CMenuContainer::OnRButtonUp( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 
 LRESULT CMenuContainer::OnSetCursor( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
+	if (m_Widgets && LOWORD(lParam)==HTCLIENT)
+	{
+		POINT pt;
+		GetCursorPos(&pt);
+		ScreenToClient(&pt);
+		if (WidgetAt(pt)>=0)
+		{
+			SetCursor(LoadCursor(NULL,IDC_SIZEALL));
+			return TRUE;
+		}
+	}
 	if (m_rUser1.left<m_rUser1.right)
 	{
 		DWORD pos=GetMessagePos();
@@ -8699,6 +8805,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		HardwareWidgets::Frame frame;
 		if (HardwareWidgets::Read(frame))
 		{
+			pStartMenu->m_WidgetOrder.Parse(GetSettingString(L"WidgetOrder"));
 			pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
 			pStartMenu->SetTimer(TIMER_WIDGETS,1000);
 		}

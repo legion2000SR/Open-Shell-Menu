@@ -762,7 +762,7 @@ jobs:
           $setup = @(Resolve-Path 'Src/Setup/Final/LegionShellSetup*.exe')
           if ($setup.Count -ne 1) { throw "Expected one installer executable" }
           $log = Join-Path $env:RUNNER_TEMP 'openshell-install-test.log'
-          $args = @('/qn', 'NOSTART=1', 'START_MENU_FOLDER=1', 'SENSOR_SERVICE=1', '/L*v', $log)
+          $args = @('/qn', 'START_MENU_FOLDER=1', 'SENSOR_SERVICE=1', '/L*v', $log)
           $proc = Start-Process -FilePath $setup[0].Path -ArgumentList $args -PassThru
           if (-not $proc.WaitForExit(180000)) {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
@@ -784,6 +784,27 @@ jobs:
               $task.Principal.RunLevel -ne 'Highest') { throw 'Elevated task not correctly migrated' }
           Unregister-ScheduledTask -TaskName $task.TaskName -Confirm:$false
           Write-Host 'LEGACY UPGRADE AND ELEVATED TASK MIGRATION VERIFIED'
+
+          # Require MSI to start the installed controller itself. A quiet
+          # install bypasses the interactive bootstrapper's recovery path.
+          $menuExe = Join-Path $appFolder 'StartMenu.exe'
+          $session = (Get-Process -Id $PID).SessionId
+          $deadline = [DateTime]::UtcNow.AddSeconds(20)
+          do {
+            Start-Sleep -Milliseconds 250
+            $menus = @(Get-Process -Name StartMenu -ErrorAction SilentlyContinue |
+              Where-Object { $_.SessionId -eq $session -and $_.Path -eq $menuExe })
+          } until ($menus.Count -eq 1 -or [DateTime]::UtcNow -ge $deadline)
+          if ($menus.Count -ne 1) {
+            Select-String -Path $log -Pattern 'LaunchStartMenu|NOSTART'
+            throw "Expected one installed Start menu controller, found $($menus.Count)"
+          }
+          if ($menus[0].WaitForExit(3000)) { throw 'Start menu exited immediately after upgrade' }
+          Write-Host 'INSTALLED START MENU AUTOMATIC LAUNCH VERIFIED'
+          $stop = Start-Process $menuExe -ArgumentList '-exit' -PassThru
+          if (!$stop.WaitForExit(10000) -or !$menus[0].WaitForExit(15000)) {
+            throw 'Installed controller did not exit for remaining isolated tests'
+          }
 
           foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
             $candidate = Join-Path $appFolder $name

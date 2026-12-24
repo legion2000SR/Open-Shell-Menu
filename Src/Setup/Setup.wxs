@@ -724,7 +724,7 @@
 		<?if $(var.x64)=1 ?>
 		<CustomAction Id="MigrateSensorStartupTasks" FileKey="NativeSensorHost.exe" ExeCommand="--migrate-startup-tasks" Execute="commit" Impersonate="no" Return="ignore" />
 		<?endif ?>
-		<CustomAction Id="LaunchStartMenu" Impersonate="yes" ExeCommand="" FileKey="StartMenu.exe" Return="asyncNoWait" />
+		<CustomAction Id="LaunchStartMenu" Impersonate="yes" ExeCommand="-postinstall" FileKey="StartMenu.exe" Return="asyncNoWait" />
 		<CustomAction Id="CloseStartMenu" Impersonate="yes" BinaryKey="SetupHelper.exe" Return="ignore" ExeCommand="exitSM" />
 		<WixVariable Id="WixUIBannerBmp" Value="..\Setup\banner.jpg" />
 		<WixVariable Id="WixUIDialogBmp" Value="..\Setup\dialog.jpg" />

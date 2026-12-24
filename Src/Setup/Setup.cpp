@@ -253,17 +253,32 @@ static void FinishExplorerUpgradeSession( ExplorerUpgradeSession *session,
     session->active=false;
 }
 
-// The MSI's LaunchStartMenu custom action runs before the EXE bootstrapper
-// restores Explorer. If Explorer was deliberately closed for an upgrade, the
-// initial launch may exit without leaving the Start menu running. Retry only
-// after Explorer is back, only on a successful interactive upgrade, and only
-// if the Start menu has not already started.
+// MSI can close the controller without closing Explorer. Its async launch
+// also races with the old controller releasing the per-desktop mutex.
+static bool AllowMenuRecovery(DWORD result, bool interactiveUpgrade, bool suppressed)
+{
+    return interactiveUpgrade && !suppressed &&
+        (result==ERROR_SUCCESS || result==ERROR_SUCCESS_REBOOT_REQUIRED);
+}
+
+static bool SuppressMenuRecovery(const wchar_t *arg)
+{
+    return _wcsicmp(arg,L"NOSTART=1")==0 || _wcsnicmp(arg,L"REMOVE=",7)==0 ||
+        _wcsnicmp(arg,L"/q",2)==0 || _wcsnicmp(arg,L"-q",2)==0 ||
+        _wcsicmp(arg,L"/passive")==0 || _wcsicmp(arg,L"-passive")==0 ||
+        _wcsicmp(arg,L"/uninstall")==0 || _wcsicmp(arg,L"/x")==0;
+}
+
 static void RestoreStartMenuAfterExplorerUpgrade( void )
 {
-    if (!IsExplorerShellRunning())
-        return;
-    if (FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow"))
-        return;
+    // Give the normal asynchronous MSI launch time to initialise. A
+    // controller can recover on its own while Explorer is still returning.
+    for (int attempt=0;attempt<20;attempt++)
+    {
+        if (FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow"))
+            return;
+        Sleep(100);
+    }
 
     HKEY key=NULL;
     if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OpenShell\\OpenShell",0,
@@ -283,8 +298,8 @@ static void RestoreStartMenuAfterExplorerUpgrade( void )
     if (attributes==INVALID_FILE_ATTRIBUTES || (attributes&FILE_ATTRIBUTE_DIRECTORY))
         return;
 
-    wchar_t command[_MAX_PATH+4]={};
-    Sprintf(command,_countof(command),L"\"%s\"",installPath);
+    wchar_t command[_MAX_PATH+32]={};
+    Sprintf(command,_countof(command),L"\"%s\" -postinstall",installPath);
     STARTUPINFO startupInfo={sizeof(startupInfo)};
     PROCESS_INFORMATION processInfo={};
     if (CreateProcess(installPath,command,NULL,NULL,FALSE,0,NULL,NULL,
@@ -598,10 +613,12 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 
 	ExtractType extractType=None;
 	bool bQuiet=false;
+	bool suppressMenuRecovery=false;
 	bool bVerifyDefaultExtract=false;
 	bool bVerifyExplorerPreflight=false;
 	for (;count>0;count--,params++)
 	{
+		if (SuppressMenuRecovery(params[0])) suppressMenuRecovery=true;
 		if (_wcsicmp(params[0],L"help")==0 || _wcsicmp(params[0],L"/help")==0 || _wcsicmp(params[0],L"/h")==0 || _wcsicmp(params[0],L"/?")==0)
 		{
 			wchar_t strTitle[256];
@@ -724,12 +741,19 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	{
 		DeleteFileW(msiName);
 		return (!bVerifyExplorerPreflight ||
-			VerifyExplorerRestartManagerLink()) ? 0 : 1;
+			(VerifyExplorerRestartManagerLink() &&
+			 AllowMenuRecovery(ERROR_SUCCESS,true,false) &&
+			 AllowMenuRecovery(ERROR_SUCCESS_REBOOT_REQUIRED,true,false) &&
+			 !AllowMenuRecovery(ERROR_INSTALL_USEREXIT,true,false) &&
+			 !AllowMenuRecovery(ERROR_SUCCESS,false,false) &&
+			 !AllowMenuRecovery(ERROR_SUCCESS,true,SuppressMenuRecovery(L"NOSTART=1")) &&
+			 SuppressMenuRecovery(L"REMOVE=ALL") && SuppressMenuRecovery(L"/qn"))) ? 0 : 1;
 	}
 
 	wchar_t cmdLine[2048];
 	if (wcsstr(lpCmdLine,L"%MSI%") || wcsstr(lpCmdLine,L"%msi%"))
 	{
+		suppressMenuRecovery=true; // custom msiexec commands can remove or extract
 		SetEnvironmentVariable(L"MSI",msiName);
 		Sprintf(cmdLine,_countof(cmdLine),L"msiexec.exe %s",lpCmdLine);
 		DoEnvironmentSubst(cmdLine,_countof(cmdLine));
@@ -748,6 +772,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	// If Restart Manager closes it during MSI processing but fails to bring it
 	// back, restore only the shell that was present before setup started.
 	const bool explorerWasRunning=IsExplorerShellRunning();
+	const bool interactiveUpgrade=explorerWasRunning && !bQuiet && IsLegionShellAlreadyInstalled();
 	ExplorerUpgradeSession explorerSession={};
 	bool userCancelled=false;
 	// Do NOT pre-emptively shut down the user's desktop Explorer process.
@@ -795,14 +820,13 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 
 		// Resume Explorer even on MSI failure, otherwise an unsuccessful
 		// upgrade could leave the desktop/taskbar missing.
-		const bool explorerWasClosedForUpgrade=explorerSession.active;
 		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
 		// MSI can stop Explorer through its own Restart Manager even
 		// without the bootstrapper's optional preflight, and it may fail to
 		// bring Explorer back on BOTH success and failure. Always restore
 		// a shell that was present before interactive setup started.
 		RestoreExplorerShellIfNeeded(explorerWasRunning);
-		if (code==ERROR_SUCCESS && explorerWasClosedForUpgrade && !bQuiet)
+		if (AllowMenuRecovery(code,interactiveUpgrade,suppressMenuRecovery))
 			RestoreStartMenuAfterExplorerUpgrade();
 
 		return code;

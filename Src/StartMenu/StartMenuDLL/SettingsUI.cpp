@@ -4151,6 +4151,186 @@ static CStyleSettingsPanel g_StyleSettingsPanel;
 
 ///////////////////////////////////////////////////////////////////////////////
 
+class CWidgetOrderDlg: public CResizeableDlg<CWidgetOrderDlg>
+{
+public:
+	BEGIN_MSG_MAP(CWidgetOrderDlg)
+		MESSAGE_HANDLER(WM_APP+71,OnOrderChanged)
+		MESSAGE_HANDLER(WM_INITDIALOG,OnInit)
+		MESSAGE_HANDLER(WM_SIZE,OnWindowSize)
+		COMMAND_HANDLER(IDC_WIDGET_LIST,LBN_SELCHANGE,OnSelection)
+		COMMAND_HANDLER(IDC_WIDGET_UP,BN_CLICKED,OnMove)
+		COMMAND_HANDLER(IDC_WIDGET_DOWN,BN_CLICKED,OnMove)
+		COMMAND_HANDLER(IDC_WIDGET_RESET,BN_CLICKED,OnMove)
+	END_MSG_MAP()
+
+	BEGIN_RESIZE_MAP
+		RESIZE_CONTROL(IDC_WIDGET_LIST,MOVE_SIZE_X|MOVE_SIZE_Y)
+		RESIZE_CONTROL(IDC_WIDGET_UP,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_DOWN,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_RESET,MOVE_MOVE_X)
+		RESIZE_CONTROL(IDC_WIDGET_HELP,MOVE_SIZE_X)
+	END_RESIZE_MAP
+
+	LRESULT OnOrderChanged(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		if (setting)
+		{
+			order.Parse(GetSettingString(L"WidgetOrder"));
+			Refresh(0);
+		}
+		return 0;
+	}
+
+	CSetting *setting=NULL;
+	HardwareWidgets::Order order;
+	int slots[12], count=0;
+
+	void Refresh( int selected )
+	{
+		static const wchar_t *const keys[]={L"WidgetCpu",L"WidgetGpu",L"WidgetCpuLoad",L"WidgetGpuLoad",
+			L"WidgetRam",L"WidgetVram",L"WidgetCpuPower",L"WidgetGpuPower",L"WidgetDownload",L"WidgetUpload",L"WidgetFan",L"WidgetDrive"};
+		count=0;
+		SendDlgItemMessage(IDC_WIDGET_LIST,LB_RESETCONTENT);
+		for (int i=0;i<12;i++)
+		{
+			int id=order.ids[i];
+			if (!GetSettingBool(keys[id])) continue;
+			slots[count++]=i;
+			CString label=LoadStringEx(IDS_LS_WIDGET_CPU+id);
+			SendDlgItemMessage(IDC_WIDGET_LIST,LB_ADDSTRING,0,(LPARAM)label.GetString());
+		}
+		if (count) SendDlgItemMessage(IDC_WIDGET_LIST,LB_SETCURSEL,selected);
+		UpdateButtons();
+	}
+
+private:
+	void UpdateButtons()
+	{
+		int row=(int)SendDlgItemMessage(IDC_WIDGET_LIST,LB_GETCURSEL);
+		bool editable=setting && !setting->IsLocked() && !setting->IsForcedDefault();
+		GetDlgItem(IDC_WIDGET_UP).EnableWindow(editable && row>0);
+		GetDlgItem(IDC_WIDGET_DOWN).EnableWindow(editable && row>=0 && row+1<count);
+		GetDlgItem(IDC_WIDGET_RESET).EnableWindow(editable && !setting->IsDefault());
+	}
+
+	LRESULT OnInit(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		InitResize();
+		EnableThemeDialogTexture(m_hWnd,ETDT_ENABLETAB);
+		return TRUE;
+	}
+	LRESULT OnWindowSize(UINT,WPARAM,LPARAM,BOOL&)
+	{
+		CResizeableDlg<CWidgetOrderDlg>::OnSize();
+		return 0;
+	}
+	LRESULT OnSelection(WORD,WORD,HWND,BOOL&)
+	{
+		UpdateButtons();
+		return 0;
+	}
+	LRESULT OnMove(WORD,WORD button,HWND,BOOL&)
+	{
+		if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return 0;
+		int row=(int)SendDlgItemMessage(IDC_WIDGET_LIST,LB_GETCURSEL);
+		if (button==IDC_WIDGET_RESET)
+		{
+			order.Parse(L"");
+			row=0;
+		}
+		else
+		{
+			int next=row+(button==IDC_WIDGET_UP?-1:1);
+			if (row<0 || row>=count || next<0 || next>=count) return 0;
+			std::swap(order.ids[slots[row]],order.ids[slots[next]]);
+			row=next;
+		}
+		wchar_t value[13];
+		order.Encode(value);
+		{
+			CSettingsLockWrite lock;
+			if (wcscmp(value,L"0123456789AB")==0)
+			{
+				setting->value=setting->defValue;
+				setting->flags|=CSetting::FLAG_DEFAULT;
+			}
+			else
+			{
+				setting->value=CComVariant(value);
+				setting->flags&=~CSetting::FLAG_DEFAULT;
+			}
+		}
+		SetSettingsDirty();
+		GetDlgItem(IDC_WIDGET_LIST).SetFocus();
+		Refresh(row);
+		return 0;
+	}
+};
+
+class CWidgetOrderPanel: public ISettingsPanel
+{
+	CWidgetOrderDlg dialog;
+public:
+	void NotifyOrderChanged()
+	{
+		if (dialog.m_hWnd) dialog.PostMessage(WM_APP+71);
+	}
+	HWND Create(HWND parent) override
+	{
+		if (!dialog.m_hWnd)
+		{
+			DLGTEMPLATE *layout=LoadDialogEx(IDD_WIDGET_ORDER);
+			if (layout) dialog.Create(parent,layout);
+		}
+		return dialog.m_hWnd;
+	}
+	HWND Activate(CSetting *group,const RECT &rect,bool) override
+	{
+		if (!dialog.m_hWnd) return NULL;
+		dialog.setting=group+1;
+		dialog.order.Parse(GetSettingString(L"WidgetOrder"));
+		dialog.Refresh(0);
+		dialog.SetWindowPos(HWND_TOP,&rect,SWP_SHOWWINDOW);
+		return dialog.m_hWnd;
+	}
+	bool Validate(HWND) override { return true; }
+};
+
+static CWidgetOrderPanel g_WidgetOrderPanel;
+
+// Commit only this preference. Saving the entire settings dialog here could
+// also apply unrelated edits. Cancel must leave a completed drop in place.
+bool SaveWidgetOrder(const wchar_t *value)
+{
+	{
+		CSettingsLockWrite lock;
+		CSetting *setting=FindSetting(L"WidgetOrder");
+		if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return false;
+		CString path=GetSettingsRegPath();
+		path+=L"\\Settings";
+		CRegKey key;
+		if (key.Create(HKEY_CURRENT_USER,path)!=ERROR_SUCCESS) return false;
+		if (wcscmp(value,L"0123456789AB")==0)
+		{
+			LONG status=key.DeleteValue(setting->name);
+			if (status!=ERROR_SUCCESS && status!=ERROR_FILE_NOT_FOUND) return false;
+			setting->value=setting->defValue;
+			setting->flags|=CSetting::FLAG_DEFAULT;
+		}
+		else
+		{
+			if (key.SetStringValue(setting->name,value)!=ERROR_SUCCESS) return false;
+			setting->value=CComVariant(value);
+			setting->flags&=~CSetting::FLAG_DEFAULT;
+		}
+		setting->tempValue=setting->value;
+		setting->tempFlags=setting->flags;
+	}
+	g_WidgetOrderPanel.NotifyOrderChanged();
+	return true;
+}
+
 CSetting g_Settings[]={
 {L"MenuStyleGroup",CSetting::TYPE_GROUP,IDS_STYLE_SETTINGS,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_StyleSettingsPanel},
 	{L"MenuStyle",CSetting::TYPE_INT,0,0,2,CSetting::FLAG_NORESET},
@@ -4665,6 +4845,9 @@ CSetting g_Settings[]={
     {L"WidgetDrive",CSetting::TYPE_BOOL,IDS_LS_WIDGET_DRIVE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetDriveColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x55ddff,(39<<24),L"WidgetDrive",L"WidgetDrive"},
 
+{L"WidgetOrderGroup",CSetting::TYPE_GROUP,IDS_WIDGET_ORDER,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_WidgetOrderPanel},
+	{L"WidgetOrder",CSetting::TYPE_STRING,0,0,L"",0},
+
 {L"Metro",CSetting::TYPE_GROUP,IDS_METRO_SETTINGS},
 	{L"SkipMetro",CSetting::TYPE_BOOL,IDS_SKIP_METRO,IDS_SKIP_METRO_TIP,1,CSetting::FLAG_BASIC},
 	{L"SkipMetroCount",CSetting::TYPE_INT,0,0,10,CSetting::FLAG_HIDDEN|CSetting::FLAG_NOSAVE},
@@ -5034,6 +5217,7 @@ void UpdateSettings( void )
 	// TYPE_GROUP is excluded from FindSetting, which backs HideSetting.
 	HideSettingGroup(L"TemperatureMonitor",monitorInstalled==0);
 	HideSettingGroup(L"StartWidgets",monitorInstalled==0);
+	HideSettingGroup(L"WidgetOrderGroup",monitorInstalled==0);
 
 	{
 		if (IsWin11())

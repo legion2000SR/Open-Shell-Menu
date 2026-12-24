@@ -2542,7 +2542,7 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 
 // Only the main menu consumes the immutable sensor snapshot. Use ordinary
 // GDI inside the existing buffered paint, with no child windows or UI thread I/O.
-static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi )
+static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1 )
 {
 	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
 	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
@@ -2564,14 +2564,13 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	SelectObject(dc,GetStockObject(DC_PEN));
 	SelectObject(dc,GetStockObject(DC_BRUSH));
 	int slot=0;
-	for (int i=0;i<12;i++)
+	for (int pos=0;pos<12;pos++)
 	{
+		int i=order?order->ids[pos]:pos;
 		if (!(frame.mask&(1u<<i))) continue;
-		int mid=(area.left+area.right)/2;
-		bool single=slot==count-1 && !(slot&1);
-		int top=area.top+(slot/2)*height;
-		RECT tile={(slot&1)?mid+pad:area.left,top,(slot&1)||single?area.right:mid,top+height-pad};
-		slot++;
+		RECT tile=HardwareWidgets::Tile(area,count,slot,pad);
+		int top=tile.top;
+		bool dropping=slot++==dropSlot;
 		const auto &line=frame.lines[i];
 		COLORREF accent=hc?GetSysColor(COLOR_WINDOWTEXT):line.color&0xffffff;
 		COLORREF back=hc?GetSysColor(COLOR_WINDOW):RGB(29,31,36);
@@ -2580,6 +2579,16 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		COLORREF caption=hc?accent:(back==RGB(29,31,36)?RGB(232,234,240):RGB(36,38,46));
 		SetDCBrushColor(dc,back);
 		FillRect(dc,&tile,(HBRUSH)GetStockObject(DC_BRUSH));
+		if (dropping)
+		{
+			SetDCBrushColor(dc,hc?GetSysColor(COLOR_HIGHLIGHT):accent);
+			RECT border=tile;
+			for (int edge=0;edge<MulDiv(2,dpi,96);edge++)
+			{
+				FrameRect(dc,&border,(HBRUSH)GetStockObject(DC_BRUSH));
+				InflateRect(&border,-1,-1);
+			}
+		}
 		int current=frame.sequence?line.samples[23]:-1;
 		wchar_t value[48];
 		if (current<0 || current>10000000) wcscpy_s(value,L"--");
@@ -2783,7 +2792,9 @@ LRESULT CMenuContainer::OnPaint( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& 
 			RECT area=HardwareWidgets::Bounds(m_rContent,WidgetInset()), dirty;
 			if (IntersectRect(&dirty,&area,&ps.rcPaint))
 			{
-				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi);
+				HardwareWidgets::Order preview=m_WidgetOrder;
+				if (m_WidgetTo>=0) preview.Move(m_Widgets->mask,m_WidgetFrom,m_WidgetTo);
+				DrawHardwareWidgets(hdcPaint,area,*m_Widgets,s_Skin.Dpi,&preview,m_WidgetTo);
 				BufferedPaintSetAlpha(hBufferedPaint,&dirty,255);
 			}
 		}
