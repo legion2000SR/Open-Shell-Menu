@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Gaming and fullscreen low-resource mode
+
+- Optional **General Behavior → Low-resource mode during gaming and fullscreen** automatically detects a fullscreen foreground application on its own monitor; ordinary maximised windows and the desktop are excluded.
+- After interaction settles, extend event-driven taskbar tint fallback checks from 1 to 2 seconds and full scans from 6 to 12 seconds; foreground events, menu opening and taskbar interaction still wake the scheduler immediately. Hook failures retain the original bounded fallback.
+- Defer new automatic update checks while fullscreen; the check stays due and is retried by the existing watchdog. Manual checks remain available.
+- Back off noncritical utilisation, memory, power and network-indicator sampling/publication to at least 5 seconds when alerts and live graphs are inactive. Preserve temperature, drive, fan and configured alert sampling, existing history, and longer user-selected intervals. Restore normal cadence when fullscreen ends or settings/graph demand changes.
+- Default off; no process suspension, priority adjustment or extra polling thread. Actual gaming CPU, frame-time and power improvements require on-device measurement.
+
 ### Native performance and event-driven processing
 
 - Dynamic taskbar tint now wakes on foreground, minimize/restore and move/resize-end events. With all hooks registered, the quiet fallback timer runs every 1 second instead of 500 ms, and the full window scan every 6 seconds instead of 1.5 seconds. Interactive cadence is unchanged; hook failures retain the previous bounded fallback.

@@ -58,9 +58,20 @@ internal sealed class IndicatorSampler
         return valid ? ((float)rx,(float)tx) : (null,null);
     }
 
+    // Preserve CPU/GPU and drive temperatures and fan speed. Only
+    // noncritical utilisation, memory, power and network indicators back off.
+    internal static bool HasGamingMetrics(Indicator[] indicators)
+    {
+        for (int i = 2; i <= 9; i++) if (indicators[i].Active) return true;
+        return false;
+    }
+
+    internal static int GamingPeriod(int index, int normal, bool gaming) =>
+        gaming && index is >= 2 and <= 9 ? Math.Max(normal, 5000) : normal;
+
     internal void Reset() => Array.Clear(due);
     internal SensorSnapshot Publish(MonitorOptions options, SensorSnapshot raw, long now,
-        int adaptiveDelay, out int delay)
+        int adaptiveDelay, out int delay, bool gaming = false)
     {
         var config = options.Indicators;
         bool traffic = config[8].Active || config[9].Active;
@@ -76,7 +87,7 @@ internal sealed class IndicatorSampler
             if (now >= due[i])
             {
                 values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
-                int period = d.Period(options.RefreshSeconds);
+                int period = GamingPeriod(i, d.Period(options.RefreshSeconds), gaming);
                 if (i < 2 && d.Seconds == 0 && adaptiveDelay > 0 && !d.Warn(values[i])) period = adaptiveDelay;
                 due[i] = now + period;
             }

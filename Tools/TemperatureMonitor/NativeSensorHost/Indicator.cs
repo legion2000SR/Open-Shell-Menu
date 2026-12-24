@@ -55,6 +55,13 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
     internal static bool Verify()
     {
         if (Mask(Defaults) != 3 || Defaults.Skip(2).Any(d => d.Enabled)) return false;
+        for (int i = 0; i < Defaults.Length; i++)
+            if (IndicatorSampler.GamingPeriod(i, 2000, true) != (i is >= 2 and <= 9 ? 5000 : 2000) ||
+                IndicatorSampler.GamingPeriod(i, 10000, true) != 10000 ||
+                IndicatorSampler.GamingPeriod(i, 2000, false) != 2000) return false;
+        if (!FullscreenActivity.Covers(-1920,-1080,0,0,-1920,-1080,0,0) ||
+            FullscreenActivity.Covers(0,0,1920,1040,0,0,1920,1080) ||
+            FullscreenActivity.Covers(0,0,0,0,0,0,0,0)) return false;
         var only = Defaults.Select(d => d with { Enabled = false }).ToArray();
         if (Mask(only) != 0 || ValidRequest(128) || ValidRequest(4) || ValidRequest(136)) return false;
         for (int i = 0; i < only.Length; i++)

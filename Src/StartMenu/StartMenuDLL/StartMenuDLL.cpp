@@ -7,6 +7,7 @@
 #include "resource.h"
 #include "StartMenuDLL.h"
 #include "DisplayTint.h"
+#include "FullscreenActivity.h"
 #include "OptionalSystemApis.h"
 #include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
@@ -1980,9 +1981,9 @@ static void StopTintScheduling( void )
 	g_TintWakePosted=false;
 }
 
-static void UpdateTintCadence( DWORD now, bool interactive )
+static void UpdateTintCadence( DWORD now, bool interactive, bool gaming )
 {
-	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive,TintEventsReady());
+	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive,TintEventsReady(),gaming);
 	// SetTimer resets an existing timer: only change it on tier transitions.
 	if (wanted!=g_TintInterval && g_Owner.SetTimer(TIMER_DYNAMIC_TINT,wanted))
 		g_TintInterval=wanted;
@@ -2000,15 +2001,21 @@ static void CheckDynamicTint( bool force )
 	static std::vector<HMONITOR> maximised;
 	static HWND previousMenu=NULL;
 	static size_t previousBarCount=0;
-	static bool previousInteractive=false;
+	static bool previousInteractive=false, previousGaming=false, gamingEnabled=false;
 	HWND active=GetForegroundWindow();
 	bool zoom=active && IsZoomed(active);
 	DWORD now=GetTickCount();
-	bool foregroundChanged=active!=previous || zoom!=zoomed;
+	// The setting is refreshed on the existing event/scan path, not
+	// on every active rendering tick. Settings reload already forces a pass.
+	if (force || active!=previous || g_TintScanDirty || now-lastScan>=TaskbarRenderPolicy::IdleScanMs)
+		gamingEnabled=GetSettingBool(L"GamingLowResource");
+	bool gaming=gamingEnabled && IsLegionFullscreen(active);
+	bool foregroundChanged=active!=previous || zoom!=zoomed || gaming!=previousGaming;
+	previousGaming=gaming;
 	bool geometryDirty=InterlockedExchange(&g_TintGeometryDirty,FALSE)!=FALSE;
 	bool barCountChanged=previousBarCount!=g_TaskbarInfos.size();
 	const bool scan=force || foregroundChanged || g_TintScanDirty || geometryDirty || barCountChanged ||
-		now-lastScan>=TaskbarRenderPolicy::ScanInterval(now,g_TintLastActivity,previousInteractive,TintEventsReady());
+		now-lastScan>=TaskbarRenderPolicy::ScanInterval(now,g_TintLastActivity,previousInteractive,TintEventsReady(),gaming);
 	if (scan)
 	{
 		previous=active;
@@ -2064,7 +2071,7 @@ static void CheckDynamicTint( bool force )
 	// with LegionShell and must not keep its active timer running.
 	if (changed || interactive!=previousInteractive) g_TintLastActivity=now;
 	previousInteractive=interactive;
-	UpdateTintCadence(now,interactive);
+	UpdateTintCadence(now,interactive,gaming);
 }
 
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )

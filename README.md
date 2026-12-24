@@ -13,6 +13,10 @@ The latest [v0.0.15 beta](https://github.com/legion2000SR/Open-Shell-Menu/releas
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
+## Gaming and fullscreen low-resource mode
+
+Enable **General Behavior → Low-resource mode during gaming and fullscreen** in LegionShell Settings (Show all settings if needed). It is off by default. While a foreground application covers its monitor, LegionShell backs off non-interactive taskbar tint fallback work and defers new automatic update checks. Optional utilisation, memory, power and network indicators publish less frequently while no live graph or alerts are active; CPU/GPU/drive temperatures and fan readings are unaffected. Start menu access, manual updates and configured alerts remain available. Normal activity resumes on leaving fullscreen (the updater retries on its existing watchdog schedule). No application is throttled or suspended.
+
 ## L2K release update checker
 
 The v0.0.11 beta hotfix recognises the branded `LegionShell-vX.Y.Z-Windows-x64.exe` release assets. Enable **Include pre-release versions** to receive eligible betas. Earlier affected versions may need a manual upgrade from the Releases page.

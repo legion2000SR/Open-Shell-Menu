@@ -1091,6 +1091,8 @@
 #define IDS_LS_WIDGET_UPLOAD 7713
 #define IDS_LS_WIDGET_FAN 7714
 #define IDS_LS_WIDGET_DRIVE 7715
+#define IDS_GAMING_LOW_RESOURCE 7900
+#define IDS_GAMING_LOW_RESOURCE_TIP 7901
 
 // Next default values for new objects
 // 

@@ -19,6 +19,7 @@
 #include "SettingsUIHelper.h"
 #include "DownloadHelper.h"
 #include "OptionalSystemApis.h"
+#include "FullscreenActivity.h"
 #include "SettingsUI.h"
 #include "MetroLinkManager.h"
 #include "ProgramsTree.h"
@@ -7729,6 +7730,16 @@ static void NewVersionCallback( VersionData &data )
 // Keep DownloadHelper's settings/UI dependencies inside StartMenuDLL.
 STARTMENUAPI void DllCheckForNewVersion( void )
 {
+	// Read the live setting, including policy, because the watchdog runs in
+	// a different process from Explorer. A deferred check remains due.
+	if (IsLegionFullscreen(GetForegroundWindow()))
+	{
+		CRegKey regSettings,regSettingsUser,regPolicy,regPolicyUser;
+		OpenSettingsKeys(COMPONENT_MENU,regSettings,regSettingsUser,regPolicy,regPolicyUser);
+		CSetting setting={L"GamingLowResource",CSetting::TYPE_BOOL,0,0,0};
+		setting.LoadValue(regSettings,regSettingsUser,regPolicy,regPolicyUser);
+		if (GetSettingBool(setting)) return;
+	}
 	CheckForNewVersion(NULL,COMPONENT_MENU,CHECK_AUTO,NewVersionCallback);
 }
 

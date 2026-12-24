@@ -1570,6 +1570,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         using var service = new SensorServiceClient();
         var polling = new AdaptiveTemperaturePolling();
         var sampler = new IndicatorSampler();
+        bool previousGaming = false;
         using var widgets = new WidgetFeed();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
         try
@@ -1694,7 +1695,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 int temperatureMask = (options.Indicators[0].Active ? 1 : 0) | (options.Indicators[1].Active ? 2 : 0);
                 int adaptiveDelay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
                     historyPollingDemand, temperatureMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
-                next = sampler.Publish(options, next, now, adaptiveDelay, out int delay);
+                // Only throttle optional indicator publishing. Temperatures, warnings,
+                // and open live graphs retain their normal cadence.
+                bool gaming = options.GamingLowResource && !options.Notify && !historyPollingDemand &&
+                    IndicatorSampler.HasGamingMetrics(options.Indicators) && FullscreenActivity.IsActive();
+                if (gaming != previousGaming) { sampler.Reset(); previousGaming = gaming; }
+                next = sampler.Publish(options, next, now, adaptiveDelay, out int delay, gaming);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
                 widgets.Publish(options.Indicators, next, now);
                 Volatile.Write(ref latest, next);
@@ -1832,7 +1838,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
         }
         if (!previous.Indicators.SequenceEqual(settings.Indicators) || previous.Enabled != settings.Enabled || previous.ShowCpu != settings.ShowCpu ||
             previous.ShowGpu != settings.ShowGpu || previous.RefreshSeconds != settings.RefreshSeconds ||
-            previous.AdaptivePolling != settings.AdaptivePolling || previous.WarningThreshold != settings.WarningThreshold)
+            previous.AdaptivePolling != settings.AdaptivePolling || previous.WarningThreshold != settings.WarningThreshold ||
+            previous.GamingLowResource != settings.GamingLowResource || previous.Notify != settings.Notify)
             settingsChanged.Set();
         enabledItem.Text = settings.Enabled ? "Disable Hardware Monitor" : "Enable Hardware Monitor";
         cpuItem.Checked = settings.ShowCpu;

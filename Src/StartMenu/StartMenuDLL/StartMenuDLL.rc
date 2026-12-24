@@ -1574,6 +1574,8 @@ BEGIN
     IDS_LS_WIN_AUTO "Small when the taskbar is full"
     IDS_LS_WIN_ERROR "Windows could not save the taskbar button preference."
     IDS_LS_FOLDERS_MIDDLE_TIP "Open your folder and app shortcuts instead of the normal middle-click action. Right-click Start for layout controls."
+    IDS_GAMING_LOW_RESOURCE "Low-resource mode during gaming and fullscreen"
+    IDS_GAMING_LOW_RESOURCE_TIP "Automatically reduce non-essential taskbar and hardware-indicator activity and defer automatic update checks when a fullscreen application is foreground. Temperature monitoring, alerts and Start menu access remain available."
     IDS_TEMP_MONITOR_ADAPTIVE "Adaptive temperature polling"
     IDS_TEMP_MONITOR_ADAPTIVE_TIP "Sample cool, stable sensors less often, up to 10 seconds. Restore the normal interval on detected changes, near the warning threshold, or while history is visible. Never poll faster than the normal interval."
     IDS_TEMP_MONITOR_WARNING "Shared CPU/GPU warning (°C)"
