@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Detailed System Information
+
+- Expand Processor with native x86 CPUID family/model/stepping, specification, OS-enabled instruction sets, Windows physical-core and processor-package topology, SMT and hybrid performance classes, and per-level cache sizes, counts, line size and associativity. Show firmware-reported socket, clocks, widths and virtualisation capability when available. Clock values are inventory snapshots, not live frequency telemetry.
+- Expand Graphics with native DXGI adapter enumeration, 64-bit dedicated video memory (including cards over 4 GiB), dedicated/shared system-memory limits, PCI vendor/device/subsystem/revision IDs, Windows driver version/date and display mode, colour depth and refresh rate. Merge driver and native records only on unique PCI IDs or unambiguous names; keep separate identical adapters and do not guess driver attribution.
+- Expand memory modules with SMBIOS DDR generation, slot/bank, form factor, reported speed, data/total width and configured voltage; add BIOS release date and SMBIOS version. Omit unreported values rather than fabricating specifications.
+- Keep current dark theme, top tabs, per-tab Copy and read-only local inventory. Native probes use the existing isolated, deadline-bounded worker mechanism, with no additional sensors, driver, continuous polling or D3D device. Add CI checks for native CPUID worker, DXGI ABI/worker, >4 GiB memory formatting and multiple/identical GPU merging.
+
 ### Hardware monitor driver and sampling optimisation
 
 - Separate the CPU/GPU/storage driver schedule from RAM and network updates. Fast traffic or memory readings no longer trigger hardware-driver or elevated-service reads when no driver-backed indicator is due. The local reader updates only due hardware groups, while the existing service protocol remains compatible with older clients and requests all configured groups only when a driver sample is due.

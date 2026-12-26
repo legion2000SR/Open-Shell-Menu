@@ -72,9 +72,15 @@ The CPU and GPU temperature notification icons are the **LegionShell** tray icon
 
 
 
-Right-click **either** L2K CPU or GPU temperature tray icon and choose **System Information...** to open a read-only hardware summary within the bundled sensor helper. The tabbed view covers Windows/architecture, processor name and core/thread counts, graphics adapters, memory modules/speeds, motherboard/BIOS, physical and logical disks, and network adapter names. Use **Refresh** to re-enumerate or **Copy summary** to put the visible information on the clipboard.
+Right-click **either** L2K CPU or GPU temperature tray icon and choose **System Information...** to open a read-only hardware summary within the bundled sensor helper. The tabbed view covers Windows/architecture, detailed processor and graphics specifications, per-module memory, motherboard/BIOS, physical and logical disks, and network adapters. Use **Refresh** to re-enumerate or **Copy tab** to copy the currently selected tab.
 
-This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
+- **Processor:** CPUID vendor/signature/family/model/stepping, specification, OS-enabled instruction sets, Windows topology (physical cores, SMT, packages and core classes), cache counts/sizes/line sizes/associativity, reported socket, clocks, address/data width and virtualisation capabilities. Clocks are reported inventory snapshots, not continuous per-core telemetry.
+- **Graphics:** DXGI hardware adapter details, 64-bit dedicated video memory, dedicated and shared system-memory limits, PCI IDs, plus Windows-reported driver/date/display information. Only uniquely matched adapter records are combined; identical GPUs remain distinct. The software renderer is not counted as a second physical GPU.
+- **Memory and BIOS:** per-module location, DDR technology, form factor, capacity, reported transfer rate, width, configured voltage, BIOS date and SMBIOS version where exposed.
+
+Some vendor-specific information (GPU memory technology, shader count, VBIOS, PCIe link status, silicon process, CPU voltage or live clocks) is not available through these generic inventory interfaces. Such values are not guessed.
+
+This view uses Windows Management Instrumentation (WMI), CPUID, Windows processor-topology APIs and DXGI in deadline-bounded isolated workers **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
 
 **Additional ways to open it in builds containing the accessibility fix:** Right-click the **LegionShell Start button** and select **System Information...**; or run `"%ProgramFiles%\\LegionShell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
 
