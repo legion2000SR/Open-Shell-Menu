@@ -55,13 +55,17 @@ static CSetting g_Settings[]={
 {L"Update",CSetting::TYPE_GROUP},
 	{L"Language",CSetting::TYPE_STRING,0,0,L"",CSetting::FLAG_SHARED},
 	{L"Update",CSetting::TYPE_BOOL,0,0,1,CSetting::FLAG_SHARED},
-	{L"Nightly",CSetting::TYPE_BOOL,0,0,0,CSetting::FLAG_SHARED},
+	{L"Nightly",CSetting::TYPE_BOOL,0,0,1,CSetting::FLAG_SHARED},
+	{L"UpdateCheckHours",CSetting::TYPE_INT,0,0,DEFAULT_UPDATE_CHECK_HOURS,CSetting::FLAG_SHARED},
 
 	{NULL}
 };
 
 const int SETTING_UPDATE=2;
 const int SETTING_NIGHTLY=3;
+const int SETTING_UPDATE_HOURS=4;
+static const int g_UpdateHours[]={1,6,12,24,48,168};
+static const wchar_t *g_UpdateHourLabels[]={L"Every hour",L"Every 6 hours",L"Every 12 hours",L"Daily",L"Every 2 days",L"Weekly"};
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -77,6 +81,7 @@ public:
 		MESSAGE_HANDLER( WM_CTLCOLORSTATIC, OnColorStatic )
 		COMMAND_HANDLER( IDC_CHECKAUTOCHECK, BN_CLICKED, OnCheckAuto )
 		COMMAND_HANDLER( IDC_CHECKNIGHTLY, BN_CLICKED, OnCheckNightly )
+		COMMAND_HANDLER( IDC_COMBOUPDATEPERIOD, CBN_SELCHANGE, OnChangeUpdatePeriod )
 		COMMAND_HANDLER( IDC_BUTTONCHECKNOW, BN_CLICKED, OnCheckNow )
 		COMMAND_HANDLER( IDC_BUTTONDOWNLOAD, BN_CLICKED, OnDownload )
 		COMMAND_HANDLER( IDC_CHECKDONT, BN_CLICKED, OnDontRemind )
@@ -98,6 +103,7 @@ public:
 
 	void Run( bool checkNow=false );
 	void UpdateData( void );
+	DWORD AvailableVersion() const { return m_Data.bValid && m_Data.bNewVersion && !m_Data.bIgnoreVersion ? m_Data.newVersion : 0; }
 
 protected:
 	// Handler prototypes:
@@ -112,6 +118,7 @@ protected:
 	LRESULT OnColorStatic( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnCheckAuto( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled );
 	LRESULT OnCheckNightly( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled );
+	LRESULT OnChangeUpdatePeriod( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled );
 	LRESULT OnCheckNow( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled );
 	LRESULT OnDownload( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled );
 	LRESULT OnDontRemind( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled );
@@ -167,6 +174,19 @@ LRESULT CUpdateDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL&
 	CheckDlgButton(IDC_CHECKNIGHTLY, nightly ? BST_CHECKED : BST_UNCHECKED);
 	GetDlgItem(IDC_CHECKNIGHTLY).EnableWindow(!(g_Settings[SETTING_NIGHTLY].flags & CSetting::FLAG_LOCKED_MASK) && check);
 
+	CWindow period=GetDlgItem(IDC_COMBOUPDATEPERIOD);
+	if (period)
+	{
+		const int selected=NormalizeUpdateCheckHours(g_Settings[SETTING_UPDATE_HOURS].value.vt==VT_I4 ?
+			g_Settings[SETTING_UPDATE_HOURS].value.intVal : DEFAULT_UPDATE_CHECK_HOURS);
+		for (int i=0;i<(int)_countof(g_UpdateHours);i++)
+		{
+			period.SendMessage(CB_ADDSTRING,0,(LPARAM)g_UpdateHourLabels[i]);
+			if (g_UpdateHours[i]==selected)
+				period.SendMessage(CB_SETCURSEL,i,0);
+		}
+		period.EnableWindow(check && !g_Settings[SETTING_UPDATE_HOURS].IsLocked());
+	}
 	UpdateUI();
 
 	return TRUE;
@@ -216,7 +236,9 @@ LRESULT CUpdateDlg::OnCheckAuto( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL&
 	bool check=IsDlgButtonChecked(IDC_CHECKAUTOCHECK)==BST_CHECKED;
 	g_Settings[SETTING_UPDATE].value=CComVariant(check?1:0);
 	g_Settings[SETTING_UPDATE].flags&=~CSetting::FLAG_DEFAULT;
-	GetDlgItem(IDC_CHECKNIGHTLY).EnableWindow(check);
+	GetDlgItem(IDC_CHECKNIGHTLY).EnableWindow(check && !g_Settings[SETTING_NIGHTLY].IsLocked());
+	if (GetDlgItem(IDC_COMBOUPDATEPERIOD))
+		GetDlgItem(IDC_COMBOUPDATEPERIOD).EnableWindow(check && !g_Settings[SETTING_UPDATE_HOURS].IsLocked());
 	UpdateUI();
 	return 0;
 }
@@ -228,6 +250,18 @@ LRESULT CUpdateDlg::OnCheckNightly(WORD wNotifyCode, WORD wID, HWND hWndCtl, BOO
 	g_Settings[SETTING_NIGHTLY].value = CComVariant(check ? 1 : 0);
 	g_Settings[SETTING_NIGHTLY].flags &= ~CSetting::FLAG_DEFAULT;
 	UpdateUI();
+	return 0;
+}
+
+LRESULT CUpdateDlg::OnChangeUpdatePeriod( WORD, WORD, HWND, BOOL& )
+{
+	int selected=(int)GetDlgItem(IDC_COMBOUPDATEPERIOD).SendMessage(CB_GETCURSEL);
+	if (selected>=0 && selected<(int)_countof(g_UpdateHours) && !g_Settings[SETTING_UPDATE_HOURS].IsLocked())
+	{
+		CSettingsLockWrite lock;
+		g_Settings[SETTING_UPDATE_HOURS].value=CComVariant(g_UpdateHours[selected]);
+		g_Settings[SETTING_UPDATE_HOURS].flags&=~CSetting::FLAG_DEFAULT;
+	}
 	return 0;
 }
 
@@ -504,59 +538,70 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		if (sleep>0)
 			Sleep(sleep);
 
-		auto title = LoadStringEx(IDS_UPDATE_TITLE);
-		auto message = LoadStringEx(IDS_NEWVERSION);
+		DWORD version=g_UpdateDlg.AvailableVersion();
+		CRegKey notifyKey;
+		if (notifyKey.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\OpenShell")!=ERROR_SUCCESS)
+			notifyKey.Create(HKEY_CURRENT_USER,L"Software\\OpenShell\\OpenShell");
+		DWORD lastNotified=0;
+		notifyKey.QueryDWORDValue(L"LastNotifiedVersion",lastNotified);
+		if (GetSettingBool(L"Update") && version && version>lastNotified)
+		{
+			auto title = LoadStringEx(IDS_UPDATE_TITLE);
+			title.AppendFormat(L" - v%u.%u.%u",version>>24,(version>>16)&255,version&65535);
+			auto message = LoadStringEx(IDS_NEWVERSION);
 
-		if (toasts)
-		{
-			toasts.DisplaySimpleToast(title, message);
-		}
-		else
-		{
-			HWND balloon = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (IsLanguageRTL() ? WS_EX_LAYOUTRTL : 0), TOOLTIPS_CLASS, NULL, WS_POPUP | TTS_CLOSE | TTS_NOPREFIX, 0, 0, 0, 0, NULL, NULL, g_Instance, NULL);
-			SendMessage(balloon, TTM_SETMAXTIPWIDTH, 0, 500);
-			TOOLINFO tool = { sizeof(tool),TTF_ABSOLUTE | TTF_TRANSPARENT | TTF_TRACK | (IsLanguageRTL() ? TTF_RTLREADING : 0U) };
-			tool.uId = 1;
-			tool.lpszText = (wchar_t*)(const wchar_t*)message;
-			SendMessage(balloon, TTM_ADDTOOL, 0, (LPARAM)&tool);
-			SendMessage(balloon, TTM_SETTITLE, (WPARAM)LoadIcon(g_Instance, MAKEINTRESOURCE(IDI_APPICON)), (LPARAM)(const wchar_t*)title);
-			APPBARDATA appbar = { sizeof(appbar) };
-			SHAppBarMessage(ABM_GETTASKBARPOS, &appbar);
-			MONITORINFO info = { sizeof(info) };
-			GetMonitorInfo(MonitorFromWindow(appbar.hWnd, MONITOR_DEFAULTTOPRIMARY), &info);
-			SendMessage(balloon, TTM_TRACKPOSITION, 0, 0);
-			SendMessage(balloon, TTM_TRACKACTIVATE, TRUE, (LPARAM)&tool);
-			RECT rc;
-			GetWindowRect(balloon, &rc);
-			LONG pos;
-			if (appbar.uEdge == ABE_LEFT)
-				pos = MAKELONG(info.rcWork.left, info.rcWork.bottom - rc.bottom + rc.top);
-			else if (appbar.uEdge == ABE_RIGHT)
-				pos = MAKELONG(info.rcWork.right - rc.right + rc.left, info.rcWork.bottom - rc.bottom + rc.top);
-			else if (appbar.uEdge == ABE_TOP)
-				pos = MAKELONG(IsLanguageRTL() ? info.rcWork.left : info.rcWork.right - rc.right + rc.left, info.rcWork.top);
-			else
-				pos = MAKELONG(IsLanguageRTL() ? info.rcWork.left : info.rcWork.right - rc.right + rc.left, info.rcWork.bottom - rc.bottom + rc.top);
-			SendMessage(balloon, TTM_TRACKPOSITION, 0, pos);
-			SetWindowSubclass(balloon, SubclassBalloonProc, 0, 'CLSH');
-			PlaySound(L"SystemNotification", NULL, SND_APPLICATION | SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM);
-			int time0 = timeGetTime();
-			while (IsWindowVisible(balloon))
+			if (toasts && SUCCEEDED(toasts.DisplaySimpleToast(title, message)))
 			{
-				if (time0 && (timeGetTime() - time0) >= 15000)
+				notifyKey.SetDWORDValue(L"LastNotifiedVersion",version);
+			}
+			else
+			{
+				HWND balloon = CreateWindowEx(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (IsLanguageRTL() ? WS_EX_LAYOUTRTL : 0), TOOLTIPS_CLASS, NULL, WS_POPUP | TTS_CLOSE | TTS_NOPREFIX, 0, 0, 0, 0, NULL, NULL, g_Instance, NULL);
+				SendMessage(balloon, TTM_SETMAXTIPWIDTH, 0, 500);
+				TOOLINFO tool = { sizeof(tool),TTF_ABSOLUTE | TTF_TRANSPARENT | TTF_TRACK | (IsLanguageRTL() ? TTF_RTLREADING : 0U) };
+				tool.uId = 1;
+				tool.lpszText = (wchar_t*)(const wchar_t*)message;
+				SendMessage(balloon, TTM_ADDTOOL, 0, (LPARAM)&tool);
+				SendMessage(balloon, TTM_SETTITLE, (WPARAM)LoadIcon(g_Instance, MAKEINTRESOURCE(IDI_APPICON)), (LPARAM)(const wchar_t*)title);
+				APPBARDATA appbar = { sizeof(appbar) };
+				SHAppBarMessage(ABM_GETTASKBARPOS, &appbar);
+				MONITORINFO info = { sizeof(info) };
+				GetMonitorInfo(MonitorFromWindow(appbar.hWnd, MONITOR_DEFAULTTOPRIMARY), &info);
+				SendMessage(balloon, TTM_TRACKPOSITION, 0, 0);
+				SendMessage(balloon, TTM_TRACKACTIVATE, TRUE, (LPARAM)&tool);
+				if (balloon) notifyKey.SetDWORDValue(L"LastNotifiedVersion",version);
+				RECT rc;
+				GetWindowRect(balloon, &rc);
+				LONG pos;
+				if (appbar.uEdge == ABE_LEFT)
+					pos = MAKELONG(info.rcWork.left, info.rcWork.bottom - rc.bottom + rc.top);
+				else if (appbar.uEdge == ABE_RIGHT)
+					pos = MAKELONG(info.rcWork.right - rc.right + rc.left, info.rcWork.bottom - rc.bottom + rc.top);
+				else if (appbar.uEdge == ABE_TOP)
+					pos = MAKELONG(IsLanguageRTL() ? info.rcWork.left : info.rcWork.right - rc.right + rc.left, info.rcWork.top);
+				else
+					pos = MAKELONG(IsLanguageRTL() ? info.rcWork.left : info.rcWork.right - rc.right + rc.left, info.rcWork.bottom - rc.bottom + rc.top);
+				SendMessage(balloon, TTM_TRACKPOSITION, 0, pos);
+				SetWindowSubclass(balloon, SubclassBalloonProc, 0, 'CLSH');
+				PlaySound(L"SystemNotification", NULL, SND_APPLICATION | SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM);
+				int time0 = timeGetTime();
+				while (IsWindowVisible(balloon))
 				{
-					time0 = 0;
-					TOOLINFO tool = { sizeof(tool) };
-					tool.uId = 1;
-					SendMessage(balloon, TTM_TRACKACTIVATE, FALSE, (LPARAM)&tool);
+					if (time0 && (timeGetTime() - time0) >= 15000)
+					{
+						time0 = 0;
+						TOOLINFO tool = { sizeof(tool) };
+						tool.uId = 1;
+						SendMessage(balloon, TTM_TRACKACTIVATE, FALSE, (LPARAM)&tool);
+					}
+					MSG msg;
+					while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+					{
+						TranslateMessage(&msg);
+						DispatchMessage(&msg);
+					}
+					Sleep(10);
 				}
-				MSG msg;
-				while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
-				{
-					TranslateMessage(&msg);
-					DispatchMessage(&msg);
-				}
-				Sleep(10);
 			}
 		}
 	}

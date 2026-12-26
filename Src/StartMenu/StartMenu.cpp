@@ -84,6 +84,18 @@ static void CheckTemperatureMonitor( void )
 	if (++g_TemperatureFailures<=3) LaunchTemperatureMonitor();
 }
 
+// Reuse the existing Explorer watchdog: check the schedule after sign-in
+// and at most once per five minutes thereafter. Network work is asynchronous
+// and occurs only when the configured interval is actually due.
+static void CheckLegionShellUpdateSchedule()
+{
+	static ULONGLONG nextCheck=GetTickCount64()+30000;
+	ULONGLONG now=GetTickCount64();
+	if (now<nextCheck) return;
+	nextCheck=now+5*60*1000;
+	DllCheckForNewVersion();
+}
+
 static HHOOK g_StartHook;
 // A targeted bootstrap message is only sent to the verified taskbar thread.
 static const WPARAM EXPLORER_ATTACH_PING='CLSH';
@@ -399,6 +411,7 @@ LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	if (wParam==TIMER_EXPLORER_WATCHDOG)
 	{
 		CheckTemperatureMonitor();
+		CheckLegionShellUpdateSchedule();
 		if (m_DllInitialized)
 		{
 			if (!IsIntegratedTaskbarAlive(m_Integrated))

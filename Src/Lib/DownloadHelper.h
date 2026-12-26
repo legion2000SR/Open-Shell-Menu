@@ -6,6 +6,25 @@
 
 #include <vector>
 
+// Update periods are stored as hours, with a one-hour minimum retry delay.
+constexpr int DEFAULT_UPDATE_CHECK_HOURS=24;
+constexpr int NormalizeUpdateCheckHours(int hours)
+{
+	return hours==1 || hours==6 || hours==12 || hours==24 || hours==48 || hours==168 ?
+		hours : DEFAULT_UPDATE_CHECK_HOURS;
+}
+constexpr bool IsUpdateCheckDue(DWORD now, DWORD lastSuccess, DWORD lastAttempt, int hours)
+{
+	return (!lastSuccess || now<lastSuccess || now-lastSuccess>=DWORD(NormalizeUpdateCheckHours(hours)*100)) &&
+		(!lastAttempt || now<lastAttempt || now-lastAttempt>=100);
+}
+static_assert(IsUpdateCheckDue(2400,0,0,24), "First check must be due");
+static_assert(!IsUpdateCheckDue(2399,100,100,24), "Daily interval must be respected");
+static_assert(IsUpdateCheckDue(2500,100,100,24), "Daily interval must expire");
+static_assert(!IsUpdateCheckDue(199,0,100,1), "Do not retry a failure immediately");
+static_assert(IsUpdateCheckDue(200,0,100,1), "Retry after one hour");
+static_assert(NormalizeUpdateCheckHours(-1)==24, "Invalid periods use daily default");
+
 enum TVersionCheck
 {
 	CHECK_AUTO,

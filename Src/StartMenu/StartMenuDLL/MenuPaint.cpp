@@ -2579,6 +2579,8 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		RECT tile=layout.Tile(area,slot,dpi);
 		int top=tile.top;
 		bool dropping=slot++==dropSlot;
+		// A widget-only repaint must not format or draw unrelated tiles.
+		if (!RectVisible(dc,&tile)) continue;
 		const auto &line=frame.lines[i];
 		COLORREF accent=hc?GetSysColor(COLOR_WINDOWTEXT):line.color&0xffffff;
 		COLORREF back=hc?GetSysColor(COLOR_WINDOW):RGB(29,31,36);

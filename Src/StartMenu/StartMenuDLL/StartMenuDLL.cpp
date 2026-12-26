@@ -7,6 +7,7 @@
 #include "resource.h"
 #include "StartMenuDLL.h"
 #include "DisplayTint.h"
+#include "FullscreenActivity.h"
 #include "OptionalSystemApis.h"
 #include "NativeTemperatureTaskbar.h"
 #include "StartButton.h"
@@ -1932,7 +1933,13 @@ static LONG g_TintGeometryDirty=TRUE;
 static UINT g_TintInterval=0;
 static DWORD g_TintLastActivity=0;
 static unsigned g_TintImageRevision=0;
-static HWINEVENTHOOK g_TintForegroundHook=NULL;
+static HWINEVENTHOOK g_TintForegroundHook=NULL, g_TintMinimizeHook=NULL, g_TintMoveEndHook=NULL;
+static bool g_TintScanDirty=true;
+
+static bool TintEventsReady()
+{
+	return g_TintForegroundHook && g_TintMinimizeHook && g_TintMoveEndHook;
+}
 
 // Only the taskbar thread owns the scheduler. Coalesce bursts, never render
 // in the WinEvent callback or the menu's show/destroy handlers.
@@ -1949,27 +1956,34 @@ void NotifyTaskbarTintActivity( void )
 static void CALLBACK TintForegroundChanged( HWINEVENTHOOK hook, DWORD event, HWND window,
 	LONG object, LONG child, DWORD thread, DWORD time )
 {
-	if (hook==g_TintForegroundHook)
+	// Foreground, minimize/restore, and the end of a move/resize are sparse
+	// events. Do not subscribe to every location-change event system-wide.
+	if (hook==g_TintForegroundHook || hook==g_TintMinimizeHook || hook==g_TintMoveEndHook)
+	{
+		g_TintScanDirty=true;
 		NotifyTaskbarTintActivity();
+	}
 }
 
 static void StopTintScheduling( void )
 {
 	g_DynamicTint=false;
-	if (g_TintForegroundHook)
-	{
-		UnhookWinEvent(g_TintForegroundHook);
-		g_TintForegroundHook=NULL;
-	}
+	for (HWINEVENTHOOK *hook : {&g_TintForegroundHook,&g_TintMinimizeHook,&g_TintMoveEndHook})
+		if (*hook)
+		{
+			UnhookWinEvent(*hook);
+			*hook=NULL;
+		}
+	g_TintScanDirty=true;
 	if (g_Owner.m_hWnd)
 		g_Owner.KillTimer(TIMER_DYNAMIC_TINT);
 	g_TintInterval=0;
 	g_TintWakePosted=false;
 }
 
-static void UpdateTintCadence( DWORD now, bool interactive )
+static void UpdateTintCadence( DWORD now, bool interactive, bool gaming )
 {
-	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive);
+	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive,TintEventsReady(),gaming);
 	// SetTimer resets an existing timer: only change it on tier transitions.
 	if (wanted!=g_TintInterval && g_Owner.SetTimer(TIMER_DYNAMIC_TINT,wanted))
 		g_TintInterval=wanted;
@@ -1979,27 +1993,35 @@ static void CheckDynamicTint( bool force )
 {
 	if (!g_DynamicTint || g_TintClosing || GetCurrentThreadId()!=g_TaskbarThreadId) return;
 
-	// Keep the common pointer check cheap. Rescan on foreground changes or
-	// periodically for background windows, moves and virtual desktop changes.
+	// Sparse WinEvents and taskbar geometry notifications wake this path.
+	// The bounded scan still recovers from missed events and virtual desktops.
 	static HWND previous=NULL;
 	static bool zoomed=false;
 	static DWORD lastScan=0;
 	static std::vector<HMONITOR> maximised;
-	static POINT previousPoint={};
-	static bool previousCursor=false;
 	static HWND previousMenu=NULL;
 	static size_t previousBarCount=0;
-	static bool previousInteractive=false;
+	static bool previousInteractive=false, previousGaming=false, gamingEnabled=false;
 	HWND active=GetForegroundWindow();
 	bool zoom=active && IsZoomed(active);
 	DWORD now=GetTickCount();
-	bool foregroundChanged=active!=previous || zoom!=zoomed;
-	bool scan=force || foregroundChanged || now-lastScan>=1500;
+	// The setting is refreshed on the existing event/scan path, not
+	// on every active rendering tick. Settings reload already forces a pass.
+	if (force || active!=previous || g_TintScanDirty || now-lastScan>=TaskbarRenderPolicy::IdleScanMs)
+		gamingEnabled=GetSettingBool(L"GamingLowResource");
+	bool gaming=gamingEnabled && IsLegionFullscreen(active);
+	bool foregroundChanged=active!=previous || zoom!=zoomed || gaming!=previousGaming;
+	previousGaming=gaming;
+	bool geometryDirty=InterlockedExchange(&g_TintGeometryDirty,FALSE)!=FALSE;
+	bool barCountChanged=previousBarCount!=g_TaskbarInfos.size();
+	const bool scan=force || foregroundChanged || g_TintScanDirty || geometryDirty || barCountChanged ||
+		now-lastScan>=TaskbarRenderPolicy::ScanInterval(now,g_TintLastActivity,previousInteractive,TintEventsReady(),gaming);
 	if (scan)
 	{
 		previous=active;
 		zoomed=zoom;
 		lastScan=now;
+		g_TintScanDirty=false;
 		maximised.clear();
 		EnumWindows(FindMaximisedMonitors,reinterpret_cast<LPARAM>(&maximised));
 	}
@@ -2008,21 +2030,7 @@ static void CheckDynamicTint( bool force )
 	bool cursor=GetCursorPos(&point)!=FALSE;
 	HWND root=CMenuContainer::GetOpenMenuWindow();
 	if (root && !IsWindowVisible(root)) root=NULL;
-	// A stationary desktop needs no repeated per-monitor geometry checks.
-	// Keep the periodic full scan and invalidate on taskbar position/DPI/
-	// visibility changes, so auto-hide and display changes still work.
-	bool geometryDirty=InterlockedExchange(&g_TintGeometryDirty,FALSE)!=FALSE;
-	bool changed=force || foregroundChanged || geometryDirty || root!=previousMenu ||
-		previousBarCount!=g_TaskbarInfos.size() || cursor!=previousCursor ||
-		(cursor && (point.x!=previousPoint.x || point.y!=previousPoint.y));
-	if (changed) g_TintLastActivity=now;
-	if (!scan && !changed)
-	{
-		UpdateTintCadence(now,previousInteractive);
-		return;
-	}
-	previousPoint=point;
-	previousCursor=cursor;
+	bool changed=force || foregroundChanged || geometryDirty || root!=previousMenu || barCountChanged;
 	previousMenu=root;
 	previousBarCount=g_TaskbarInfos.size();
 	HMONITOR menu=root?MonitorFromWindow(root,MONITOR_DEFAULTTONULL):NULL;
@@ -2030,20 +2038,40 @@ static void CheckDynamicTint( bool force )
 	for (auto &entry: g_TaskbarInfos)
 	{
 		TaskbarInfo &bar=entry.second;
-		RECT rect;
-		if (!bar.taskBar || !GetWindowRect(bar.taskBar,&rect)) continue;
-		HMONITOR monitor=MonitorFromWindow(bar.taskBar,MONITOR_DEFAULTTONEAREST);
-		bool hover=cursor && PtInRect(&rect,point) && IsWindowVisible(bar.taskBar);
-		bool full=std::find(maximised.begin(),maximised.end(),monitor)!=maximised.end();
+		// Refresh the cached rectangle/monitor on actual geometry notifications
+		// or a full fallback scan, not on each mouse movement over the desktop.
+		bool barGeometryChanged=false;
+		if (scan || !bar.tintGeometryValid || bar.tintGeometryWindow!=bar.taskBar)
+		{
+			RECT previousRect=bar.tintRect;
+			HMONITOR previousMonitor=bar.tintMonitor;
+			HWND previousWindow=bar.tintGeometryWindow;
+			bool previousVisible=bar.tintVisible, previousValid=bar.tintGeometryValid;
+			bar.tintGeometryWindow=bar.taskBar;
+			bar.tintGeometryValid=bar.taskBar && GetWindowRect(bar.taskBar,&bar.tintRect);
+			bar.tintMonitor=bar.tintGeometryValid?MonitorFromWindow(bar.taskBar,MONITOR_DEFAULTTONEAREST):NULL;
+			bar.tintVisible=bar.tintGeometryValid && IsWindowVisible(bar.taskBar);
+			barGeometryChanged=previousWindow!=bar.tintGeometryWindow || previousMonitor!=bar.tintMonitor ||
+				previousVisible!=bar.tintVisible || previousValid!=bar.tintGeometryValid ||
+				!EqualRect(&previousRect,&bar.tintRect);
+		}
+		if (!bar.tintGeometryValid) continue;
+		bool hover=cursor && bar.tintVisible && PtInRect(&bar.tintRect,point);
+		bool full=std::find(maximised.begin(),maximised.end(),bar.tintMonitor)!=maximised.end();
 		interactive=interactive || hover;
-		TintState state=SelectTintState(menu && menu==monitor,hover,full);
-		if (!force && !geometryDirty && bar.tintState==state &&
+		TintState state=SelectTintState(menu && menu==bar.tintMonitor,hover,full);
+		bool stateChanged=bar.tintState!=state;
+		changed=changed || stateChanged || barGeometryChanged;
+		if (!force && !geometryDirty && !barGeometryChanged && !stateChanged &&
 			(!bar.tintPixels.valid || (bar.tintWindow && IsWindow(bar.tintWindow)))) continue;
 		bar.tintState=state;
 		UpdateTaskbarTint(bar,false);
 	}
+	// Ordinary pointer movement away from the taskbar is not interaction
+	// with LegionShell and must not keep its active timer running.
+	if (changed || interactive!=previousInteractive) g_TintLastActivity=now;
 	previousInteractive=interactive;
-	UpdateTintCadence(now,interactive);
+	UpdateTintCadence(now,interactive,gaming);
 }
 
 static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
@@ -2191,9 +2219,13 @@ static void RefreshTaskbarTint( bool clear )
 		{
 			g_TintInterval=TaskbarRenderPolicy::ActiveMs;
 			g_TintLastActivity=GetTickCount();
-			// No global mouse/location-change hook. Foreground events are
-			// sparse; if registration fails, the bounded timer suffices.
+			// Sparse events only. If any hook fails, retain the original
+			// 500 ms idle timer and 1.5 second full scan as a fallback.
 			g_TintForegroundHook=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,
+				NULL,TintForegroundChanged,0,0,WINEVENT_OUTOFCONTEXT);
+			g_TintMinimizeHook=SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART,EVENT_SYSTEM_MINIMIZEEND,
+				NULL,TintForegroundChanged,0,0,WINEVENT_OUTOFCONTEXT);
+			g_TintMoveEndHook=SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND,EVENT_SYSTEM_MOVESIZEEND,
 				NULL,TintForegroundChanged,0,0,WINEVENT_OUTOFCONTEXT);
 		}
 	}

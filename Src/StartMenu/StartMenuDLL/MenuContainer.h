@@ -686,6 +686,8 @@ private:
 	void EndWidgetDrag(int target);
 	LRESULT OnWidgetCaptureLost(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 	int m_WidgetHeight=0;
+	bool m_WidgetTimerActive=false;
+	void SyncWidgetTimer();
 	int WidgetInset() const { return s_MenuMode==MODE_SEARCH?0:m_WidgetHeight; }
 	RECT m_rContent;
 	RECT m_rContent2;

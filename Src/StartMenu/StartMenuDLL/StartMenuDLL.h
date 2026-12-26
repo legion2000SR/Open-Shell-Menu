@@ -35,6 +35,7 @@ STARTMENUAPI bool DllVerifyMenuRendering( void );
 STARTMENUAPI bool DllGetSettingBool( const wchar_t *name );
 STARTMENUAPI int DllGetSettingInt( const wchar_t *name );
 STARTMENUAPI void DllUpdateSettings( void );
+STARTMENUAPI void DllCheckForNewVersion( void );
 STARTMENUAPI CString DllLoadStringEx( int stringID );
 STARTMENUAPI void DllLogToFile( const wchar_t *location, const wchar_t *message, ... );
 
@@ -73,6 +74,11 @@ struct TaskbarInfo
 	BYTE tintAlpha=255;
 	int tintState=0;
 	TaskbarRenderPolicy::PixelKey tintPixels;
+	// Cached geometry is refreshed on taskbar notifications and bounded rescans.
+	HWND tintGeometryWindow=NULL;
+	RECT tintRect={};
+	HMONITOR tintMonitor=NULL;
+	bool tintVisible=false, tintGeometryValid=false;
 	bool bReplaceButton; // replace start button with own one
 	bool bHideButton; // hide old start button (if we have own button)
 	bool bRecreatingButton;

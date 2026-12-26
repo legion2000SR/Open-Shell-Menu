@@ -11,8 +11,11 @@ internal sealed class SensorService : ServiceBase
     private readonly CancellationTokenSource lifetime = new();
     private readonly object hardware = new();
     private Computer? computer;
-    private int activeMask;
-    private readonly SensorRecovery recovery = new();
+    private int activeGroups;
+    private SensorRecovery recovery = new();
+    private SensorSnapshot? cached;
+    private int cachedMask;
+    private long cachedAt;
     private Task? listener;
 
     public SensorService()
@@ -130,14 +133,25 @@ internal sealed class SensorService : ServiceBase
     {
         try
         {
-            if (computer == null || activeMask != mask)
+            int groups = mask & 7;
+            if (computer == null || activeGroups != groups)
             {
                 CloseComputer();
                 computer = new Computer { IsCpuEnabled = (mask & 1) != 0, IsGpuEnabled = (mask & 2) != 0, IsStorageEnabled = (mask & 4) != 0 };
                 computer.Open();
-                activeMask = mask;
+                activeGroups = groups;
+                recovery = new SensorRecovery();
             }
-            return recovery.Read(computer, mask >= 128);
+            // Coalesce near-simultaneous reads from different trays. Their
+            // normal refresh is at least one second; never share a result
+            // across a changed mask or after a failed/reopened backend.
+            if (cached != null && cachedMask == mask && Environment.TickCount64 - cachedAt < 200)
+                return cached;
+            var sample = recovery.Read(computer, mask >= 128);
+            cached = sample;
+            cachedMask = mask;
+            cachedAt = Environment.TickCount64;
+            return sample;
         }
         catch { CloseComputer(); throw; }
     }
@@ -146,6 +160,9 @@ internal sealed class SensorService : ServiceBase
     {
         try { computer?.Close(); } catch { }
         computer = null;
-        activeMask = 0;
+        activeGroups = 0;
+        cached = null;
+        cachedMask = 0;
+        cachedAt = 0;
     }
 }

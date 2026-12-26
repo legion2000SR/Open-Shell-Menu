@@ -13,6 +13,10 @@ The latest [v0.0.15 beta](https://github.com/legion2000SR/Open-Shell-Menu/releas
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
+## Gaming and fullscreen low-resource mode
+
+Enable **General Behavior → Low-resource mode during gaming and fullscreen** in LegionShell Settings (Show all settings if needed). It is off by default. While a foreground application covers its monitor, LegionShell backs off non-interactive taskbar tint fallback work and defers new automatic update checks. Optional utilisation, memory, power and network indicators publish less frequently while no live graph or alerts are active; CPU/GPU/drive temperatures and fan readings are unaffected. Start menu access, manual updates and configured alerts remain available. Normal activity resumes on leaving fullscreen (the updater retries on its existing watchdog schedule). No application is throttled or suspended.
+
 ## L2K release update checker
 
 The v0.0.11 beta hotfix recognises the branded `LegionShell-vX.Y.Z-Windows-x64.exe` release assets. Enable **Include pre-release versions** to receive eligible betas. Earlier affected versions may need a manual upgrade from the Releases page.
@@ -138,8 +142,8 @@ Open **System Information...** from the Start-button right-click menu, either te
 
 - **Single-click opening** — the tray creates System Information on the first request and shows it after the context menu releases focus. The Start button can request the same window even when the sensor helper is elevated, with a standalone fallback.
 - **Compact window:** starts at approximately **610 × 390 pixels**, fits column widths and selected-tab content within sensible limits, allows user resizing, and shows complete long values in tooltips. The **Close** button or window close control exits the viewer without stopping temperature monitoring.
-- **Hardware details:** the Overview includes all detected graphics adapters, not just the first; separate tabs cover CPU, GPUs, memory, motherboard, storage, Windows and network. **Refresh** re-queries hardware; **Copy summary** copies displayed information.
-- **Low-overhead startup:** only the UI and baseline information are preloaded. Expensive WMI hardware queries start **when the viewer is first opened or refreshed**. These run in isolated worker processes with a four-second per-query deadline and at most three simultaneous queries; failures can show *Unavailable* or *Timed out* instead of freezing the tray.
+- **Hardware details:** Processor shows CPUID identification, instruction sets, physical topology, SMT/core classes and cache hierarchy alongside firmware-reported clock and socket details. Graphics shows DXGI adapter details including 64-bit dedicated VRAM, PCI IDs, shared-memory limit and matched Windows driver/display information; identical GPUs remain distinct. Memory lists reported module DDR type, speed, form factor, width and voltage. Overview includes all detected graphics adapters; separate tabs also cover motherboard/BIOS, storage, Windows and network. **Refresh** re-queries hardware; **Copy tab** copies the selected pane.
+- **Low-overhead startup:** only the UI and baseline information are preloaded. Native and WMI inventory queries start **when the viewer is first opened or refreshed**. These run in isolated worker processes with a four-second per-query deadline and at most three simultaneous queries; failures can show *Unavailable* or *Timed out* instead of freezing the tray.
 
 Hardware inventory is read-only, stays local and is not transmitted. The single-click improvement was tested by the user; broader Windows 11 configuration and Explorer-restart behaviour remains subject to regression testing. See the [Hardware Monitor and System Information guide](Tools/TemperatureMonitor/README.md) for sensor permissions, diagnostics and validation commands.
 

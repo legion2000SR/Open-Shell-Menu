@@ -72,9 +72,15 @@ The CPU and GPU temperature notification icons are the **LegionShell** tray icon
 
 
 
-Right-click **either** L2K CPU or GPU temperature tray icon and choose **System Information...** to open a read-only hardware summary within the bundled sensor helper. The tabbed view covers Windows/architecture, processor name and core/thread counts, graphics adapters, memory modules/speeds, motherboard/BIOS, physical and logical disks, and network adapter names. Use **Refresh** to re-enumerate or **Copy summary** to put the visible information on the clipboard.
+Right-click **either** L2K CPU or GPU temperature tray icon and choose **System Information...** to open a read-only hardware summary within the bundled sensor helper. The tabbed view covers Windows/architecture, detailed processor and graphics specifications, per-module memory, motherboard/BIOS, physical and logical disks, and network adapters. Use **Refresh** to re-enumerate or **Copy tab** to copy the currently selected tab.
 
-This view uses Windows Management Instrumentation (WMI) on a background worker **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
+- **Processor:** CPUID vendor/signature/family/model/stepping, specification, OS-enabled instruction sets, Windows topology (physical cores, SMT, packages and core classes), cache counts/sizes/line sizes/associativity, reported socket, clocks, address/data width and virtualisation capabilities. Clocks are reported inventory snapshots, not continuous per-core telemetry.
+- **Graphics:** DXGI hardware adapter details, 64-bit dedicated video memory, dedicated and shared system-memory limits, PCI IDs, plus Windows-reported driver/date/display information. Only uniquely matched adapter records are combined; identical GPUs remain distinct. The software renderer is not counted as a second physical GPU.
+- **Memory and BIOS:** per-module location, DDR technology, form factor, capacity, reported transfer rate, width, configured voltage, BIOS date and SMBIOS version where exposed.
+
+Some vendor-specific information (GPU memory technology, shader count, VBIOS, PCIe link status, silicon process, CPU voltage or live clocks) is not available through these generic inventory interfaces. Such values are not guessed.
+
+This view uses Windows Management Instrumentation (WMI), CPUID, Windows processor-topology APIs and DXGI in deadline-bounded isolated workers **only when opened or refreshed**; it does not add persistent sampling, affect Explorer's UI thread, require internet access, or transmit system specifications. Some fields may be unavailable if Windows blocks WMI access or the hardware does not report them. Copying is a user-initiated local operation; review it before sharing.
 
 **Additional ways to open it in builds containing the accessibility fix:** Right-click the **LegionShell Start button** and select **System Information...**; or run `"%ProgramFiles%\\LegionShell\\NativeSensorHost.exe" --system-info` from Command Prompt. Both use the bundled L2K helper without requiring a separate installer or temperature sensor monitoring.
 
@@ -151,6 +157,19 @@ LibreHardwareMonitorLib 0.9.6. No separate LibreHardwareMonitor desktop
 program or HWiNFO installation is needed. The experimental HAWK backend
 was rolled back because it caused CPU and GPU readings to become unavailable.
 The sensor worker does not block Explorer and sensors close when disabled.
+
+Hardware sampling follows the earliest due driver-backed indicator rather
+than the fastest RAM or network indicator. Local CPU, GPU and storage groups
+are refreshed independently; the paired adaptive temperature policy reads
+both enabled temperature channels together when either is due. The optional
+service retains the existing compatible pipe message and performs a remote
+read only when hardware is due or recovery is required. It can share identical
+concurrent requests within 200 ms. Cached values are not counted as new
+thermal stability samples; warnings, graph demand and recovery remain active.
+The sensor reader traverses the hardware hierarchy once per temperature
+selection and reuses sensor arrays for load, power and memory reads. No new
+thread, native driver, background process or elevated privilege is introduced.
+
 CPU hardware readings may require the separate **system-level PawnIO
 driver**, not another desktop monitor application. The LegionShell installer
 includes a copy of the official signed PawnIO 2.2.0 setup as a dormant

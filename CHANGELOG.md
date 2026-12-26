@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Detailed System Information
+
+- Expand Processor with native x86 CPUID family/model/stepping, specification, OS-enabled instruction sets, Windows physical-core and processor-package topology, SMT and hybrid performance classes, and per-level cache sizes, counts, line size and associativity. Show firmware-reported socket, clocks, widths and virtualisation capability when available. Clock values are inventory snapshots, not live frequency telemetry.
+- Expand Graphics with native DXGI adapter enumeration, 64-bit dedicated video memory (including cards over 4 GiB), dedicated/shared system-memory limits, PCI vendor/device/subsystem/revision IDs, Windows driver version/date and display mode, colour depth and refresh rate. Merge driver and native records only on unique PCI IDs or unambiguous names; keep separate identical adapters and do not guess driver attribution.
+- Expand memory modules with SMBIOS DDR generation, slot/bank, form factor, reported speed, data/total width and configured voltage; add BIOS release date and SMBIOS version. Omit unreported values rather than fabricating specifications.
+- Keep current dark theme, top tabs, per-tab Copy and read-only local inventory. Native probes use the existing isolated, deadline-bounded worker mechanism, with no additional sensors, driver, continuous polling or D3D device. Add CI checks for native CPUID worker, DXGI ABI/worker, >4 GiB memory formatting and multiple/identical GPU merging.
+
+### Hardware monitor driver and sampling optimisation
+
+- Separate the CPU/GPU/storage driver schedule from RAM and network updates. Fast traffic or memory readings no longer trigger hardware-driver or elevated-service reads when no driver-backed indicator is due. The local reader updates only due hardware groups, while the existing service protocol remains compatible with older clients and requests all configured groups only when a driver sample is due.
+- Keep CPU/GPU temperature samples fresh for the existing adaptive polling policy; cached readings are not counted as additional stability samples. Retain configured intervals, warning behaviour, history, missing-sensor recovery, fullscreen settings and prompt backend retry. A slow driver operation cannot publish another group's stale reading against a newly elapsed deadline.
+- Replace per-poll LINQ sensor-list allocations with one bounded priority scan of the hardware tree, reusing selected sensor arrays for extended metrics. Keep Intel, AMD and NVIDIA temperature selection and validation rules.
+- Do not close and reopen the same hardware groups when switching between temperature-only and extended metrics. The optional elevated service coalesces identical concurrent requests within 200 ms and invalidates its cache on backend changes or failures.
+- Add deterministic deadline, partial-snapshot merge and retry checks. Driver calls are reduced by design in mixed-refresh configurations; actual CPU, RAM and power savings require on-device measurements.
+
+### Gaming and fullscreen low-resource mode
+
+- Optional **General Behavior → Low-resource mode during gaming and fullscreen** automatically detects a fullscreen foreground application on its own monitor; ordinary maximised windows and the desktop are excluded.
+- After interaction settles, extend event-driven taskbar tint fallback checks from 1 to 2 seconds and full scans from 6 to 12 seconds; foreground events, menu opening and taskbar interaction still wake the scheduler immediately. Hook failures retain the original bounded fallback.
+- Defer new automatic update checks while fullscreen; the check stays due and is retried by the existing watchdog. Manual checks remain available.
+- Back off noncritical utilisation, memory, power and network-indicator sampling/publication to at least 5 seconds when alerts and live graphs are inactive. Preserve temperature, drive, fan and configured alert sampling, existing history, and longer user-selected intervals. Restore normal cadence when fullscreen ends or settings/graph demand changes.
+- Default off; no process suspension, priority adjustment or extra polling thread. Actual gaming CPU, frame-time and power improvements require on-device measurement.
+
+### Native performance and event-driven processing
+
+- Dynamic taskbar tint now wakes on foreground, minimize/restore and move/resize-end events. With all hooks registered, the quiet fallback timer runs every 1 second instead of 500 ms, and the full window scan every 6 seconds instead of 1.5 seconds. Interactive cadence is unchanged; hook failures retain the previous bounded fallback.
+- Cache taskbar rectangles, visibility and monitor assignment until a geometry event or fallback scan. Ordinary cursor movement away from the taskbar no longer promotes the tint scheduler to its active rate.
+- Start menu widget refreshes stop while search or a short display hides the panel. Timestamp-only feed changes and hidden readings do not trigger repaints; Compact tiles ignore history-only changes; changed tiles invalidate their own rectangles. Stable layout, drag previews and stale-feed handling are retained.
+- Keep automatic update scheduling inside the existing native Start menu DLL, rather than linking its settings/dialog implementation into the lightweight controller executable.
+- Extend deterministic policy and widget snapshot checks. The timer-rate reduction is a design property; CPU, power, responsiveness and hardware-specific behaviour still require matched on-device measurement.
+
+### Update notifications
+
+- Show a Windows notification with the new release version once per available beta or stable release. Selecting the notification opens LegionShell Update; updates are never installed automatically.
+- Right-click Start → **Check for LegionShell updates...** and select a check period: hourly, every 6 or 12 hours, daily (default), every 2 days or weekly. Existing explicit pre-release preferences are respected; new configurations include beta releases by default.
+- Reuse the existing Start menu watchdog to check when the interval is due, even while the menu is closed. Automatic checks are coordinated across Start and Explorer, retry failed requests after at least one hour, and run network work off the UI thread. Manual checks remain immediate.
+
 ## v0.0.16 beta — Interactive Start widgets and live network graphs (24 December 2026)
 
 [Release notes](docs/releases/v0.0.16.md) · [Changes since v0.0.15](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.15...v0.0.16)

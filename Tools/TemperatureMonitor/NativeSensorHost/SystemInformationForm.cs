@@ -137,13 +137,14 @@ internal sealed class SystemInformationForm : Form
     private System.Windows.Forms.Timer? activationRetry;
     private int activationAttempts;
 
-    internal sealed record Entry(string Category, string Property, string Value);
+    internal sealed record Entry(string Category, string Property, string Value,
+        string? DeviceGroup = null, string? DeviceKey = null);
     private const int ProbeTimeoutSeconds = 4;
     private const int MaxConcurrentProbes = 3;
     private static readonly string[] ProbeCategories =
     {
         "Windows", "Processor", "Graphics", "Motherboard", "Motherboard",
-        "Memory", "Storage", "Storage", "Network", "Overview"
+        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics"
     };
 
     internal SystemInformationForm()
@@ -495,7 +496,10 @@ internal sealed class SystemInformationForm : Form
             // The form may close while probe tasks are still unwinding. Do
             // not dispose this semaphore until those tasks have released it.
             var concurrency = new SemaphoreSlim(MaxConcurrentProbes);
-            var remaining = Enumerable.Range(0, ProbeCategories.Length)
+            // Native CPU and DXGI inventory is usually quick. Prioritise
+            // detailed processor/graphics information while other isolated
+            // providers complete independently.
+            var remaining = new[] { 10, 11, 1, 2, 9, 3, 4, 5, 0, 6, 7, 8 }
                 .Select(index => ProbeWithLimitAsync(index, concurrency, token))
                 .ToList();
 
@@ -551,35 +555,109 @@ internal sealed class SystemInformationForm : Form
         new("Windows", "Architecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString())
     };
 
-    // WMI exposes every graphics adapter as "Graphics adapter", "Graphics
-    // adapter (2)", etc. Unlike CPU and motherboard, all of these belong in
-    // Overview. Keep each adapter's original label so matching GPU models
-    // remain separately visible rather than being silently deduplicated.
+    // DXGI reports 64-bit VRAM and PCI IDs; WMI reports driver/display
+    // settings. Join only unique PCI tuples (or unique identical names when
+    // a tuple is missing), never pair devices by their enumeration order.
+    private static List<Entry> MergeGraphicsEntries(IReadOnlyList<Entry> entries)
+    {
+        var output = entries.Where(e => e.Category != "Graphics" || e.DeviceGroup == null).ToList();
+        var groups = entries.Where(e => e.Category == "Graphics" && e.DeviceGroup != null)
+            .GroupBy(e => e.DeviceGroup!).Select(g => g.ToList()).ToList();
+        var native = groups.Where(g => g[0].DeviceGroup!.StartsWith("DXGI:", StringComparison.Ordinal)).ToList();
+        var windows = groups.Where(g => g[0].DeviceGroup!.StartsWith("WMI:", StringComparison.Ordinal)).ToList();
+        // DXGI may have only a Basic Render Driver in an isolated session.
+        // Keep that fallback separate when WMI has actual adapter records.
+        if (windows.Count != 0)
+            foreach (var renderer in native.Where(g => g.Any(e => e.Property == "Adapter type (DXGI)" &&
+                e.Value == "Software renderer")).ToArray())
+            {
+                native.Remove(renderer);
+                foreach (var row in renderer)
+                    output.Add(new Entry("Graphics", row.Property == "Graphics adapter" ?
+                        "Software renderer (DXGI)" : row.Property + " (software renderer)", row.Value));
+            }
+        var consumed = new HashSet<string>(StringComparer.Ordinal);
+
+        static string? Name(List<Entry> group) => group.FirstOrDefault(e => e.Property == "Graphics adapter")?.Value;
+        static bool Matches(List<Entry> a, List<Entry> b)
+        {
+            string? ka = a[0].DeviceKey, kb = b[0].DeviceKey;
+            if (ka != null && kb != null) return string.Equals(ka, kb, StringComparison.OrdinalIgnoreCase);
+            string? na = Name(a), nb = Name(b);
+            return !string.IsNullOrWhiteSpace(na) && string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+        }
+
+        int device = output.Count(e => e.Category == "Graphics" && e.Property == "Graphics adapter");
+        void Append(List<Entry> group, List<Entry>? extra = null)
+        {
+            string suffix = ++device > 1 ? " (" + device + ")" : "";
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in group.Concat(extra ?? new List<Entry>()))
+                if (seen.Add(row.Property))
+                    output.Add(new Entry("Graphics", row.Property + suffix, row.Value));
+        }
+
+        foreach (var adapter in native)
+        {
+            var candidates = windows.Where(w => Matches(adapter, w)).ToList();
+            List<Entry>? matched = null;
+            if (candidates.Count == 1 && native.Count(n => Matches(n, candidates[0])) == 1)
+            {
+                matched = candidates[0];
+                consumed.Add(matched[0].DeviceGroup!);
+            }
+            Append(adapter, matched);
+        }
+
+        int uncertain = 0;
+        foreach (var adapter in windows)
+        {
+            if (consumed.Contains(adapter[0].DeviceGroup!)) continue;
+            if (!native.Any(n => Matches(n, adapter)))
+            {
+                // WMI may expose an additional adapter not visible to DXGI.
+                Append(adapter);
+                continue;
+            }
+            // Identical adapters can share PCI IDs and model names. Preserve
+            // all Windows records without falsely attributing their details
+            // or duplicating these physical GPUs in Overview.
+            string suffix = " (Windows record " + (++uncertain) + ")";
+            foreach (var row in adapter)
+                output.Add(new Entry("Graphics",
+                    (row.Property == "Graphics adapter" ? "Unmatched Windows adapter" : row.Property) + suffix, row.Value));
+        }
+        if (uncertain != 0)
+            output.Add(new Entry("Graphics", "Driver attribution",
+                "Identical or ambiguous adapters: Windows records are listed separately."));
+        return output;
+    }
+
     private static List<Entry> BuildDisplayedEntries(IReadOnlyList<Entry> entries)
     {
-        var displayed = new List<Entry>(entries);
+        var displayed = MergeGraphicsEntries(entries);
         foreach (var mapping in new[]
         {
             ("Processor", "Model", "Processor"),
             ("Motherboard", "Model", "Motherboard")
         })
         {
-            string? value = entries.FirstOrDefault(e =>
+            string? value = displayed.FirstOrDefault(e =>
                 e.Category == mapping.Item1 && e.Property == mapping.Item2)?.Value;
+            if (mapping.Item1 == "Processor" && string.IsNullOrWhiteSpace(value))
+                value = displayed.FirstOrDefault(e => e.Category == "Processor" &&
+                    e.Property == "Processor specification")?.Value;
             if (!string.IsNullOrWhiteSpace(value))
                 displayed.Add(new Entry("Overview", mapping.Item3, value));
         }
 
-        foreach (var adapter in entries.Where(e =>
+        foreach (var adapter in displayed.Where(e =>
             e.Category == "Graphics" &&
             (e.Property == "Graphics adapter" ||
              (e.Property.StartsWith("Graphics adapter (", StringComparison.Ordinal) &&
               e.Property.EndsWith(")", StringComparison.Ordinal))) &&
-            !string.IsNullOrWhiteSpace(e.Value)))
-        {
+            !string.IsNullOrWhiteSpace(e.Value)).ToArray())
             displayed.Add(new Entry("Overview", adapter.Property, adapter.Value));
-        }
-
         return displayed;
     }
 
@@ -609,7 +687,60 @@ internal sealed class SystemInformationForm : Form
             overview.Count(e => e.Property == "Processor") == 1 &&
             overview.Count(e => e.Property == "Motherboard") == 1 &&
             !overview.Any(e => e.Property == "Driver version") &&
-            BuildDisplayedEntries(sample).Count == sample.Count + 5;
+            BuildDisplayedEntries(sample).Count == sample.Count + 5 &&
+            VerifyDetailedGraphics() && HardwareInformationNative.Verify();
+    }
+
+    private static bool VerifyDetailedGraphics()
+    {
+        if (MemoryType((uint)34) != "DDR5" || MemoryType((uint)26) != "DDR4" ||
+            MemoryFormFactor((ushort)12) != "SO-DIMM" || Voltage((uint)1350) != "1.35 V" ||
+            Positive((uint)0) != null) return false;
+        var sample = new List<Entry>
+        {
+            new("Graphics", "Graphics adapter", "Integrated GPU", "WMI:1", "key-i"),
+            new("Graphics", "Driver version", "1.0", "WMI:1", "key-i"),
+            new("Graphics", "Graphics adapter", "Discrete GPU", "WMI:2", "key-d"),
+            new("Graphics", "Driver version", "2.0", "WMI:2", "key-d"),
+            new("Graphics", "Graphics adapter", "Discrete GPU", "DXGI:1", "key-d"),
+            new("Graphics", "Dedicated video memory", "16 GiB", "DXGI:1", "key-d"),
+            new("Graphics", "Graphics adapter", "Integrated GPU", "DXGI:2", "key-i"),
+            new("Graphics", "Dedicated video memory", "128 MiB", "DXGI:2", "key-i")
+        };
+        var combined = BuildDisplayedEntries(sample);
+        if (combined.Count(e => e.Category == "Overview") != 2 ||
+            !combined.Contains(new Entry("Graphics", "Driver version", "2.0")) ||
+            !combined.Contains(new Entry("Graphics", "Driver version (2)", "1.0")) ||
+            !combined.Contains(new Entry("Graphics", "Dedicated video memory", "16 GiB"))) return false;
+        var fallback = BuildDisplayedEntries(new List<Entry>
+        {
+            new("Graphics", "Graphics adapter", "GPU A", "DXGI:1"),
+            new("Graphics", "Graphics adapter", "GPU A", "WMI:1", "key-a"),
+            new("Graphics", "Driver version", "3.0", "WMI:1", "key-a"),
+            new("Graphics", "Graphics adapter", "Basic Render Driver", "DXGI:2"),
+            new("Graphics", "Adapter type (DXGI)", "Software renderer", "DXGI:2")
+        });
+        if (fallback.Count(e => e.Category == "Overview") != 1 ||
+            !fallback.Contains(new Entry("Graphics", "Driver version", "3.0")) ||
+            !fallback.Contains(new Entry("Graphics", "Software renderer (DXGI)", "Basic Render Driver"))) return false;
+        // Identical genuine adapters must stay distinct. Do not guess which
+        // driver record belongs to which device, even when PCI IDs match.
+        sample = new List<Entry>
+        {
+            new("Graphics", "Graphics adapter", "Twin GPU", "DXGI:1", "same"),
+            new("Graphics", "Graphics adapter", "Twin GPU", "DXGI:2", "same"),
+            new("Graphics", "Graphics adapter", "Twin GPU", "WMI:1", "same"),
+            new("Graphics", "Driver version", "A", "WMI:1", "same"),
+            new("Graphics", "Graphics adapter", "Twin GPU", "WMI:2", "same"),
+            new("Graphics", "Driver version", "B", "WMI:2", "same")
+        };
+        combined = BuildDisplayedEntries(sample);
+        return BuildDisplayedEntries(new[] { new Entry("Processor", "Processor specification", "Native CPU") })
+                .Contains(new Entry("Overview", "Processor", "Native CPU")) &&
+            combined.Count(e => e.Category == "Overview") == 2 &&
+            combined.Count(e => e.Property.StartsWith("Unmatched Windows adapter", StringComparison.Ordinal)) == 2 &&
+            !combined.Any(e => e.Property == "Driver version") &&
+            combined.Any(e => e.Property == "Driver attribution");
     }
 
     private void RenderEntries(List<Entry> entries)
@@ -626,7 +757,14 @@ internal sealed class SystemInformationForm : Form
             try
             {
                 list.Items.Clear();
-                foreach (var entry in displayed.Where(e => e.Category == page.Text))
+                var visible = displayed.Where(e => e.Category == page.Text);
+                if (page.Text == "Processor")
+                    visible = visible.OrderBy(e => e.Property switch
+                    {
+                        "Model" => 0, "Manufacturer" => 1, "Processor specification" => 2,
+                        "Socket" => 3, "Cores" => 4, "Threads" => 5, _ => 6
+                    });
+                foreach (var entry in visible)
                     list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value })
                     {
                         ToolTipText = entry.Property + ": " + entry.Value
@@ -777,7 +915,15 @@ internal sealed class SystemInformationForm : Form
         // Confirm that a successful child result also reaches the parent
         // intact; otherwise every category could misleadingly be "Unavailable".
         var roundTrip = await ProbeChildAsync(-2, CancellationToken.None);
-        return roundTrip.Any(e => e.Property == "Worker probe" && e.Value == "Ready");
+        if (!roundTrip.Any(e => e.Property == "Worker probe" && e.Value == "Ready")) return false;
+        // Exercise real worker/interop paths, not just synthetic row data.
+        // The Windows runner can be headless, so DXGI may report no adapters.
+        var processor = await ProbeChildAsync(10, CancellationToken.None);
+        if (!processor.Any(e => e.Category == "Processor" && e.Property == "CPUID signature"))
+            return false;
+        var graphics = await ProbeChildAsync(11, CancellationToken.None);
+        return graphics.Any(e => e.Category == "Graphics" && e.Property == "Graphics adapter") ||
+            graphics.Any(e => e.Value == "Unavailable (no hardware data reported)");
     }
 
     private static string FormatTab(Panel page)
@@ -834,8 +980,8 @@ internal sealed class SystemInformationForm : Form
                 rows.Add(new Entry(category, label, value.Trim()));
         }
 
-        // Each invocation runs exactly one WMI query in an isolated process.
-        // One broken GPU or storage WMI provider cannot delay other sections.
+        // Each invocation runs one WMI query or native inventory probe in
+        // an isolated process. A blocked provider cannot delay other sections.
         switch (index)
         {
             case 0:
@@ -845,14 +991,33 @@ internal sealed class SystemInformationForm : Form
                             ("LastBootUpTime", "Last boot (WMI)") }, Add, CancellationToken.None);
                 break;
             case 1:
-                Query("Win32_Processor", "Processor",
-                    new[] { ("Name", "Model"), ("Manufacturer", "Manufacturer"),
-                            ("NumberOfCores", "Cores"), ("NumberOfLogicalProcessors", "Threads"),
-                            ("MaxClockSpeed", "Maximum clock (MHz)") }, Add, CancellationToken.None);
+                QueryDetails("Win32_Processor", "Processor", new Field[]
+                {
+                    new("Name", "Model"), new("Manufacturer", "Manufacturer"),
+                    new("SocketDesignation", "Socket"), new("NumberOfCores", "Cores", Positive),
+                    new("NumberOfEnabledCore", "Enabled cores", Positive),
+                    new("NumberOfLogicalProcessors", "Threads", Positive),
+                    new("CurrentClockSpeed", "Reported clock (MHz)", Positive),
+                    new("MaxClockSpeed", "Reported maximum clock (MHz)", Positive),
+                    new("ExtClock", "Reported reference clock (MHz)", Positive),
+                    new("AddressWidth", "Address width (bits)", Positive),
+                    new("DataWidth", "Data width (bits)", Positive),
+                    new("VMMonitorModeExtensions", "Virtualisation extensions", YesNo),
+                    new("VirtualizationFirmwareEnabled", "Virtualisation in firmware", YesNo),
+                    new("SecondLevelAddressTranslationExtensions", "Second-level address translation", YesNo)
+                }, rows);
                 break;
             case 2:
-                Query("Win32_VideoController", "Graphics",
-                    new[] { ("Name", "Graphics adapter"), ("DriverVersion", "Driver version") }, Add, CancellationToken.None);
+                QueryDetails("Win32_VideoController", "Graphics", new Field[]
+                {
+                    new("Name", "Graphics adapter"), new("AdapterCompatibility", "Adapter vendor"),
+                    new("VideoProcessor", "Video processor"), new("DriverVersion", "Driver version"),
+                    new("DriverDate", "Driver date", WmiDate),
+                    new("VideoModeDescription", "Display mode"),
+                    new("CurrentRefreshRate", "Current refresh rate (Hz)", Positive),
+                    new("CurrentBitsPerPixel", "Display colour depth (bits)", Positive),
+                    new("Status", "Device status")
+                }, rows, graphics: true);
                 break;
             case 3:
                 Query("Win32_BaseBoard", "Motherboard",
@@ -860,17 +1025,27 @@ internal sealed class SystemInformationForm : Form
                             ("Version", "Revision") }, Add, CancellationToken.None);
                 break;
             case 4:
-                Query("Win32_BIOS", "Motherboard",
-                    new[] { ("Manufacturer", "BIOS vendor"), ("SMBIOSBIOSVersion", "BIOS version") },
-                    Add, CancellationToken.None);
+                QueryDetails("Win32_BIOS", "Motherboard", new Field[]
+                {
+                    new("Manufacturer", "BIOS vendor"), new("SMBIOSBIOSVersion", "BIOS version"),
+                    new("ReleaseDate", "BIOS release date", WmiDate),
+                    new("SMBIOSMajorVersion", "SMBIOS major version", Positive),
+                    new("SMBIOSMinorVersion", "SMBIOS minor version")
+                }, rows);
                 break;
             case 5:
-                Query("Win32_PhysicalMemory", "Memory",
-                    new[] { ("BankLabel", "Slot", false), ("Manufacturer", "Manufacturer", false),
-                            ("PartNumber", "Module", false), ("Capacity", "Capacity", true),
-                            ("Speed", "Rated speed (MT/s)", false),
-                            ("ConfiguredClockSpeed", "Configured speed (MT/s)", false) },
-                    Add, CancellationToken.None);
+                QueryDetails("Win32_PhysicalMemory", "Memory", new Field[]
+                {
+                    new("DeviceLocator", "Slot"), new("BankLabel", "Bank"), new("Manufacturer", "Manufacturer"),
+                    new("PartNumber", "Module"), new("Capacity", "Capacity", FormatBytes),
+                    new("SMBIOSMemoryType", "Memory technology", MemoryType),
+                    new("FormFactor", "Form factor", MemoryFormFactor),
+                    new("Speed", "Rated speed (MT/s, reported)", Positive),
+                    new("ConfiguredClockSpeed", "Configured speed (MT/s, reported)", Positive),
+                    new("DataWidth", "Data width (bits)", Positive),
+                    new("TotalWidth", "Total width (bits)", Positive),
+                    new("ConfiguredVoltage", "Configured voltage", Voltage)
+                }, rows);
                 break;
             case 6:
                 Query("Win32_DiskDrive", "Storage",
@@ -893,10 +1068,106 @@ internal sealed class SystemInformationForm : Form
                     new[] { ("TotalPhysicalMemory", "Installed memory", true) },
                     Add, CancellationToken.None);
                 break;
+            case 10:
+                rows.AddRange(HardwareInformationNative.CollectProcessor());
+                break;
+            case 11:
+                rows.AddRange(HardwareInformationNative.CollectGraphics());
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(index));
         }
         return rows;
+    }
+
+    private sealed record Field(string Property, string Label, Func<object, string?>? Format = null);
+
+    private static object? ReadProperty(ManagementBaseObject item, string property)
+    {
+        try { return item[property]; }
+        catch (ManagementException) { return null; } // provider may omit a field
+        catch (ArgumentException) { return null; }
+    }
+
+    private static string? Positive(object value)
+    {
+        string? text = Convert.ToString(value, CultureInfo.InvariantCulture);
+        return ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) &&
+            n > 0 && n != ushort.MaxValue && n != uint.MaxValue && n != ulong.MaxValue ? n.ToString(CultureInfo.InvariantCulture) : null;
+    }
+
+    private static string? YesNo(object value) => value is bool b ? (b ? "Yes" : "No") : null;
+    private static string? WmiDate(object value)
+    {
+        try
+        {
+            var text = Convert.ToString(value, CultureInfo.InvariantCulture);
+            return string.IsNullOrWhiteSpace(text) ? null : ManagementDateTimeConverter.ToDateTime(text)
+                .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or OverflowException) { return null; }
+    }
+
+    private static string? Voltage(object value) =>
+        uint.TryParse(Positive(value), out uint mv) && mv <= 5000 ?
+            (mv / 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " V" : null;
+
+    // SMBIOS memory type and Win32_PhysicalMemory.FormFactor are different
+    // enumerations. Unknown codes are exposed as codes, never guessed.
+    private static string? MemoryType(object value) =>
+        uint.TryParse(Positive(value), out uint code) ? code switch
+        {
+            18 => "DDR", 19 => "DDR2", 20 => "DDR2 FB-DIMM", 24 => "DDR3",
+            26 => "DDR4", 27 => "LPDDR", 28 => "LPDDR2", 29 => "LPDDR3",
+            30 => "LPDDR4", 34 => "DDR5", 35 => "LPDDR5",
+            _ => "SMBIOS type " + code
+        } : null;
+
+    private static string? MemoryFormFactor(object value) =>
+        uint.TryParse(Positive(value), out uint code) ? code switch
+        {
+            7 => "SIMM", 8 => "DIMM", 11 => "RIMM", 12 => "SO-DIMM",
+            21 => "BGA", 23 => "LGA", _ => "Form factor code " + code
+        } : null;
+
+    private static void QueryDetails(string win32Class, string category, Field[] fields,
+        List<Entry> rows, bool graphics = false)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher("root\\CIMV2", "SELECT * FROM " + win32Class);
+            searcher.Options.Timeout = TimeSpan.FromSeconds(ProbeTimeoutSeconds);
+            using var results = searcher.Get();
+            int device = 0;
+            foreach (ManagementBaseObject item in results)
+            {
+                using (item)
+                {
+                    if (++device > 32) break;
+                    string? group = graphics ? "WMI:" + device : null;
+                    string? key = graphics ? HardwareInformationNative.PciKey(
+                        Convert.ToString(ReadProperty(item, "PNPDeviceID"), CultureInfo.InvariantCulture)) : null;
+                    string suffix = !graphics && device > 1 ? " (" + device + ")" : "";
+                    foreach (var field in fields)
+                    {
+                        object? value = ReadProperty(item, field.Property);
+                        if (value == null || value == DBNull.Value) continue;
+                        string? formatted = field.Format == null
+                            ? Convert.ToString(value, CultureInfo.InvariantCulture)
+                            : field.Format(value);
+                        if (!string.IsNullOrWhiteSpace(formatted))
+                            rows.Add(new Entry(category, field.Label + suffix, formatted.Trim(), group, key));
+                    }
+                    if (key != null)
+                        rows.Add(new Entry(category, "PCI hardware ID", key, group, key));
+                }
+            }
+        }
+        catch (Exception error) when (error is ManagementException or UnauthorizedAccessException or
+            System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            rows.Add(new Entry(category, "Information", "Unavailable (" + error.GetType().Name + ")"));
+        }
     }
 
     private static void Query(string win32Class, string category,
@@ -929,7 +1200,7 @@ internal sealed class SystemInformationForm : Form
                     if (++device > 32) break; // bounded hardware enumeration
                     foreach (var field in fields)
                     {
-                        object? value = item[field.Field];
+                        object? value = ReadProperty(item, field.Field);
                         if (value == null)
                             continue;
                         string output = field.Bytes ? FormatBytes(value) : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";

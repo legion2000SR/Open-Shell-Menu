@@ -481,6 +481,27 @@ internal sealed record SensorSnapshot(float? Cpu, float? Gpu, string CpuName, st
     internal float?[]? Metrics { get; init; }
     internal float? At(int i) => i switch { 0 => Cpu, 1 => Gpu, _ => Metrics?[i] };
     public static readonly SensorSnapshot Unavailable = new(null, null, "CPU", "GPU");
+
+    // Preserve other groups only until their own deadlines; never use an
+    // unrequested group's null as a new reading. On a backend failure the
+    // owner explicitly replaces this cache with Unavailable.
+    internal SensorSnapshot MergeGroups(SensorSnapshot fresh, int groups, int requestedMask)
+    {
+        if ((groups & requestedMask & 7) == (requestedMask & 7)) return fresh;
+        var merged = new SensorSnapshot((groups & 1) != 0 ? fresh.Cpu : Cpu,
+            (groups & 2) != 0 ? fresh.Gpu : Gpu,
+            (groups & 1) != 0 ? fresh.CpuName : CpuName,
+            (groups & 2) != 0 ? fresh.GpuName : GpuName);
+        if (requestedMask < 128) return merged;
+        var data = new float?[Indicator.Defaults.Length];
+        for (int i = 2; i < data.Length; i++)
+        {
+            int backend = Indicator.Defaults[i].Backend;
+            if ((backend & requestedMask) != 0)
+                data[i] = (backend & groups) != 0 ? fresh.At(i) : At(i);
+        }
+        return merged with { Metrics = data };
+    }
 }
 
 internal static class SensorReader
@@ -492,7 +513,7 @@ internal static class SensorReader
         "Core Average", "Package"
     };
 
-    public static SensorSnapshot Read(Computer computer, bool extended = false)
+    public static SensorSnapshot Read(Computer computer, bool extended = false, int groups = 7)
     {
         float? cpu = null, gpu = null;
         string cpuName = "CPU", gpuName = "GPU";
@@ -503,6 +524,14 @@ internal static class SensorReader
 
         foreach (var hardware in computer.Hardware)
         {
+            int group = hardware.HardwareType switch
+            {
+                HardwareType.Cpu => 1,
+                HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel => 2,
+                HardwareType.Storage => 4,
+                _ => 0
+            };
+            if ((group & groups) == 0) continue;
             hardware.Update();
             UpdateSubHardware(hardware);
 
@@ -511,19 +540,18 @@ internal static class SensorReader
                 // Search both root CPU sensors and nested CPU hardware objects.
                 // Some backends expose package temperature only in SubHardware.
                 mainCpu ??= hardware;
-                var candidate = SelectCpu(hardware);
-                if (candidate.Value.HasValue && !cpu.HasValue)
+                var candidate = SelectTemperature(hardware, true);
+                if (candidate is { Value: float degrees } && !cpu.HasValue)
                 {
                     mainCpu = hardware;
-                    cpu = candidate.Value;
-                    cpuName = hardware.Name + " - " + candidate.SensorName;
+                    cpu = degrees;
+                    cpuName = hardware.Name + " - " + candidate.Name;
                 }
             }
             else if (hardware.HardwareType is HardwareType.GpuNvidia or
                 HardwareType.GpuAmd or HardwareType.GpuIntel)
             {
-                var candidate = Select(EnumerateSensors(hardware, 0),
-                    "GPU Core", "GPU Temperature", "GPU Package");
+                var candidate = SelectTemperature(hardware, false)?.Value;
                 int priority = hardware.HardwareType == HardwareType.GpuIntel ? 1 : 2;
                 if (priority > prioritySeen)
                 {
@@ -547,27 +575,20 @@ internal static class SensorReader
         }
         var result = new SensorSnapshot(cpu, gpu, cpuName, gpuName);
         if (!extended) return result;
-        static float? Find(IHardware? device, SensorType type, params string[] names)
-        {
-            if (device == null) return null;
-            var sensors = device.Sensors;
-            foreach (string name in names)
-                foreach (var sensor in sensors)
-                    if (sensor.SensorType == type && (name == "*" || sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) &&
-                        sensor.Value is float v && float.IsFinite(v) && v >= 0 && (type != SensorType.Load || v <= 100))
-                        return v;
-            return null;
-        }
+        // LibreHardwareMonitor can allocate a sensor-array snapshot for each
+        // Sensors access. Reuse one array per selected adapter per read.
+        var cpuSensors = mainCpu?.Sensors;
+        var gpuSensors = mainGpu?.Sensors;
         var values = new float?[Indicator.Defaults.Length];
-        values[2] = Find(mainCpu, SensorType.Load, "CPU Total");
-        values[3] = Find(mainGpu, SensorType.Load, "GPU Core", "GPU D3D 3D", "D3D 3D");
-        values[5] = Find(mainGpu, SensorType.Load, "GPU Memory");
-        if (!values[5].HasValue && Find(mainGpu, SensorType.Data, "GPU Memory Total") is float total && total > 0 &&
-            Find(mainGpu, SensorType.Data, "GPU Memory Used") is float used && used <= total)
+        values[2] = Find(cpuSensors, SensorType.Load, "CPU Total");
+        values[3] = Find(gpuSensors, SensorType.Load, "GPU Core", "GPU D3D 3D", "D3D 3D");
+        values[5] = Find(gpuSensors, SensorType.Load, "GPU Memory");
+        if (!values[5].HasValue && Find(gpuSensors, SensorType.Data, "GPU Memory Total") is float total && total > 0 &&
+            Find(gpuSensors, SensorType.Data, "GPU Memory Used") is float used && used <= total)
             values[5] = 100 * used / total;
-        values[6] = Find(mainCpu, SensorType.Power, "CPU Package", "Package", "CPU Package Power");
-        values[7] = Find(mainGpu, SensorType.Power, "GPU Package", "GPU Power", "GPU PPT");
-        values[10] = Find(mainGpu, SensorType.Fan, "*");
+        values[6] = Find(cpuSensors, SensorType.Power, "CPU Package", "Package", "CPU Package Power");
+        values[7] = Find(gpuSensors, SensorType.Power, "GPU Package", "GPU Power", "GPU PPT");
+        values[10] = Find(gpuSensors, SensorType.Fan, "*");
         values[11] = drive;
         return result with { Metrics = values };
     }
@@ -593,28 +614,48 @@ internal static class SensorReader
                 yield return sensor;
     }
 
-    private static (float? Value, string SensorName) SelectCpu(IHardware hardware)
+    private static readonly string[] GpuPreferredNames =
+        { "GPU Core", "GPU Temperature", "GPU Package" };
+
+    // One bounded pass over the hardware tree, without iterator chains,
+    // LINQ materialisation or a new array of preferred names on each poll.
+    private static ISensor? SelectTemperature(IHardware hardware, bool cpu)
     {
-        var all = EnumerateSensors(hardware, 0).Where(IsTemperature).ToArray();
-        foreach (string preferred in CpuPreferredNames)
-            foreach (var sensor in all)
-                if (sensor.Name.Equals(preferred, StringComparison.OrdinalIgnoreCase))
-                    return (sensor.Value, sensor.Name);
+        var names = cpu ? CpuPreferredNames : GpuPreferredNames;
+        int bestRank = names.Length;
+        ISensor? preferred = null, hottest = null;
+        ScanTemperatures(hardware, 0, names, cpu, ref bestRank, ref preferred, ref hottest);
+        return preferred ?? hottest;
+    }
 
-        // Fall back to actual CPU core / die measurements, not a motherboard
-        // thermal zone or a "distance to TjMax" sensor (which is NOT core °C).
-        ISensor? hottest = null;
-        foreach (var sensor in all)
+    private static void ScanTemperatures(IHardware hardware, int depth, string[] names, bool cpu,
+        ref int rank, ref ISensor? preferred, ref ISensor? hottest)
+    {
+        foreach (var sensor in hardware.Sensors)
         {
-            if (sensor.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase) ||
-                sensor.Name.Contains("Delta", StringComparison.OrdinalIgnoreCase) ||
-                sensor.Name.Contains("Offset", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            if (hottest == null || sensor.Value!.Value > hottest.Value!.Value)
+            if (!IsTemperature(sensor)) continue;
+            for (int i = 0; i < rank; i++)
+                if (sensor.Name.Equals(names[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    preferred = sensor;
+                    rank = i;
+                    if (rank == 0) return;
+                    break;
+                }
+            // CPU fallback must be a real core/die measurement, not TjMax delta.
+            if (cpu && preferred == null &&
+                !sensor.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase) &&
+                !sensor.Name.Contains("Delta", StringComparison.OrdinalIgnoreCase) &&
+                !sensor.Name.Contains("Offset", StringComparison.OrdinalIgnoreCase) &&
+                (hottest == null || sensor.Value!.Value > hottest.Value!.Value))
                 hottest = sensor;
         }
-        return hottest == null ? (null, "unavailable") : (hottest.Value, hottest.Name);
+        if (depth >= 4) return;
+        foreach (var child in hardware.SubHardware)
+        {
+            ScanTemperatures(child, depth + 1, names, cpu, ref rank, ref preferred, ref hottest);
+            if (rank == 0) return;
+        }
     }
 
     private static bool IsTemperature(ISensor sensor) =>
@@ -622,14 +663,25 @@ internal static class SensorReader
         sensor.Value is float degrees && float.IsFinite(degrees) &&
         degrees >= 0 && degrees <= 150;
 
-    private static float? Select(IEnumerable<ISensor> sensors, params string[] names)
+    private static float? Find(ISensor[]? sensors, SensorType type, string first,
+        string? second = null, string? third = null)
     {
-        var temperatures = sensors.Where(IsTemperature).ToArray();
-        foreach (string name in names)
-            foreach (var sensor in temperatures)
-                if (sensor.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                    return sensor.Value;
-        return null;
+        if (sensors == null) return null;
+        int best = 3;
+        float? value = null;
+        foreach (var sensor in sensors)
+        {
+            if (sensor.SensorType != type || sensor.Value is not float v || !float.IsFinite(v) ||
+                v < 0 || (type == SensorType.Load && v > 100)) continue;
+            int rank = first == "*" || sensor.Name.Equals(first, StringComparison.OrdinalIgnoreCase) ? 0 :
+                second != null && sensor.Name.Equals(second, StringComparison.OrdinalIgnoreCase) ? 1 :
+                third != null && sensor.Name.Equals(third, StringComparison.OrdinalIgnoreCase) ? 2 : 3;
+            if (rank >= best) continue;
+            if (rank == 0) return v;
+            best = rank;
+            value = v;
+        }
+        return value;
     }
 
     // Diagnostic output for the installed GPU backend. This records names and
