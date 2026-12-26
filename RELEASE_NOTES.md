@@ -1,5 +1,34 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.17 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.17) — 26 December 2026
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.17/LegionShell-v0.0.17-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.17/SHA256SUMS.txt)
+
+### What's new
+
+- **Detailed System Information:** Processor now includes CPUID, family/model/stepping, instruction sets, topology, hybrid-core classes, cache details, reported clocks and virtualisation capabilities. Graphics adds native DXGI adapter data, 64-bit dedicated VRAM, PCI IDs, driver details and display information. Memory adds DDR technology, module location, form factor, widths and configured voltage, and Motherboard receives additional BIOS information. Each detected GPU remains distinct; ambiguous driver records are not guessed.
+- **Hardware-monitor optimisation:** demand-based local CPU/GPU/storage sampling, fewer allocations during sensor selection, and coalesced elevated-service queries. RAM and network updates no longer trigger unrelated hardware-driver reads. Existing temperature warnings, adaptive polling, graphs and recovery remain available.
+- **Gaming and fullscreen low-resource mode:** opt in under **Settings → General Behavior → Low-resource mode during gaming and fullscreen**. LegionShell reduces noninteractive background taskbar and optional metric work and defers scheduled release checks when a foreground application covers its monitor. It restores normal operation when fullscreen ends, keeps Start accessible and retains temperature and configured alert sampling.
+- **Native performance improvements:** event-driven taskbar tint with bounded fallbacks, cached taskbar geometry, and widget updates limited to visible or actually changed readings.
+- **Configurable release notifications:** automatic checks can run hourly, every 6 or 12 hours, daily (default), every two days or weekly. A new eligible release produces one notification; click it to open LegionShell Update. In new configurations, beta releases are included by default; existing explicit preferences are respected. Updates are not installed automatically.
+
+### Installation and verification
+
+- Windows x64 installer; Windows 11 is the primary target. Windows 10 is the minimum supported OS. Hardware Monitor remains optional.
+- Master build #510 passed the automated Windows checks. This beta is rebuilt from the merged source with the v0.0.17 updater baseline; publication requires successful Windows CI and the published installer is checked against its SHA-256 checksum.
+- The standard CI installer is not Authenticode-signed. The attached `SHA256SUMS.txt` verifies file integrity.
+- System Information is read-only and retrieves static hardware inventory only when opened or refreshed. Vendor-specific GPU memory technology, shader counts, PCIe link speeds and live core voltages are not fabricated. Actual hardware readings, gaming behaviour, power use and performance improvements still require on-device testing; no measured CPU or frame-rate gain is claimed.
+- LegionShell retains its Classic Shell and Open-Shell heritage, original attribution and licensing.
+
+[Changes since v0.0.16](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.16...v0.0.17)
+
+## [LegionShell v0.0.16 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.16) — 24 December 2026
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.16/LegionShell-v0.0.16-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.16/SHA256SUMS.txt) · [Full release notes](docs/releases/v0.0.16.md)
+
+- Interactive Start widgets with drag-and-drop ordering, unified widget settings, improved Compact sizing and live network graphs.
+- Installer restart recovery.
+
 ## [LegionShell v0.0.15 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.15) — 23 December 2026
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.15/LegionShell-v0.0.15-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.15/SHA256SUMS.txt)

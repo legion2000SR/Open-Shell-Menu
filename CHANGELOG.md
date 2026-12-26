@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.0.17 beta — Detailed hardware information and low-resource mode (26 December 2026)
+
+[Release notes](docs/releases/v0.0.17.md) · [Changes since v0.0.16](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.16...v0.0.17)
+
 ### Detailed System Information
 
 - Expand Processor with native x86 CPUID family/model/stepping, specification, OS-enabled instruction sets, Windows physical-core and processor-package topology, SMT and hybrid performance classes, and per-level cache sizes, counts, line size and associativity. Show firmware-reported socket, clocks, widths and virtualisation capability when available. Clock values are inventory snapshots, not live frequency telemetry.
