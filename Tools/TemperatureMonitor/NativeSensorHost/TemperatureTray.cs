@@ -1645,6 +1645,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     if (stop.IsCancellationRequested) break;
                     if (remote)
                     {
+                        if (computer != null) polling.Reset(); // different sensor provider
                         CloseLocal();
                         raw = next;
                         localRetry.Reset();
@@ -1670,6 +1671,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                 recovery = new SensorRecovery();
                                 // A newly opened backend has no valid cache.
                                 raw = SensorSnapshot.Unavailable;
+                                polling.Reset();
                                 groups = requestedGroups;
                                 TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
                             }
@@ -1678,6 +1680,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                 TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
                                 try { candidate.Close(); } catch { }
                                 raw = SensorSnapshot.Unavailable;
+                                polling.Reset();
                                 localRetry.Failed(Environment.TickCount64);
                             }
                         }
@@ -1718,6 +1721,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                 TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
                                 CloseLocal();
                                 raw = SensorSnapshot.Unavailable;
+                                polling.Reset();
                                 localRetry.Failed(Environment.TickCount64);
                             }
                         }
@@ -1726,6 +1730,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                             // Do not substitute a stale remote sample after
                             // a failed or disconnected sensor backend.
                             raw = SensorSnapshot.Unavailable;
+                            polling.Reset();
                         }
                     }
 
