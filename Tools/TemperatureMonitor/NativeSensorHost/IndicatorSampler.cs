@@ -69,29 +69,75 @@ internal sealed class IndicatorSampler
     internal static int GamingPeriod(int index, int normal, bool gaming) =>
         gaming && index is >= 2 and <= 9 ? Math.Max(normal, 5000) : normal;
 
-    internal void Reset() => Array.Clear(due);
-    internal SensorSnapshot Publish(MonitorOptions options, SensorSnapshot raw, long now,
-        int adaptiveDelay, out int delay, bool gaming = false)
+    internal bool IsDue(int index, Indicator[] indicators, long now) =>
+        indicators[index].Active && now >= due[index];
+
+    // Read expensive driver-backed groups only when a consumer needs a fresh
+    // sample. RAM and network counters must not wake CPU/GPU/storage drivers.
+    internal int DueHardware(Indicator[] indicators, long now)
     {
+        int mask = 0;
+        for (int i = 0; i < indicators.Length; i++)
+            if (indicators[i].Backend != 0 && IsDue(i, indicators, now))
+                mask |= indicators[i].Backend;
+        return mask;
+    }
+
+    // Do not advance another group's deadline just because a driver read
+    // crossed it. That group will be sampled on the next worker iteration.
+    internal static int WaitUntil(long deadline, long now) => (int)Math.Clamp(deadline - now, 1, 30_000);
+
+    internal void Reset() => Array.Clear(due);
+
+    internal static bool VerifyScheduling()
+    {
+        var sampler = new IndicatorSampler();
+        var config = Indicator.Defaults.Select(d => d with { Enabled = false, Widget = false }).ToArray();
+        config[0] = config[0] with { Enabled = true };
+        config[1] = config[1] with { Widget = true };
+        config[4] = config[4] with { Enabled = true };
+        config[8] = config[8] with { Enabled = true };
+        config[11] = config[11] with { Enabled = true };
+        if (sampler.DueHardware(config, 1) != 7) return false;
+        sampler.due[0] = 2000;
+        sampler.due[1] = 5000;
+        sampler.due[11] = 30000;
+        sampler.due[4] = sampler.due[8] = 1000;
+        if (sampler.DueHardware(config, 1000) != 0 ||
+            sampler.DueHardware(config, 2000) != 1 ||
+            sampler.DueHardware(config, 5000) != 3) return false;
+        sampler.due[0] = 6000;
+        if (sampler.DueHardware(config, 5000) != 2 ||
+            sampler.DueHardware(config, 30000) != 7 || WaitUntil(2000, 2001) != 1 ||
+            WaitUntil(3000, 2000) != 1000) return false;
+        config[1] = config[1] with { Widget = false };
+        if (sampler.DueHardware(config, 5000) != 0) return false;
+        sampler.Reset();
+        return sampler.DueHardware(config, 1) == 5;
+    }
+    internal SensorSnapshot Publish(MonitorOptions options, SensorSnapshot raw, long now,
+        int adaptiveDelay, out int delay, bool gaming = false, long? dueAt = null)
+    {
+        long eligible = dueAt ?? now;
         var config = options.Indicators;
         bool traffic = config[8].Active || config[9].Active;
         if (!traffic) previous.Clear();
         (float? Rx,float? Tx) network = default;
-        if ((config[8].Active && now >= due[8]) || (config[9].Active && now >= due[9]))
+        if (IsDue(8, config, eligible) || IsDue(9, config, eligible))
             network = Network(now);
         delay = Timeout.Infinite;
         for (int i = 0; i < config.Length; i++)
         {
             var d = config[i];
             if (!d.Active) { values[i] = null; due[i] = 0; continue; }
-            if (now >= due[i])
+            if (eligible >= due[i])
             {
                 values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
                 int period = GamingPeriod(i, d.Period(options.RefreshSeconds), gaming);
                 if (i < 2 && d.Seconds == 0 && adaptiveDelay > 0 && !d.Warn(values[i])) period = adaptiveDelay;
                 due[i] = now + period;
             }
-            int wait = (int)(due[i] - now);
+            int wait = WaitUntil(due[i], now);
             delay = delay < 0 ? wait : Math.Min(delay, wait);
         }
         for (int i = 0; i < config.Length; i += 2)

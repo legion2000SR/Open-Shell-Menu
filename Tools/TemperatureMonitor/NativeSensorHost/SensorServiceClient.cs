@@ -13,6 +13,7 @@ internal sealed class SensorServiceClient : IDisposable
     private readonly SensorRetry retry = new();
     private long checkInstallation;
     internal int LimitDelay(int normal, long now) => retry.LimitDelay(normal, now);
+    internal bool ProbeDue(long now) => retry.ProbeDue(now);
     private readonly byte[] request = new byte[1], response = new byte[Indicator.Defaults.Length * 4];
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

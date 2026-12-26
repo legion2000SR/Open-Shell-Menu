@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Hardware monitor driver and sampling optimisation
+
+- Separate the CPU/GPU/storage driver schedule from RAM and network updates. Fast traffic or memory readings no longer trigger hardware-driver or elevated-service reads when no driver-backed indicator is due. The local reader updates only due hardware groups, while the existing service protocol remains compatible with older clients and requests all configured groups only when a driver sample is due.
+- Keep CPU/GPU temperature samples fresh for the existing adaptive polling policy; cached readings are not counted as additional stability samples. Retain configured intervals, warning behaviour, history, missing-sensor recovery, fullscreen settings and prompt backend retry. A slow driver operation cannot publish another group's stale reading against a newly elapsed deadline.
+- Replace per-poll LINQ sensor-list allocations with one bounded priority scan of the hardware tree, reusing selected sensor arrays for extended metrics. Keep Intel, AMD and NVIDIA temperature selection and validation rules.
+- Do not close and reopen the same hardware groups when switching between temperature-only and extended metrics. The optional elevated service coalesces identical concurrent requests within 200 ms and invalidates its cache on backend changes or failures.
+- Add deterministic deadline, partial-snapshot merge and retry checks. Driver calls are reduced by design in mixed-refresh configurations; actual CPU, RAM and power savings require on-device measurements.
+
 ### Gaming and fullscreen low-resource mode
 
 - Optional **General Behavior → Low-resource mode during gaming and fullscreen** automatically detects a fullscreen foreground application on its own monitor; ordinary maximised windows and the desktop are excluded.

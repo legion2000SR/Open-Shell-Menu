@@ -29,12 +29,12 @@ internal sealed class SensorRecovery
 
     private readonly Channel cpu = new(), gpu = new();
 
-    internal SensorSnapshot Read(Computer computer, bool extended = false)
+    internal SensorSnapshot Read(Computer computer, bool extended = false, int groups = 7)
     {
-        var sample = SensorReader.Read(computer, extended);
+        var sample = SensorReader.Read(computer, extended, groups);
         long now = Environment.TickCount64;
-        bool refreshCpu = cpu.NeedsProbe(computer.IsCpuEnabled, sample.Cpu.HasValue, now);
-        bool refreshGpu = gpu.NeedsProbe(computer.IsGpuEnabled, sample.Gpu.HasValue, now);
+        bool refreshCpu = (groups & 1) != 0 && cpu.NeedsProbe(computer.IsCpuEnabled, sample.Cpu.HasValue, now);
+        bool refreshGpu = (groups & 2) != 0 && gpu.NeedsProbe(computer.IsGpuEnabled, sample.Gpu.HasValue, now);
         // Re-enumerate only the affected group, preserving the other reading.
         // The next normal poll reads the new group. Never fabricate a sample.
         if (refreshCpu)
@@ -67,6 +67,7 @@ internal sealed class SensorRetry
     private int delay = 1000;
     private long due;
     internal bool Ready(long now) => now >= due;
+    internal bool ProbeDue(long now) => due != 0 && now >= due;
     internal void Failed(long now)
     {
         due = now + delay;
@@ -84,10 +85,10 @@ internal sealed class SensorRetry
         foreach (int ms in new[] { 1000, 2000, 4000, 8000, 16000, 30000, 30000 })
         {
             retry.Failed(now);
-            if (retry.Ready(now + ms - 1) || retry.LimitDelay(30000, now) != ms ||
+            if (retry.Ready(now + ms - 1) || retry.ProbeDue(now + ms - 1) || retry.LimitDelay(30000, now) != ms ||
                 retry.LimitDelay(Timeout.Infinite, now) != Timeout.Infinite) return false;
             now += ms;
-            if (!retry.Ready(now)) return false;
+            if (!retry.Ready(now) || !retry.ProbeDue(now)) return false;
         }
         retry.Reset();
         retry.Failed(now);

@@ -1560,7 +1560,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private void ReadSensors()
     {
         Computer? computer = null;
-        int activeMask = 0;
+        int activeGroups = 0, previousMask = 0;
+        SensorSnapshot raw = SensorSnapshot.Unavailable;
         bool firstPoll = true, firstReading = true;
         var localRetry = new SensorRetry();
         var recovery = new SensorRecovery();
@@ -1573,6 +1574,15 @@ internal sealed partial class TemperatureTray : ApplicationContext
         bool previousGaming = false;
         using var widgets = new WidgetFeed();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
+
+        void CloseLocal()
+        {
+            if (computer != null)
+                try { computer.Close(); } catch { }
+            computer = null;
+            activeGroups = 0;
+        }
+
         try
         {
             while (!stop.IsCancellationRequested)
@@ -1581,134 +1591,176 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
                 {
                     service.Reset();
-                    if (computer != null)
-                        try { computer.Close(); } catch { }
-                    computer = null;
-                    activeMask = 0;
+                    CloseLocal();
+                    raw = SensorSnapshot.Unavailable;
+                    previousMask = 0;
                     localRetry.Reset();
                     recovery = new SensorRecovery();
                     polling.Reset();
+                    sampler.Reset();
                 }
+
+                bool historyDemand = historyPollingDemand;
+                bool gaming = options.GamingLowResource && !options.Notify && !historyDemand &&
+                    IndicatorSampler.HasGamingMetrics(options.Indicators) && FullscreenActivity.IsActive();
+                if (gaming != previousGaming) { sampler.Reset(); previousGaming = gaming; }
+
+                // Eligibility is frozen before doing any driver I/O. If a
+                // different deadline passes during a slow read, its next
+                // iteration obtains fresh data instead of publishing old data.
+                long dueAt = Environment.TickCount64;
                 int requestedMask = Indicator.Mask(options.Indicators);
-                if (computer != null && requestedMask != activeMask)
+                int requestedGroups = requestedMask & 7;
+                if (requestedMask != previousMask)
                 {
-                    try { computer.Close(); } catch { }
-                    computer = null;
-                    activeMask = 0;
+                    if (requestedGroups == 0)
+                    {
+                        service.Reset();
+                        localRetry.Reset();
+                    }
+                    if (activeGroups != requestedGroups) CloseLocal();
+                    // Changing temperature-only/expanded mode does not unload
+                    // the same driver groups. Never retain readings for a
+                    // newly enabled or disabled sensor across that transition.
+                    raw = SensorSnapshot.Unavailable;
+                    sampler.Reset();
+                    polling.Reset();
+                    previousMask = requestedMask;
                 }
 
-                bool remote = service.TryRead(requestedMask, stop.Token, out var next);
-                if (stop.IsCancellationRequested) break;
-                if (remote)
+                int temperatureMask = (options.Indicators[0].Active ? 1 : 0) |
+                                      (options.Indicators[1].Active ? 2 : 0);
+                bool temperatureDue = sampler.IsDue(0, options.Indicators, dueAt) ||
+                                      sampler.IsDue(1, options.Indicators, dueAt);
+                int groups = sampler.DueHardware(options.Indicators, dueAt);
+                // The existing joint adaptive-temperature policy must see
+                // fresh readings from BOTH active temperature channels.
+                if (temperatureDue) groups |= temperatureMask;
+                if (requestedGroups != 0 && (localRetry.ProbeDue(dueAt) || service.ProbeDue(dueAt)))
+                    groups |= requestedGroups;
+
+                if (groups != 0)
                 {
-                    if (computer != null)
-                        try { computer.Close(); } catch { }
-                    computer = null;
-                    activeMask = 0;
-                    localRetry.Reset();
-                    cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
-                        ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
-                    Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
-                }
-                else if (requestedMask != 0)
-                {
-                    if (computer == null && localRetry.Ready(Environment.TickCount64))
+                    bool remote = service.TryRead(requestedMask, stop.Token, out var next);
+                    if (stop.IsCancellationRequested) break;
+                    if (remote)
                     {
-                        var candidate = new Computer
+                        CloseLocal();
+                        raw = next;
+                        localRetry.Reset();
+                        cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
+                            ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
+                        Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
+                    }
+                    else
+                    {
+                        if (computer == null && localRetry.Ready(Environment.TickCount64))
                         {
-                            IsCpuEnabled = (requestedMask & 1) != 0,
-                            IsGpuEnabled = (requestedMask & 2) != 0,
-                            IsStorageEnabled = (requestedMask & 4) != 0
-                        };
-                        try
-                        {
-                            candidate.Open();
-                            computer = candidate;
-                            activeMask = requestedMask;
-                            TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
+                            var candidate = new Computer
+                            {
+                                IsCpuEnabled = (requestedGroups & 1) != 0,
+                                IsGpuEnabled = (requestedGroups & 2) != 0,
+                                IsStorageEnabled = (requestedGroups & 4) != 0
+                            };
+                            try
+                            {
+                                candidate.Open();
+                                computer = candidate;
+                                activeGroups = requestedGroups;
+                                recovery = new SensorRecovery();
+                                // A newly opened backend has no valid cache.
+                                raw = SensorSnapshot.Unavailable;
+                                groups = requestedGroups;
+                                TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
+                            }
+                            catch (Exception error)
+                            {
+                                TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
+                                try { candidate.Close(); } catch { }
+                                raw = SensorSnapshot.Unavailable;
+                                localRetry.Failed(Environment.TickCount64);
+                            }
                         }
-                        catch (Exception error)
+
+                        if (computer != null)
                         {
-                            TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
-                            try { candidate.Close(); } catch { }
-                            localRetry.Failed(Environment.TickCount64);
+                            try
+                            {
+                                // For the local backend refresh only due groups;
+                                // the existing pipe protocol still requests all
+                                // configured hardware at each actual remote read.
+                                next = recovery.Read(computer, requestedMask >= 128, groups);
+                                raw = raw.MergeGroups(next, groups, requestedMask);
+                                localRetry.Reset();
+                                if ((groups & 1) != 0)
+                                {
+                                    cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
+                                        ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
+                                    Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
+                                    if (options.ShowCpu && !next.Cpu.HasValue &&
+                                        Environment.TickCount64 >= nextCpuDiagnostic)
+                                    {
+                                        TemperatureDiagnostics.Log(
+                                            "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
+                                        nextCpuDiagnostic = Environment.TickCount64 + 60000;
+                                    }
+                                }
+                                if ((groups & 2) != 0 && options.ShowGpu && !next.Gpu.HasValue &&
+                                    Environment.TickCount64 >= nextGpuDiagnostic)
+                                {
+                                    TemperatureDiagnostics.Log(
+                                        "GPU N/A: " + SensorReader.DescribeMissingGpu(computer));
+                                    nextGpuDiagnostic = Environment.TickCount64 + 60000;
+                                }
+                            }
+                            catch (Exception error)
+                            {
+                                TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
+                                CloseLocal();
+                                raw = SensorSnapshot.Unavailable;
+                                localRetry.Failed(Environment.TickCount64);
+                            }
+                        }
+                        else
+                        {
+                            // Do not substitute a stale remote sample after
+                            // a failed or disconnected sensor backend.
+                            raw = SensorSnapshot.Unavailable;
                         }
                     }
 
-                    if (computer != null)
+                    if (firstPoll)
                     {
-                        try
-                        {
-                            next = recovery.Read(computer, requestedMask >= 128);
-                            localRetry.Reset();
-                            if (options.ShowCpu && !next.Cpu.HasValue)
-                                cpuNoReadingCount = Math.Min(cpuNoReadingCount + 1, 3);
-                            else
-                                cpuNoReadingCount = 0;
-                            Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
-                            // Missing CPU sensors must never tear down a GPU
-                            // that is successfully reporting temperatures.
-                            // Continue polling until Windows grants sensor access.
-                            if (options.ShowCpu && !next.Cpu.HasValue &&
-                                Environment.TickCount64 >= nextCpuDiagnostic)
-                            {
-                                TemperatureDiagnostics.Log(
-                                    "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
-                                nextCpuDiagnostic = Environment.TickCount64 + 60000;
-                            }
-                            if (options.ShowGpu && !next.Gpu.HasValue &&
-                                Environment.TickCount64 >= nextGpuDiagnostic)
-                            {
-                                TemperatureDiagnostics.Log(
-                                    "GPU N/A: " + SensorReader.DescribeMissingGpu(computer));
-                                nextGpuDiagnostic = Environment.TickCount64 + 60000;
-                            }
-                        }
-                        catch (Exception error)
-                        {
-                            TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
-                            try { computer.Close(); } catch { }
-                            computer = null;
-                            activeMask = 0;
-                            localRetry.Failed(Environment.TickCount64);
-                        }
+                        ProfileStartup("first-poll");
+                        firstPoll = false;
+                    }
+                    if (firstReading && (raw.Cpu.HasValue || raw.Gpu.HasValue))
+                    {
+                        ProfileStartup("first-reading");
+                        firstReading = false;
                     }
                 }
-                else
+                else if (requestedGroups == 0)
                 {
-                    localRetry.Reset();
                     cpuNoReadingCount = 0;
                     Volatile.Write(ref missingCpuReadings, 0);
                 }
 
-                if (requestedMask != 0 && firstPoll)
-                {
-                    ProfileStartup("first-poll");
-                    firstPoll = false;
-                }
-                if (firstReading && (next.Cpu.HasValue || next.Gpu.HasValue))
-                {
-                    ProfileStartup("first-reading");
-                    firstReading = false;
-                }
                 long now = Environment.TickCount64;
-                int temperatureMask = (options.Indicators[0].Active ? 1 : 0) | (options.Indicators[1].Active ? 2 : 0);
-                int adaptiveDelay = polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
-                    historyPollingDemand, temperatureMask, options.WarningThreshold, next.Cpu, next.Gpu, now);
-                // Only throttle optional indicator publishing. Temperatures, warnings,
-                // and open live graphs retain their normal cadence.
-                bool gaming = options.GamingLowResource && !options.Notify && !historyPollingDemand &&
-                    IndicatorSampler.HasGamingMetrics(options.Indicators) && FullscreenActivity.IsActive();
-                if (gaming != previousGaming) { sampler.Reset(); previousGaming = gaming; }
-                next = sampler.Publish(options, next, now, adaptiveDelay, out int delay, gaming);
+                // Do not count cached temperatures as additional stability
+                // samples when only RAM, traffic or another metric is due.
+                int adaptiveDelay = temperatureDue
+                    ? polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
+                        historyDemand, temperatureMask, options.WarningThreshold, raw.Cpu, raw.Gpu, now)
+                    : Timeout.Infinite;
+                var published = sampler.Publish(options, raw, now, adaptiveDelay, out int delay, gaming, dueAt);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
-                widgets.Publish(options.Indicators, next, now);
-                Volatile.Write(ref latest, next);
+                widgets.Publish(options.Indicators, published, now);
+                Volatile.Write(ref latest, published);
                 QueueDisplayRefresh();
                 int wake = WaitHandle.WaitAny(waits, delay);
                 if (wake == 0) break;
                 if (wake == 1) { polling.Reset(); sampler.Reset(); } // settings, viewer, or driver change
-
             }
         }
         catch (Exception error)
@@ -1717,8 +1769,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         }
         finally
         {
-            if (computer != null)
-                try { computer.Close(); } catch { }
+            CloseLocal();
         }
     }
 

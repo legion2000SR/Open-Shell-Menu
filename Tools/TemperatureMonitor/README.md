@@ -151,6 +151,19 @@ LibreHardwareMonitorLib 0.9.6. No separate LibreHardwareMonitor desktop
 program or HWiNFO installation is needed. The experimental HAWK backend
 was rolled back because it caused CPU and GPU readings to become unavailable.
 The sensor worker does not block Explorer and sensors close when disabled.
+
+Hardware sampling follows the earliest due driver-backed indicator rather
+than the fastest RAM or network indicator. Local CPU, GPU and storage groups
+are refreshed independently; the paired adaptive temperature policy reads
+both enabled temperature channels together when either is due. The optional
+service retains the existing compatible pipe message and performs a remote
+read only when hardware is due or recovery is required. It can share identical
+concurrent requests within 200 ms. Cached values are not counted as new
+thermal stability samples; warnings, graph demand and recovery remain active.
+The sensor reader traverses the hardware hierarchy once per temperature
+selection and reuses sensor arrays for load, power and memory reads. No new
+thread, native driver, background process or elevated privilege is introduced.
+
 CPU hardware readings may require the separate **system-level PawnIO
 driver**, not another desktop monitor application. The LegionShell installer
 includes a copy of the official signed PawnIO 2.2.0 setup as a dormant

@@ -54,7 +54,8 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
 
     internal static bool Verify()
     {
-        if (Mask(Defaults) != 3 || Defaults.Skip(2).Any(d => d.Enabled)) return false;
+        if (Mask(Defaults) != 3 || Defaults.Skip(2).Any(d => d.Enabled) ||
+            !IndicatorSampler.VerifyScheduling()) return false;
         for (int i = 0; i < Defaults.Length; i++)
             if (IndicatorSampler.GamingPeriod(i, 2000, true) != (i is >= 2 and <= 9 ? 5000 : 2000) ||
                 IndicatorSampler.GamingPeriod(i, 10000, true) != 10000 ||
@@ -80,6 +81,17 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
         if (Encode(sample, bytes, 3) != 8 || Decode(bytes, 3).At(6) != null ||
             Encode(sample, bytes, 135) != bytes.Length) return false;
         var copy = Decode(bytes, 135);
+        // A CPU-only read must not clear the GPU or drive or publish
+        // the old CPU temperature after an actual missing reading.
+        var oldMetrics = new float?[Defaults.Length];
+        oldMetrics[2] = 25; oldMetrics[3] = 75; oldMetrics[11] = 42;
+        var old = new SensorSnapshot(50, 65, "old CPU", "old GPU") { Metrics = oldMetrics };
+        var freshMetrics = new float?[Defaults.Length]; freshMetrics[2] = 30;
+        var fresh = new SensorSnapshot(null, null, "new CPU", "GPU") { Metrics = freshMetrics };
+        var merged = old.MergeGroups(fresh, 1, 135);
+        if (merged.Cpu != null || merged.Gpu != 65 || merged.CpuName != "new CPU" ||
+            merged.GpuName != "old GPU" || merged.At(2) != 30 || merged.At(3) != 75 || merged.At(11) != 42 ||
+            old.MergeGroups(fresh, 7, 135) != fresh || old.MergeGroups(fresh, 1, 3).Metrics != null) return false;
         var history = new TemperatureHistory(true);
         history.Record(0, copy.At(6), copy.At(10), 1000);
         return copy.Cpu == 51 && copy.Gpu == null && history.Snapshot(0)[0].Gpu == 1750 &&
