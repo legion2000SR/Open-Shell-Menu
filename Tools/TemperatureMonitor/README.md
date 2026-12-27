@@ -153,7 +153,7 @@ size, and the existing warning-colour threshold still applies.
 ## Architecture
 
 The sensor helper runs out of process using bundled
-LibreHardwareMonitorLib 0.9.6. No separate LibreHardwareMonitor desktop
+LibreHardwareMonitorLib 0.9.7-pre722 (pinned prerelease for CPU sensor compatibility testing). No separate LibreHardwareMonitor desktop
 program or HWiNFO installation is needed. The experimental HAWK backend
 was rolled back because it caused CPU and GPU readings to become unavailable.
 The sensor worker does not block Explorer and sensors close when disabled.

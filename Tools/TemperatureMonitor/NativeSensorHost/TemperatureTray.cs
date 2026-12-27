@@ -1570,6 +1570,11 @@ internal sealed partial class TemperatureTray : ApplicationContext
         using var service = new SensorServiceClient();
         var source = new SensorSourcePolicy(isElevated);
         bool serviceActive = false;
+        var library = typeof(Computer).Assembly;
+        var libraryVersion = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(library)
+            ?.InformationalVersion ?? library.GetName().Version?.ToString() ?? "unknown";
+        TemperatureDiagnostics.Log($"Hardware sensor library: {libraryVersion}.");
         TemperatureDiagnostics.Log(isElevated
             ? "Sensor selection: elevated direct hardware access first."
             : "Sensor selection: on-demand sensor service first.");

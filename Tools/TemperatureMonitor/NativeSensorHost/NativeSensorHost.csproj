@@ -23,7 +23,9 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
-    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
-    <PackageReference Include="System.Management" Version="10.0.2" />
+    <!-- Pin the hardware library version for the CPU sensor compatibility test.
+         Keep System.Management at the transitive minimum required by this build. -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre722" />
+    <PackageReference Include="System.Management" Version="10.0.10" />
   </ItemGroup>
 </Project>
