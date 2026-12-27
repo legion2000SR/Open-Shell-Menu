@@ -179,6 +179,7 @@ internal sealed class TemperatureGraphs : Control
     }
     private Indicator First => options.Indicators[group * 2];
     private Indicator Second => options.Indicators[group * 2 + 1];
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal int Minutes { get; set; } = 5;
     internal bool LiveTraffic => group == 4 && Minutes == 1;
     internal readonly TemperatureHistory Traffic = new(true, 61);
