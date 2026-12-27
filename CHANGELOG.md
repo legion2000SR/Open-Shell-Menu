@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### CPU temperature recovery
+
+- Fix elevated sensor helpers continuing to prioritise the optional service even when its CPU reading is unavailable. Explicit administrator mode now tries direct hardware access first, with service fallback after a local backend exception. Normal non-elevated monitoring remains service-first.
+- Offer the existing one-time CPU sensor elevation recovery when PawnIO is installed even if the optional service is installed. Log provider selection and rate-limited missing temperatures, including service responses with no CPU value, without changing polling intervals or installing additional drivers. Include regression checks for the provider-selection policy.
+
 ## v0.0.17 beta — Detailed hardware information and low-resource mode (26 December 2026)
 
 [Release notes](docs/releases/v0.0.17.md) · [Changes since v0.0.16](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.16...v0.0.17)

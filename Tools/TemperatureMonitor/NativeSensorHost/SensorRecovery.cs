@@ -95,3 +95,41 @@ internal sealed class SensorRetry
         return retry.LimitDelay(30000, now) == 1000;
     }
 }
+
+// Explicitly elevated helpers must actually attempt direct hardware access.
+// A service response can be transport-successful while containing no CPU
+// reading. Normal helpers remain service-first; a failed elevated local
+// backend can use that same fallback without oscillating on every poll.
+// Reset this preference after an explicit driver/backend reset or disabling
+// all hardware indicators. The existing retry schedule owns timing.
+internal sealed class SensorSourcePolicy
+{
+    private readonly bool elevated;
+    private bool directFailed;
+
+    internal SensorSourcePolicy(bool elevated) => this.elevated = elevated;
+    internal bool UseService => !elevated || directFailed;
+
+    internal bool DirectFailed()
+    {
+        if (!elevated || directFailed) return false;
+        directFailed = true;
+        return true;
+    }
+
+    internal void Reset() => directFailed = false;
+
+    internal static bool Verify()
+    {
+        var normal = new SensorSourcePolicy(false);
+        if (!normal.UseService || normal.DirectFailed()) return false;
+        normal.Reset();
+        if (!normal.UseService) return false;
+
+        var elevated = new SensorSourcePolicy(true);
+        if (elevated.UseService || !elevated.DirectFailed() ||
+            !elevated.UseService || elevated.DirectFailed()) return false;
+        elevated.Reset();
+        return !elevated.UseService && elevated.DirectFailed() && elevated.UseService;
+    }
+}

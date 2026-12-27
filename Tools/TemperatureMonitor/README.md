@@ -6,7 +6,7 @@ On x64, leave **Temperature Monitor** selected for the tray icons and Temperatur
 
 For unattended sensor access, select **Install on-demand sensor service** during setup or choose **Install Sensor Service...** on either icon and approve elevation. The service requires the default Program Files directory. For silent setup use `SENSOR_SERVICE=1`. To omit the monitor use `REMOVE=TemperatureMonitor`. The service is off by default on new installations.
 
-The manual-start **LegionShellSensors** service runs as Local System. Local interactive users can start it and request CPU and GPU readings. The tray keeps the existing refresh policy and history. Disabling monitoring or hiding both sensors releases that session. The service stops about one second after the last connection closes. A failed connection falls back to local readings and retries. A missing reading can still require the separate PawnIO driver.
+The manual-start **LegionShellSensors** service runs as Local System. Local interactive users can start it and request CPU and GPU readings. The tray keeps the existing refresh policy and history. Disabling monitoring or hiding both sensors releases that session. The service stops about one second after the last connection closes. A failed connection falls back to local readings and retries. An explicitly elevated temperature helper uses direct hardware access first, even if this service is installed; if the local backend throws an exception, the existing service fallback is available. A missing reading can still require the separate PawnIO driver. The tray logs the selected provider and missing readings at most once per minute during steady-state use of a provider, so a successful pipe response with no temperature is distinguishable from a local sensor failure.
 
 The Start menu watches the ordinary tray process for abnormal exits and retries up to three times in quick succession. Installer shutdown and elevation handoff do not trigger recovery. The older elevated logon task skips tray startup while the service is installed. Removing the service restores the old behaviour at the next sign-in. To remove it manually, right-click either icon and choose **Uninstall Sensor Service...**.
 
@@ -232,8 +232,11 @@ records startup, mutex handoff, effective settings and UI errors.
 If CPU still shows N/A after PawnIO is installed, low-level access may
 require an elevated sensor process or CPU-specific support. The driver is
 not configured for unrestricted non-administrator access. A successful
-build or driver installation does **not** establish that your Intel Core Ultra
-9 285K temperatures are available, and we never invent temperatures.
+build or driver installation does **not** establish that CPU temperatures are
+available, and we never invent temperatures. Use **Run temperature monitor as
+administrator...** to try the direct backend without uninstalling the optional
+service. If CPU temperatures remain missing, collect the fresh local log to
+identify the provider and, for direct access, the detected CPU sensors.
 
 PawnIO is a shared Windows system driver. Uninstalling LegionShell removes
 its bundled copy of the driver setup but does not automatically uninstall

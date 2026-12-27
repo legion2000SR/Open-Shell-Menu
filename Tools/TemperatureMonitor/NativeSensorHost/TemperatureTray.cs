@@ -651,7 +651,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             }
             else if (!elevationOfferAttempted && !elevationPromptOpen &&
                 !isElevated && !settings.ElevationAutoOfferDismissed &&
-                !settings.ElevatedStartupEnabled && !SensorServiceSetup.Installed &&
+                !settings.ElevatedStartupEnabled &&
                 PawnIoDriverSetup.IsCompatibleInstalled())
             {
                 elevationOfferAttempted = true;
@@ -1441,10 +1441,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
         try
         {
             var choice = MessageBox.Show(
-                "The PawnIO driver is installed, but the CPU temperature is not " +
-                "available to the normal Open-Shell sensor process.\n\n" +
-                "Run only the temperature monitor as administrator? Windows " +
-                "will request UAC approval. Open-Shell and Explorer remain " +
+                "CPU temperature is unavailable through the current sensor backend.\n\n" +
+                "Run only the temperature monitor as administrator to try direct hardware access? Windows " +
+                "will request UAC approval. LegionShell and Explorer remain " +
                 "non-administrator processes.\n\n" +
                 "You will need to approve this again after signing in. " +
                 "Choosing No keeps GPU monitoring running.",
@@ -1569,6 +1568,11 @@ internal sealed partial class TemperatureTray : ApplicationContext
         long nextGpuDiagnostic = 0;
         int cpuNoReadingCount = 0;
         using var service = new SensorServiceClient();
+        var source = new SensorSourcePolicy(isElevated);
+        bool serviceActive = false;
+        TemperatureDiagnostics.Log(isElevated
+            ? "Sensor selection: elevated direct hardware access first."
+            : "Sensor selection: on-demand sensor service first.");
         var polling = new AdaptiveTemperaturePolling();
         var sampler = new IndicatorSampler();
         bool previousGaming = false;
@@ -1583,6 +1587,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
             activeGroups = 0;
         }
 
+        void AllowServiceFallback()
+        {
+            if (source.DirectFailed())
+                TemperatureDiagnostics.Log("Elevated local backend failed; allowing sensor service fallback.");
+        }
+
         try
         {
             while (!stop.IsCancellationRequested)
@@ -1591,6 +1601,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
                 {
                     service.Reset();
+                    source.Reset();
+                    serviceActive = false;
+                    nextCpuDiagnostic = nextGpuDiagnostic = 0;
                     CloseLocal();
                     raw = SensorSnapshot.Unavailable;
                     previousMask = 0;
@@ -1616,6 +1629,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     if (requestedGroups == 0)
                     {
                         service.Reset();
+                        source.Reset();
+                        serviceActive = false;
                         localRetry.Reset();
                     }
                     if (activeGroups != requestedGroups) CloseLocal();
@@ -1623,6 +1638,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     // the same driver groups. Never retain readings for a
                     // newly enabled or disabled sensor across that transition.
                     raw = SensorSnapshot.Unavailable;
+                    nextCpuDiagnostic = nextGpuDiagnostic = 0;
                     sampler.Reset();
                     polling.Reset();
                     previousMask = requestedMask;
@@ -1641,20 +1657,45 @@ internal sealed partial class TemperatureTray : ApplicationContext
 
                 if (groups != 0)
                 {
-                    bool remote = service.TryRead(requestedMask, stop.Token, out var next);
+                    SensorSnapshot next = SensorSnapshot.Unavailable;
+                    bool remote = source.UseService && service.TryRead(requestedMask, stop.Token, out next);
                     if (stop.IsCancellationRequested) break;
                     if (remote)
                     {
-                        if (computer != null) polling.Reset(); // different sensor provider
+                        if (!serviceActive)
+                        {
+                            serviceActive = true;
+                            polling.Reset();
+                            nextCpuDiagnostic = nextGpuDiagnostic = 0;
+                            TemperatureDiagnostics.Log("Using on-demand sensor service (LegionShellSensors).");
+                        }
                         CloseLocal();
                         raw = next;
                         localRetry.Reset();
                         cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
                             ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
                         Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
+                        long sampledAt = Environment.TickCount64;
+                        if ((temperatureMask & 1) != 0 && !next.Cpu.HasValue && sampledAt >= nextCpuDiagnostic)
+                        {
+                            TemperatureDiagnostics.Log("CPU N/A: sensor service returned no temperature. " +
+                                $"GPU reading available={next.Gpu.HasValue}, elevated helper={isElevated}.");
+                            nextCpuDiagnostic = sampledAt + 60000;
+                        }
+                        if ((temperatureMask & 2) != 0 && !next.Gpu.HasValue && sampledAt >= nextGpuDiagnostic)
+                        {
+                            TemperatureDiagnostics.Log("GPU N/A: sensor service returned no temperature.");
+                            nextGpuDiagnostic = sampledAt + 60000;
+                        }
                     }
                     else
                     {
+                        if (serviceActive)
+                        {
+                            serviceActive = false;
+                            nextCpuDiagnostic = nextGpuDiagnostic = 0;
+                            polling.Reset();
+                        }
                         if (computer == null && localRetry.Ready(Environment.TickCount64))
                         {
                             var candidate = new Computer
@@ -1673,11 +1714,13 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                 raw = SensorSnapshot.Unavailable;
                                 polling.Reset();
                                 groups = requestedGroups;
-                                TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
+                                TemperatureDiagnostics.Log(
+                                    $"LibreHardwareMonitor sensor backend opened (elevated={isElevated}, groups={requestedGroups}).");
                             }
                             catch (Exception error)
                             {
                                 TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
+                                AllowServiceFallback();
                                 try { candidate.Close(); } catch { }
                                 raw = SensorSnapshot.Unavailable;
                                 polling.Reset();
@@ -1700,7 +1743,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                     cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
                                         ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
                                     Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
-                                    if (options.ShowCpu && !next.Cpu.HasValue &&
+                                    if ((temperatureMask & 1) != 0 && !next.Cpu.HasValue &&
                                         Environment.TickCount64 >= nextCpuDiagnostic)
                                     {
                                         TemperatureDiagnostics.Log(
@@ -1708,7 +1751,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                         nextCpuDiagnostic = Environment.TickCount64 + 60000;
                                     }
                                 }
-                                if ((groups & 2) != 0 && options.ShowGpu && !next.Gpu.HasValue &&
+                                if ((groups & temperatureMask & 2) != 0 && !next.Gpu.HasValue &&
                                     Environment.TickCount64 >= nextGpuDiagnostic)
                                 {
                                     TemperatureDiagnostics.Log(
@@ -1719,6 +1762,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                             catch (Exception error)
                             {
                                 TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
+                                AllowServiceFallback();
                                 CloseLocal();
                                 raw = SensorSnapshot.Unavailable;
                                 polling.Reset();
