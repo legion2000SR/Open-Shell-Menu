@@ -111,9 +111,9 @@
 				<ComponentRef Id="MenuSettingsLink" />
 			</Feature>
 			<?if $(var.x64)=1 ?>
-			<Feature Id="TemperatureMonitor" Level="1" Title="Hardware Monitor" AllowAdvertise="no" Description="Optional hardware indicators, history and optional PawnIO setup. System Information works without this feature.">
+			<Feature Id="TemperatureMonitor" Level="1" Title="Hardware Monitor" AllowAdvertise="no" Description="Optional hardware indicators and history using portable HAWK. System Information works without this feature.">
 				<Condition Level="2">PREVIOUSVERSIONSINSTALLED AND HAD_SENSOR_OPTIONS AND NOT HAD_MONITOR</Condition>
-				<ComponentRef Id="PawnIoSetup" />
+				<ComponentRef Id="HardwareMonitorRegistration" />
 			</Feature>
 			<?endif ?>
 			<Feature Id="Update" Level="1" Title="!(loc.UpdateTitle)" ConfigurableDirectory="APPLICATIONFOLDER" AllowAdvertise="no" Description="!(loc.UpdateDesc)">
@@ -441,11 +441,10 @@
 			<Component Id="NativeSensorHost.exe" Guid="C14263F4-0EC0-4972-8C64-DF20715DB8AC" Win64="yes" DiskId="2">
 				<File Id="NativeSensorHost.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\NativeSensorHost.exe" Vital="yes" />
 			</Component>
-			<!-- Official PawnIO driver setup is only a staged payload.
-			     The program asks for permission before any driver installation. -->
-			<Component Id="PawnIoSetup" Guid="A3D0E10B-7788-4A9B-943F-64391BCE72F1" Win64="yes" DiskId="2">
-				<File Id="PawnIoSetupFile" Name="PawnIO_setup.exe" KeyPath="yes" Checksum="yes" Source="Output\x64\PawnIO_setup.exe" Vital="yes" />
-				<RegistryValue Root="HKLM" Key="Software\OpenShell\OpenShell" Name="TemperatureMonitorInstalled" Type="integer" Value="1" />
+			<!-- The monitor feature has its own registry key path, independent of
+			     the shared helper and no longer carries a separate driver installer. -->
+			<Component Id="HardwareMonitorRegistration" Guid="AFD30A13-B0F4-4727-8AF8-90F05AC8AC68" Win64="yes">
+				<RegistryValue Root="HKLM" Key="Software\OpenShell\OpenShell" Name="TemperatureMonitorInstalled" Type="integer" Value="1" KeyPath="yes" />
 				<ServiceControl Id="ControlSensors" Name="LegionShellSensors" Stop="both" Remove="uninstall" Wait="yes" />
 			</Component>
 			<Component Id="StartMenu.exe" Guid="F74C0FF3-A8C0-4B6E-AFD2-F9467DE4D90B" Win64="yes" DiskId="2">

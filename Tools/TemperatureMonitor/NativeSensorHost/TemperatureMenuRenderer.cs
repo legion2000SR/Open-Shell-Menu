@@ -209,7 +209,7 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
             "Show Window" => "\uE8A7",
             "Restore missing CPU icon" => "\uE7A7",
             "Refresh temperature tray icons" => "\uE72C",
-            "Set up CPU sensor access (PawnIO)..." or
+            "Retry HAWK sensor access" or
             "Run as Administrator" => "\uEA18",
             "System Information..." => "\uE946",
             "Temperature History..." or "Performance History..." => "\uE9D9",

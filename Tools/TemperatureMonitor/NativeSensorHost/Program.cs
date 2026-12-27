@@ -81,14 +81,28 @@ if (startupCommandIndex >= 0)
     return;
 }
 
-// An installer smoke check: validates the staged official driver payload
-// without touching any device, launching a driver or requesting elevation.
-if (args.Contains("--verify-pawnio-payload", StringComparer.OrdinalIgnoreCase))
+// Verify the portable driver payload without starting a hardware session.
+if (args.Contains("--verify-hawk-payload", StringComparer.OrdinalIgnoreCase))
 {
-    bool verified = PawnIoDriverSetup.VerifyPackagedInstaller(out string detail);
-    if (!verified)
-        TemperatureDiagnostics.Log("Bundled driver verification failed: " + detail);
+    bool verified = HawkSensorBackend.Verify();
+    TemperatureDiagnostics.Log("Embedded HAWK driver verification: " + (verified ? "passed" : "FAILED"));
     Environment.ExitCode = verified ? 0 : 1;
+    return;
+}
+
+// Exercise the real published sensor session before the installer is built.
+// CI checks that Open/Read/Close do not throw; a VM need not report temperatures.
+if (args.Contains("--verify-hawk-session", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        Environment.ExitCode = HawkSensorBackend.VerifySession() ? 0 : 1;
+    }
+    catch (Exception error)
+    {
+        TemperatureDiagnostics.Log("HAWK session self-check failed: " + error);
+        Environment.ExitCode = 1;
+    }
     return;
 }
 

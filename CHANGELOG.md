@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Portable HAWK hardware monitoring
+
+- Build #515 exposed a hardware-session ArgumentNullException both in the elevated tray and the sensor service. Target the modern .NET 10 Windows runtime supported by the pinned upstream HAWK library and its dependencies (the prior .NET 8 package combination produced unsupported-framework warnings). Add real CPU-only, GPU-only and combined session open/read/close regression checks before packaging, and record full exception details locally in both providers. Hardware compatibility remains unconfirmed.
+
+- Replace LegionShell's separate PawnIO installer and repair workflow with the embedded portable HAWK driver (LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1). Explicitly use HAWK for the tray, optional service and old diagnostic modes; there is no automatic driver fallback.
+- Keep the same isolated elevation and service settings, adaptive polling, history and low-resource behaviour. The last sensor session closes on disable or disconnect; the upstream driver manages kernel-service cleanup. Add a manual retry under Monitor Options and rate-limited backend diagnostics.
+- Remove the old driver setup payload from new MSI builds; preserve the optional monitor registry feature and service controls. Upgrade smoke tests check that the obsolete payload is gone. Existing shared PawnIO installations are not modified.
+- Verify the embedded HAWK PE resource in the self-contained helper and the driver's Authenticode signature in CI. Real hardware testing remains necessary: an earlier HAWK experiment had missing temperatures, and build #514 recovered this user's older Intel CPU via a PawnIO reinstall.
+
+### CPU temperature recovery
+
+- Retain the service/direct-provider selection fix: the explicitly elevated sensor helper attempts direct hardware access first, using the service only after a local exception. Normal helpers remain service-first.
+- Preserve the one-time isolated CPU elevation offer and rate-limited diagnostics of missing readings, now for HAWK rather than the retired separate driver installer.
+
 ## v0.0.17 beta — Detailed hardware information and low-resource mode (26 December 2026)
 
 [Release notes](docs/releases/v0.0.17.md) · [Changes since v0.0.16](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.16...v0.0.17)

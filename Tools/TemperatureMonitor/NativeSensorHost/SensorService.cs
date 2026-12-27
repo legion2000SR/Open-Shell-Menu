@@ -88,7 +88,7 @@ internal sealed class SensorService : ServiceBase
         catch (Exception error)
         {
             ExitCode = error.HResult;
-            System.Diagnostics.Trace.WriteLine(error);
+            TemperatureDiagnostics.Log("HAWK service listener failed: " + error);
         }
         finally
         {
@@ -138,7 +138,7 @@ internal sealed class SensorService : ServiceBase
             {
                 CloseComputer();
                 computer = new Computer { IsCpuEnabled = (mask & 1) != 0, IsGpuEnabled = (mask & 2) != 0, IsStorageEnabled = (mask & 4) != 0 };
-                computer.Open();
+                HawkSensorBackend.Open(computer);
                 activeGroups = groups;
                 recovery = new SensorRecovery();
             }
@@ -153,7 +153,12 @@ internal sealed class SensorService : ServiceBase
             cachedAt = Environment.TickCount64;
             return sample;
         }
-        catch { CloseComputer(); throw; }
+        catch (Exception error)
+        {
+            TemperatureDiagnostics.Log("HAWK service sensor session failed: " + error);
+            CloseComputer();
+            throw;
+        }
     }
 
     private void CloseComputer()

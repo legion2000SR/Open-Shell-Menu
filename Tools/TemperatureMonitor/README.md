@@ -2,11 +2,11 @@
 
 ## Optional installation and service
 
-On x64, leave **Temperature Monitor** selected for the tray icons and Temperature History. Removing this feature also removes the bundled PawnIO installer and the LegionShell sensor service. An independently installed PawnIO driver is left alone. System Information uses the shared helper and remains available.
+On x64, leave **Temperature Monitor** selected for the tray icons and Temperature History. Removing this feature also removes the LegionShell sensor service. The shared helper includes portable HAWK; it does not load that driver without hardware demand. An independently installed legacy PawnIO driver is left alone. System Information uses the shared helper and remains available.
 
 For unattended sensor access, select **Install on-demand sensor service** during setup or choose **Install Sensor Service...** on either icon and approve elevation. The service requires the default Program Files directory. For silent setup use `SENSOR_SERVICE=1`. To omit the monitor use `REMOVE=TemperatureMonitor`. The service is off by default on new installations.
 
-The manual-start **LegionShellSensors** service runs as Local System. Local interactive users can start it and request CPU and GPU readings. The tray keeps the existing refresh policy and history. Disabling monitoring or hiding both sensors releases that session. The service stops about one second after the last connection closes. A failed connection falls back to local readings and retries. A missing reading can still require the separate PawnIO driver.
+The manual-start **LegionShellSensors** service runs as Local System. Local interactive users can start it and request CPU and GPU readings. The tray keeps the existing refresh policy and history. Disabling monitoring or hiding both sensors releases that session. The service stops about one second after the last connection closes. A failed connection falls back to local readings and retries. An explicitly elevated temperature helper uses direct hardware access first, even if this service is installed; if the local backend throws an exception, the existing service fallback is available. A missing CPU reading may still require administrator access or hardware support. Both service and local modes use HAWK. The tray logs the selected provider and missing readings at most once per minute during steady-state use of a provider, so a successful pipe response with no temperature is distinguishable from a local sensor failure.
 
 The Start menu watches the ordinary tray process for abnormal exits and retries up to three times in quick succession. Installer shutdown and elevation handoff do not trigger recovery. The older elevated logon task skips tray startup while the service is installed. Removing the service restores the old behaviour at the next sign-in. To remove it manually, right-click either icon and choose **Uninstall Sensor Service...**.
 
@@ -32,7 +32,7 @@ If **Show CPU temperature** is not checked or the CPU icon is entirely absent, s
 
 If checked but missing, choose **Refresh temperature tray icons** in the same menu. This re-registers both icons without restarting Explorer, changing device settings, or resetting the sensor driver. On Windows 11, open the hidden-icons (up-arrow) overflow and, if necessary, **Settings → Personalization → Taskbar → Other system tray icons** to pin the CPU icon. Applications cannot reliably override Windows' per-icon visibility choice.
 
-An icon showing `--` means it is present but no CPU temperature can be read. Open **Set up CPU sensor access (PawnIO)...** or **Run temperature monitor as administrator...** as needed. The local log at `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` records startup `ShowCpu` and `ShowGpu` settings, and reports missing CPU sensor names. No hardware details are uploaded.
+An icon showing `--` means it is present but no CPU temperature can be read. Use **Monitor Options → Retry HAWK sensor access** or **Run as Administrator** as needed. The local log at `%LOCALAPPDATA%\\OpenShell\\TemperatureMonitor.log` records startup `ShowCpu` and `ShowGpu` settings, and reports missing CPU sensor names. No hardware details are uploaded.
 
 For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Windows. It simulates missing readings and checks that both icons and manual recovery work without accessing real sensors.
 
@@ -40,7 +40,7 @@ For regression testing, run `NativeSensorHost.exe --verify-tray-icons` on Window
 
 The CPU/GPU tray menu's **System Information...** action now waits for the menu to close before displaying the window. If Windows initially places the window behind Explorer, it is momentarily raised to the foreground, then returns to normal window stacking. No second click should be required.
 
-When the CPU/GPU temperature helper runs with administrator privileges to access PawnIO but the Start menu is unelevated, the two processes can still communicate using a dedicated **same-user, medium-integrity event**. The event can only request the read-only System Information window; it provides no ability to read sensors or elevate the Start menu. If that event cannot be used, the Start menu safely launches the normal standalone viewer instead.
+When the CPU/GPU temperature helper runs with administrator privileges to access HAWK but the Start menu is unelevated, the two processes can still communicate using a dedicated **same-user, medium-integrity event**. The event can only request the read-only System Information window; it provides no ability to read sensors or elevate the Start menu. If that event cannot be used, the Start menu safely launches the normal standalone viewer instead.
 
 The Windows verification command `NativeSensorHost.exe --verify-tray-menu` now tests each menu action from **one** click, waits for its intentionally deferred display, and signals the per-session event through the same `OpenEvent` API used by the native Start menu.
 
@@ -123,18 +123,13 @@ size, and the existing warning-colour threshold still applies.
   or right-click the LegionShell Start button and check
   "Show CPU/GPU temperatures". Both controls read the same saved setting.
 - After three successful hardware polls with CPU temperature still N/A,
-  LegionShell offers to install the **official PawnIO 2.2.0 driver** once.
-  The prompt appears only after tray icons and monitoring have started;
-  it does not install anything unless you choose Yes and approve Windows UAC.
-- If you decline, the prompt is not repeated on subsequent logins. You can
-  still choose **Set up CPU sensor access (PawnIO)...** when right-clicking
-  either temperature tray icon to retry. This is a system driver, not a
-  second desktop monitoring program. The working GPU reader is unchanged.
+  LegionShell can offer to elevate only the standalone sensor helper once.
+  There is no separate driver setup; HAWK is already embedded.
+- If you decline the elevation prompt, it is not repeated at later sign-ins.
+  Use **Run as Administrator** for a one-session retry or **Monitor Options →
+  Retry HAWK sensor access** to reopen the current backend. StartMenu.exe
+  and Explorer remain non-administrator.
 
-- If PawnIO is already installed but CPU readings are N/A until you run
-  the monitor as administrator, choose **Run temperature monitor as
-  administrator...** from the icon menu for a one-session solution.
-  StartMenu.exe and Explorer remain non-administrator.
 - As an alternative to the service, enable **Run temperature
   monitor as administrator at sign-in** in LegionShell Settings ->
   Temperature Monitor. An explicit in-app warning and one-time Windows UAC
@@ -143,7 +138,7 @@ size, and the existing warning-colour threshold still applies.
   in the current interactive sign-in session. Later sign-ins need no new UAC
   approval. The task requires an administrator Windows account and the
   helper must be installed under protected Program Files. No separate
-  application, service, script or globally relaxed PawnIO driver ACLs.
+  application, service, script or globally relaxed driver ACLs.
 - Unchecking the setting removes the scheduled task after Windows UAC
   approval; this applies at the next sign-in. **Disable automatic elevated
   startup before uninstalling Open-Shell**, so the per-user scheduled task
@@ -153,9 +148,12 @@ size, and the existing warning-colour threshold still applies.
 ## Architecture
 
 The sensor helper runs out of process using bundled
-LibreHardwareMonitorLib 0.9.6. No separate LibreHardwareMonitor desktop
-program or HWiNFO installation is needed. The experimental HAWK backend
-was rolled back because it caused CPU and GPU readings to become unavailable.
+LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1, targeting the self-contained .NET 10 Windows runtime. Build #515 failed at session initialization under .NET 8; CI now verifies that the published host can open, read and close CPU-only, GPU-only and combined sessions before packaging. This does not establish actual hardware temperature availability.
+All direct, service and diagnostic sensor sessions explicitly select HAWK.
+No separate LibreHardwareMonitor desktop program, PawnIO installation or
+HWiNFO installation is needed. A previous HAWK experiment was rolled back
+because some readings were missing; this newer implementation requires
+validation on real Intel and AMD systems before release.
 The sensor worker does not block Explorer and sensors close when disabled.
 
 Hardware sampling follows the earliest due driver-backed indicator rather
@@ -170,15 +168,15 @@ The sensor reader traverses the hardware hierarchy once per temperature
 selection and reuses sensor arrays for load, power and memory reads. No new
 thread, native driver, background process or elevated privilege is introduced.
 
-CPU hardware readings may require the separate **system-level PawnIO
-driver**, not another desktop monitor application. The LegionShell installer
-includes a copy of the official signed PawnIO 2.2.0 setup as a dormant
-file in the existing Open-Shell installation folder. No driver is installed until the
-user explicitly chooses Yes in LegionShell and approves Windows UAC.
-The bundled setup is verified against the upstream SHA-256 checksum
-`1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032`.
-This permits offline consent after LegionShell has been installed.
-LegionShell does not disable Windows security features to gain access.
+HAWK is a portable, signed kernel driver embedded in BlackSharp.Driver.
+The upstream library manages extraction, integrity validation, demand-start
+registration and cleanup when the last client closes. Loading a kernel driver
+still requires appropriate Windows privileges; ordinary tray access can use
+the optional on-demand LegionShell sensor service or explicitly elevated
+helper. LegionShell does not disable Windows security features to gain
+access. RAM/network-only monitoring and inventory do not open hardware
+sessions. The upstream library contains other unused backends; LegionShell
+does not select them or ship a separate PawnIO installer.
 
 CPU readings prefer CPU package/die sensors. If those names are absent,
 the reader tries documented CPU core names, then uses the highest actual
@@ -204,22 +202,19 @@ The old overlay and native taskbar child implementation are retained
 for manual diagnostics only; neither is launched during normal operation.
 The monitor and its installer integration were merged into `master` through
 PR #18 on 11 December 2026. CI builds do not establish hardware compatibility:
-verify temperatures, one-time driver consent, elevated logon startup and
+verify temperatures, one-time elevation consent, elevated logon startup and
 uninstallation on a Windows 11 desktop before treating the feature as
 production-ready.
 
 ## Troubleshooting CPU N/A
 
-If GPU temperature works but CPU shows N/A, the CPU may be detected
-without permission to read its hardware temperature registers. Choose the
-optional **Set up CPU sensor access (PawnIO)...** command in the tray menu
-to install the verified bundled driver after explicit consent and Windows UAC.
-If enabled, the one-time offer occurs only after three successful CPU sensor
-polls return no temperature. It is never triggered just because the backend
-failed to start, and it never starts the driver installer without approval.
-Declining silences the automatic offer on later logins; GPU monitoring continues.
-After success, LegionShell reopens sensors once. If the driver installer asks
-for a reboot, restart Windows before trying again.
+If GPU temperature works but CPU shows N/A, use **Monitor Options →
+Retry HAWK sensor access** to deliberately reopen the sensor session.
+If it is still missing, select **Run as Administrator** or use the optional
+on-demand sensor service. A valid signed driver and successful build do not
+guarantee readable CPU registers on a specific processor or Windows build.
+LegionShell logs the HAWK backend and missing sensor names locally;
+it never substitutes a fabricated reading or switches to another driver.
 
 If neither tray icon is visible immediately after a LegionShell upgrade,
 check that temperature monitoring is enabled in Settings or via the
@@ -229,21 +224,17 @@ Menu process during installation; the current helper waits for it to exit
 instead of silently giving up its only launch attempt. The log file below
 records startup, mutex handoff, effective settings and UI errors.
 
-If CPU still shows N/A after PawnIO is installed, low-level access may
-require an elevated sensor process or CPU-specific support. The driver is
-not configured for unrestricted non-administrator access. A successful
-build or driver installation does **not** establish that your Intel Core Ultra
-9 285K temperatures are available, and we never invent temperatures.
+If CPU still shows N/A after granting access, collect the local log and note
+whether the service or elevated direct backend was selected. Windows can
+reject hardware drivers due to compatibility or security policy; do not
+disable security features to force driver loading.
 
-PawnIO is a shared Windows system driver. Uninstalling LegionShell removes
-its bundled copy of the driver setup but does not automatically uninstall
-the system driver, since other programs may depend on it.
-
-The driver is from the official
-[PawnIO.Setup 2.2.0 release](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0).
-PawnIO is GPL-2.0-licensed software; see its
-[source code and license](https://github.com/namazso/PawnIO).
-LegionShell does not copy or modify Tray-Temps source code.
+Upgrades remove LegionShell's obsolete bundled driver setup file, but do
+not uninstall an independently installed PawnIO system driver, which other
+applications may depend on. HAWK is distributed through
+[BlackSharp.Driver](https://github.com/Blacktempel/BlackSharp.Driver)
+(MPL-2.0) and [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+(MPL-2.0). CI checks the signed driver resource without loading it.
 
 The helper now searches nested CPU hardware sensors and logs detected CPU
 hardware, sensor names, and values to

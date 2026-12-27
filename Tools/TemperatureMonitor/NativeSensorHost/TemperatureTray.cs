@@ -92,7 +92,6 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private readonly ToolStripMenuItem cpuItem;
     private readonly ToolStripMenuItem gpuItem;
     private readonly ToolStripMenuItem adaptiveItem;
-    private readonly ToolStripMenuItem pawnIoItem;
     private readonly ToolStripMenuItem elevateReaderItem;
     private readonly ToolStripMenuItem serviceItem = new();
     private bool configuringService;
@@ -116,9 +115,6 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private MonitorSettingsWatcher? optionsWatcher;
     private volatile bool exiting;
     internal bool InstallerShutdownReceived { get; private set; }
-    private bool driverSetupRunning;
-    private bool driverPromptOpen;
-    private bool autoPromptAttempted;
     private int missingCpuReadings;
     private int resetBackendRequested;
     private bool elevationOfferAttempted;
@@ -165,7 +161,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private static extern bool PostMessage(IntPtr window, uint message,
         UIntPtr wParam, IntPtr lParam);
 
-    // The sensor helper may run elevated for PawnIO while StartMenu/Explorer
+    // The sensor helper may run elevated for HAWK while StartMenu/Explorer
     // must remain unelevated. An event created with the elevated token's
     // default security descriptor can reject OpenEvent(EVENT_MODIFY_STATE)
     // from the Start menu, so the first click launches a second, cold EXE.
@@ -306,13 +302,11 @@ internal sealed partial class TemperatureTray : ApplicationContext
         cpuItem = new ToolStripMenuItem("Show CPU temperature");
         gpuItem = new ToolStripMenuItem("Show GPU temperature");
         adaptiveItem = new ToolStripMenuItem("Adaptive temperature polling");
-        pawnIoItem = new ToolStripMenuItem("Set up CPU sensor access (PawnIO)...");
         elevateReaderItem = new ToolStripMenuItem("Run as Administrator");
         enabledItem.Click += (_, _) => SaveSetting("EnableTemperatureMonitor", !settings.Enabled);
         cpuItem.Click += (_, _) => SaveSetting("TempShowCpu", !settings.ShowCpu);
         gpuItem.Click += (_, _) => SaveSetting("TempShowGpu", !settings.ShowGpu);
         adaptiveItem.Click += (_, _) => SaveSetting("TempAdaptivePolling", !settings.AdaptivePolling);
-        pawnIoItem.Click += async (_, _) => await OfferPawnIoSetupAsync();
         serviceItem.Click += async (_, _) => await ConfigureServiceAsync();
         RefreshServiceMenu();
         elevateReaderItem.Click += (_, _) => OfferElevatedSensorAccess(automatic: false);
@@ -323,7 +317,11 @@ internal sealed partial class TemperatureTray : ApplicationContext
             new ToolStripSeparator(), adaptiveItem,
             new ToolStripMenuItem("Restore missing CPU icon", null, (_, _) => RestoreCpuIcon()),
             new ToolStripMenuItem("Refresh temperature tray icons", null, (_, _) => RefreshTrayIcons()),
-            pawnIoItem
+            new ToolStripMenuItem("Retry HAWK sensor access", null, (_, _) =>
+            {
+                Interlocked.Exchange(ref resetBackendRequested, 1);
+                settingsChanged.Set();
+            })
         });
         menu.Items.AddRange(new ToolStripItem[]
         {
@@ -414,7 +412,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         // Shutdown signalling is independent from the hardware viewer.
         // The installer asks our current-session helper to exit gracefully
         // before replacing files. It works with an elevated helper without
-        // elevating Explorer or altering PawnIO's driver permissions.
+        // elevating Explorer or altering driver permissions.
         if (!verifyIconsOnly)
         {
             try
@@ -454,7 +452,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         }
 
     // CI inspects the REAL menu attached to both NotifyIcons, without
-        // reading sensors, showing tray icons, or requiring PawnIO permissions.
+        // reading sensors, showing tray icons, or requiring hardware-driver permissions.
         if (verifyMenuOnly || verifyIconsOnly)
         {
             sensorThread = new Thread(() => { });
@@ -634,30 +632,17 @@ internal sealed partial class TemperatureTray : ApplicationContext
         {
             _ = SynchronizeElevatedStartupAsync();
         }
-        // Only offer setup after three *successful hardware polls* with
-        // genuinely missing CPU temperatures. Never prompt at launch,
-        // never prompt for a failed hardware backend, and never restart
-        // GPU sensing just because CPU is missing.
+        // Offer isolated elevation once after confirmed missing CPU samples.
+        // HAWK is already embedded: there is no separate driver setup.
         if (settings.Enabled && settings.ShowCpu &&
-            Volatile.Read(ref missingCpuReadings) >= 3)
+            Volatile.Read(ref missingCpuReadings) >= 3 &&
+            !elevationOfferAttempted && !elevationPromptOpen &&
+            !isElevated && !settings.ElevationAutoOfferDismissed &&
+            !settings.ElevatedStartupEnabled)
         {
-            if (!autoPromptAttempted && !driverPromptOpen &&
-                !settings.PawnIoAutoOfferDismissed &&
-                !PawnIoDriverSetup.IsCompatibleInstalled())
-            {
-                autoPromptAttempted = true;
-                TemperatureDiagnostics.Log("CPU remained N/A; offering optional PawnIO setup.");
-                _ = OfferPawnIoSetupAsync(automatic: true);
-            }
-            else if (!elevationOfferAttempted && !elevationPromptOpen &&
-                !isElevated && !settings.ElevationAutoOfferDismissed &&
-                !settings.ElevatedStartupEnabled && !SensorServiceSetup.Installed &&
-                PawnIoDriverSetup.IsCompatibleInstalled())
-            {
-                elevationOfferAttempted = true;
-                TemperatureDiagnostics.Log("CPU N/A with PawnIO present: offering isolated sensor elevation.");
-                OfferElevatedSensorAccess(automatic: true);
-            }
+            elevationOfferAttempted = true;
+            TemperatureDiagnostics.Log("CPU N/A with HAWK: offering isolated sensor elevation.");
+            OfferElevatedSensorAccess(automatic: true);
         }
     }
 
@@ -1341,94 +1326,6 @@ internal sealed partial class TemperatureTray : ApplicationContext
         }
     }
 
-    private async Task OfferPawnIoSetupAsync(bool automatic = false)
-    {
-        if (exiting || driverSetupRunning || driverPromptOpen)
-            return;
-
-        // Protect against overlapping dialogs, including WinForms reentrancy
-        // while a message box is displayed. The GPU polling thread continues.
-        driverPromptOpen = true;
-        pawnIoItem.Enabled = false;
-        try
-        {
-            if (PawnIoDriverSetup.IsCompatibleInstalled())
-            {
-                if (!automatic)
-                    MessageBox.Show(
-                        "PawnIO is already installed. If CPU is still N/A, Windows may " +
-                        "be restricting low-level sensor access. GPU monitoring is unaffected.",
-                        "LegionShell CPU sensor access",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
-            {
-                TemperatureDiagnostics.Log("PawnIO setup unavailable: " + verificationError);
-                if (!automatic)
-                    MessageBox.Show(verificationError, "LegionShell CPU sensor access",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            const string explanation =
-                "Open-Shell cannot read the CPU temperature sensors.\n\n" +
-                "Would you like to install the official PawnIO 2.2.0 Windows " +
-                "hardware-access driver bundled with Open-Shell?\n\n" +
-                "This installs a system-wide driver, not another temperature " +
-                "monitoring application. Windows will ask for administrator " +
-                "permission. You can decline and GPU monitoring will continue.";
-
-            var answer = MessageBox.Show(explanation, "LegionShell CPU sensor access",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (automatic)
-            {
-                // A declined or failed attempt must not nag at every login.
-                // The tray command remains available for deliberate retries.
-                MonitorOptions.Save("TempPawnIoAutoOfferDismissed", 1);
-                TemperatureDiagnostics.Log("Automatic PawnIO offer answered: " + answer);
-            }
-
-            if (answer != DialogResult.Yes || exiting)
-                return;
-
-            driverSetupRunning = true;
-            DriverInstallResult result = await PawnIoDriverSetup.InstallWithConsentAsync();
-            TemperatureDiagnostics.Log("PawnIO setup result: " + result.Message);
-            if (!exiting)
-                MessageBox.Show(result.Message +
-                    (result.Success && !result.RebootRequired
-                        ? "\n\nIf CPU remains N/A, further sensor permissions may be needed."
-                        : ""),
-                    "LegionShell CPU sensor access", MessageBoxButtons.OK,
-                    result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-            if (result.Success && !result.RebootRequired && !exiting)
-            {
-                // One deliberate reset after successful driver installation.
-                // Never reset the backend for ordinary missing CPU samples.
-                Interlocked.Exchange(ref resetBackendRequested, 1);
-                settingsChanged.Set();
-            }
-        }
-        catch (Exception error)
-        {
-            TemperatureDiagnostics.Log("PawnIO setup UI failed: " + error);
-            if (!exiting)
-                MessageBox.Show("CPU sensor setup could not complete. " +
-                    "The GPU monitor is unaffected.",
-                    "LegionShell CPU sensor access",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
-        finally
-        {
-            driverSetupRunning = false;
-            driverPromptOpen = false;
-            if (!exiting)
-                pawnIoItem.Enabled = true;
-        }
-    }
-
     private void OfferElevatedSensorAccess(bool automatic)
     {
         // Only elevate the standalone sensor helper, never StartMenu.exe or
@@ -1441,10 +1338,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
         try
         {
             var choice = MessageBox.Show(
-                "The PawnIO driver is installed, but the CPU temperature is not " +
-                "available to the normal Open-Shell sensor process.\n\n" +
-                "Run only the temperature monitor as administrator? Windows " +
-                "will request UAC approval. Open-Shell and Explorer remain " +
+                "CPU temperature is unavailable through the portable HAWK sensor backend.\n\n" +
+                "Run only the temperature monitor as administrator to try direct hardware access? Windows " +
+                "will request UAC approval. LegionShell and Explorer remain " +
                 "non-administrator processes.\n\n" +
                 "You will need to approve this again after signing in. " +
                 "Choosing No keeps GPU monitoring running.",
@@ -1531,7 +1427,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             }
             bool install = !SensorServiceSetup.Installed;
             string prompt = install
-                ? "Install the sensor service for all users? It runs as Local System only while monitoring is active. PawnIO setup is separate."
+                ? "Install the sensor service for all users? It runs as Local System only while monitoring is active. HAWK is loaded only on demand."
                 : "Remove the sensor service for all users? Local monitoring will resume. Some CPU readings may require administrator access.";
             if (MessageBox.Show(prompt, title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
@@ -1569,6 +1465,16 @@ internal sealed partial class TemperatureTray : ApplicationContext
         long nextGpuDiagnostic = 0;
         int cpuNoReadingCount = 0;
         using var service = new SensorServiceClient();
+        var source = new SensorSourcePolicy(isElevated);
+        bool serviceActive = false;
+        var library = typeof(Computer).Assembly;
+        var libraryVersion = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(library)
+            ?.InformationalVersion ?? library.GetName().Version?.ToString() ?? "unknown";
+        TemperatureDiagnostics.Log($"Hardware sensor library: {libraryVersion}; driver=HAWK; runtime={Environment.Version}.");
+        TemperatureDiagnostics.Log(isElevated
+            ? "Sensor selection: elevated direct hardware access first."
+            : "Sensor selection: on-demand sensor service first.");
         var polling = new AdaptiveTemperaturePolling();
         var sampler = new IndicatorSampler();
         bool previousGaming = false;
@@ -1583,6 +1489,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
             activeGroups = 0;
         }
 
+        void AllowServiceFallback()
+        {
+            if (source.DirectFailed())
+                TemperatureDiagnostics.Log("Elevated local backend failed; allowing sensor service fallback.");
+        }
+
         try
         {
             while (!stop.IsCancellationRequested)
@@ -1591,6 +1503,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
                 {
                     service.Reset();
+                    source.Reset();
+                    serviceActive = false;
+                    nextCpuDiagnostic = nextGpuDiagnostic = 0;
                     CloseLocal();
                     raw = SensorSnapshot.Unavailable;
                     previousMask = 0;
@@ -1616,6 +1531,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     if (requestedGroups == 0)
                     {
                         service.Reset();
+                        source.Reset();
+                        serviceActive = false;
                         localRetry.Reset();
                     }
                     if (activeGroups != requestedGroups) CloseLocal();
@@ -1623,6 +1540,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     // the same driver groups. Never retain readings for a
                     // newly enabled or disabled sensor across that transition.
                     raw = SensorSnapshot.Unavailable;
+                    nextCpuDiagnostic = nextGpuDiagnostic = 0;
                     sampler.Reset();
                     polling.Reset();
                     previousMask = requestedMask;
@@ -1641,20 +1559,45 @@ internal sealed partial class TemperatureTray : ApplicationContext
 
                 if (groups != 0)
                 {
-                    bool remote = service.TryRead(requestedMask, stop.Token, out var next);
+                    SensorSnapshot next = SensorSnapshot.Unavailable;
+                    bool remote = source.UseService && service.TryRead(requestedMask, stop.Token, out next);
                     if (stop.IsCancellationRequested) break;
                     if (remote)
                     {
-                        if (computer != null) polling.Reset(); // different sensor provider
+                        if (!serviceActive)
+                        {
+                            serviceActive = true;
+                            polling.Reset();
+                            nextCpuDiagnostic = nextGpuDiagnostic = 0;
+                            TemperatureDiagnostics.Log("Using on-demand HAWK sensor service (LegionShellSensors).");
+                        }
                         CloseLocal();
                         raw = next;
                         localRetry.Reset();
                         cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
                             ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
                         Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
+                        long sampledAt = Environment.TickCount64;
+                        if ((temperatureMask & 1) != 0 && !next.Cpu.HasValue && sampledAt >= nextCpuDiagnostic)
+                        {
+                            TemperatureDiagnostics.Log("CPU N/A: HAWK sensor service returned no temperature. " +
+                                $"GPU reading available={next.Gpu.HasValue}, elevated helper={isElevated}.");
+                            nextCpuDiagnostic = sampledAt + 60000;
+                        }
+                        if ((temperatureMask & 2) != 0 && !next.Gpu.HasValue && sampledAt >= nextGpuDiagnostic)
+                        {
+                            TemperatureDiagnostics.Log("GPU N/A: sensor service returned no temperature.");
+                            nextGpuDiagnostic = sampledAt + 60000;
+                        }
                     }
                     else
                     {
+                        if (serviceActive)
+                        {
+                            serviceActive = false;
+                            nextCpuDiagnostic = nextGpuDiagnostic = 0;
+                            polling.Reset();
+                        }
                         if (computer == null && localRetry.Ready(Environment.TickCount64))
                         {
                             var candidate = new Computer
@@ -1665,7 +1608,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                             };
                             try
                             {
-                                candidate.Open();
+                                HawkSensorBackend.Open(candidate);
                                 computer = candidate;
                                 activeGroups = requestedGroups;
                                 recovery = new SensorRecovery();
@@ -1673,11 +1616,13 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                 raw = SensorSnapshot.Unavailable;
                                 polling.Reset();
                                 groups = requestedGroups;
-                                TemperatureDiagnostics.Log("LibreHardwareMonitor sensor backend opened");
+                                TemperatureDiagnostics.Log(
+                                    $"LibreHardwareMonitor HAWK sensor backend opened (elevated={isElevated}, groups={requestedGroups}).");
                             }
                             catch (Exception error)
                             {
-                                TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
+                                TemperatureDiagnostics.Log("HAWK sensor access unavailable: " + error);
+                                AllowServiceFallback();
                                 try { candidate.Close(); } catch { }
                                 raw = SensorSnapshot.Unavailable;
                                 polling.Reset();
@@ -1700,7 +1645,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                     cpuNoReadingCount = options.ShowCpu && !next.Cpu.HasValue
                                         ? Math.Min(cpuNoReadingCount + 1, 3) : 0;
                                     Volatile.Write(ref missingCpuReadings, cpuNoReadingCount);
-                                    if (options.ShowCpu && !next.Cpu.HasValue &&
+                                    if ((temperatureMask & 1) != 0 && !next.Cpu.HasValue &&
                                         Environment.TickCount64 >= nextCpuDiagnostic)
                                     {
                                         TemperatureDiagnostics.Log(
@@ -1708,7 +1653,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                         nextCpuDiagnostic = Environment.TickCount64 + 60000;
                                     }
                                 }
-                                if ((groups & 2) != 0 && options.ShowGpu && !next.Gpu.HasValue &&
+                                if ((groups & temperatureMask & 2) != 0 && !next.Gpu.HasValue &&
                                     Environment.TickCount64 >= nextGpuDiagnostic)
                                 {
                                     TemperatureDiagnostics.Log(
@@ -1718,7 +1663,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
                             }
                             catch (Exception error)
                             {
-                                TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
+                                TemperatureDiagnostics.Log("HAWK sensor read failed: " + error);
+                                AllowServiceFallback();
                                 CloseLocal();
                                 raw = SensorSnapshot.Unavailable;
                                 polling.Reset();
@@ -1905,7 +1851,6 @@ internal sealed partial class TemperatureTray : ApplicationContext
         gpuItem.Enabled = settings.Enabled;
         adaptiveItem.Enabled = settings.Enabled;
         UpdateHistoryPollingDemand();
-        pawnIoItem.Enabled = !driverSetupRunning;
         elevateReaderItem.Visible = !isElevated;
         elevateReaderItem.Enabled = !elevationPromptOpen;
 

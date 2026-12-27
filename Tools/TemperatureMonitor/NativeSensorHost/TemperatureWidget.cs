@@ -310,9 +310,9 @@ internal sealed class TemperatureWidget : Form
             var newComputer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
             try
             {
-                newComputer.Open();
+                HawkSensorBackend.Open(newComputer);
                 computer = newComputer;
-                TemperatureDiagnostics.Log("Sensor backend opened");
+                TemperatureDiagnostics.Log("HAWK sensor backend opened");
             }
             catch (Exception error)
             {

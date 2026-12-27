@@ -117,7 +117,7 @@ internal sealed class SensorServiceClient : IDisposable
     internal static bool Verify()
     {
         using var client = new SensorServiceClient();
-        if (!SensorRetry.Verify() || !SensorRecovery.Verify() ||
+        if (!SensorRetry.Verify() || !SensorRecovery.Verify() || !SensorSourcePolicy.Verify() ||
             client.TryRead(0, default, out _)) return false;
         using var service = new ServiceController(SensorServiceSetup.Name);
         if (service.Status != ServiceControllerStatus.Stopped) return false;
