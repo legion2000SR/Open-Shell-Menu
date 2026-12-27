@@ -90,6 +90,22 @@ if (args.Contains("--verify-hawk-payload", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+// Exercise the real published sensor session before the installer is built.
+// CI checks that Open/Read/Close do not throw; a VM need not report temperatures.
+if (args.Contains("--verify-hawk-session", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        Environment.ExitCode = HawkSensorBackend.VerifySession() ? 0 : 1;
+    }
+    catch (Exception error)
+    {
+        TemperatureDiagnostics.Log("HAWK session self-check failed: " + error);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 // A single, whitelisted WMI query in an isolated helper process. The
 // regular tray window launches this worker for each hardware category and
 // kills it at a deadline if the WMI provider becomes unresponsive.

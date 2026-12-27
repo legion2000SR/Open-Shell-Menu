@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../../Src/Setup/OpenShell.ico</ApplicationIcon>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
@@ -22,7 +22,7 @@
     <EmbeddedResource Include="../../../Src/Setup/OpenShell.ico" LogicalName="LegionShell.AppIcon.ico" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <!-- Portable HAWK backend; pin both library and signed driver package. -->
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre808" />
     <PackageReference Include="BlackSharp.Driver" Version="1.0.1" />

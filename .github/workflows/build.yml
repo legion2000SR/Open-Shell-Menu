@@ -269,7 +269,9 @@ jobs:
       - name: Set up .NET for bundled sensor monitor
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Publish x64 temperature sensor host into installer payload
         shell: pwsh
@@ -297,6 +299,13 @@ jobs:
           & ./Tools/TemperatureMonitor/VerifyHawkPayload.ps1
           $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-hawk-payload' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Embedded HAWK driver failed sensor-host integrity smoke test" }
+          $session = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-hawk-session' -PassThru
+          if (!$session.WaitForExit(60000) -or $session.ExitCode -ne 0) {
+            if (!$session.HasExited) { $session.Kill() }
+            $sensorLog = Join-Path $env:LOCALAPPDATA 'OpenShell/TemperatureMonitor.log'
+            if (Test-Path $sensorLog) { Get-Content $sensorLog -Tail 100 }
+            throw "HAWK hardware session initialization failed"
+          }
           # On an STA UI thread, click the actual menu command and require the
           # System Information window to open. It must work without sensor polling.
           # Verify the actual menus attached to both NotifyIcons. This must
@@ -860,7 +869,8 @@ jobs:
           function Invoke-SensorCommand([string]$command) {
             $child = Start-Process -FilePath $sensor -ArgumentList $command -PassThru
             if (!$child.WaitForExit(60000) -or $child.ExitCode -ne 0) {
-              Get-Content "$env:LOCALAPPDATA\OpenShell\TemperatureMonitor.log" -Tail 12 -ErrorAction SilentlyContinue
+              Get-Content "$env:LOCALAPPDATA\OpenShell\TemperatureMonitor.log" -Tail 60 -ErrorAction SilentlyContinue
+              Get-Content "$env:SystemRoot\System32\config\systemprofile\AppData\Local\OpenShell\TemperatureMonitor.log" -Tail 60 -ErrorAction SilentlyContinue
               sc.exe queryex LegionShellSensors
               throw "$command failed with $($child.ExitCode)"
             }

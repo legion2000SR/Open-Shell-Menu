@@ -148,7 +148,7 @@ size, and the existing warning-colour threshold still applies.
 ## Architecture
 
 The sensor helper runs out of process using bundled
-LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1.
+LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1, targeting the self-contained .NET 10 Windows runtime. Build #515 failed at session initialization under .NET 8; CI now verifies that the published host can open, read and close CPU-only, GPU-only and combined sessions before packaging. This does not establish actual hardware temperature availability.
 All direct, service and diagnostic sensor sessions explicitly select HAWK.
 No separate LibreHardwareMonitor desktop program, PawnIO installation or
 HWiNFO installation is needed. A previous HAWK experiment was rolled back

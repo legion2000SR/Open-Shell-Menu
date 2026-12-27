@@ -1471,7 +1471,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         var libraryVersion = System.Reflection.CustomAttributeExtensions
             .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(library)
             ?.InformationalVersion ?? library.GetName().Version?.ToString() ?? "unknown";
-        TemperatureDiagnostics.Log($"Hardware sensor library: {libraryVersion}; driver=HAWK.");
+        TemperatureDiagnostics.Log($"Hardware sensor library: {libraryVersion}; driver=HAWK; runtime={Environment.Version}.");
         TemperatureDiagnostics.Log(isElevated
             ? "Sensor selection: elevated direct hardware access first."
             : "Sensor selection: on-demand sensor service first.");
@@ -1621,7 +1621,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                             }
                             catch (Exception error)
                             {
-                                TemperatureDiagnostics.Log("Sensor access unavailable: " + error.GetType().Name);
+                                TemperatureDiagnostics.Log("HAWK sensor access unavailable: " + error);
                                 AllowServiceFallback();
                                 try { candidate.Close(); } catch { }
                                 raw = SensorSnapshot.Unavailable;
@@ -1663,7 +1663,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                             }
                             catch (Exception error)
                             {
-                                TemperatureDiagnostics.Log("Sensor read failed: " + error.GetType().Name);
+                                TemperatureDiagnostics.Log("HAWK sensor read failed: " + error);
                                 AllowServiceFallback();
                                 CloseLocal();
                                 raw = SensorSnapshot.Unavailable;

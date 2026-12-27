@@ -4,6 +4,8 @@
 
 ### Portable HAWK hardware monitoring
 
+- Build #515 exposed a hardware-session ArgumentNullException both in the elevated tray and the sensor service. Target the modern .NET 10 Windows runtime supported by the pinned upstream HAWK library and its dependencies (the prior .NET 8 package combination produced unsupported-framework warnings). Add real CPU-only, GPU-only and combined session open/read/close regression checks before packaging, and record full exception details locally in both providers. Hardware compatibility remains unconfirmed.
+
 - Replace LegionShell's separate PawnIO installer and repair workflow with the embedded portable HAWK driver (LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1). Explicitly use HAWK for the tray, optional service and old diagnostic modes; there is no automatic driver fallback.
 - Keep the same isolated elevation and service settings, adaptive polling, history and low-resource behaviour. The last sensor session closes on disable or disconnect; the upstream driver manages kernel-service cleanup. Add a manual retry under Monitor Options and rate-limited backend diagnostics.
 - Remove the old driver setup payload from new MSI builds; preserve the optional monitor registry feature and service controls. Upgrade smoke tests check that the obsolete payload is gone. Existing shared PawnIO installations are not modified.

@@ -16,6 +16,38 @@ internal static class HawkSensorBackend
         computer.Open();
     }
 
+    // Exercise the published host's actual session path without requiring
+    // physical temperature sensors on virtual CI machines. Check CPU-only,
+    // GPU-only, and the combined path that the ordinary tray opens.
+    internal static bool VerifySession()
+    {
+        foreach (int groups in new[] { 1, 2, 3 })
+        {
+            var computer = new Computer
+            {
+                IsCpuEnabled = (groups & 1) != 0,
+                IsGpuEnabled = (groups & 2) != 0
+            };
+            try
+            {
+                Open(computer);
+                var sample = SensorReader.Read(computer, true, groups);
+                TemperatureDiagnostics.Log($"HAWK session check groups={groups}; CPU available={sample.Cpu.HasValue}; GPU available={sample.Gpu.HasValue}.");
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log($"HAWK session check failed for groups={groups}: {error}");
+                return false;
+            }
+            finally
+            {
+                computer.Close();
+            }
+            if (computer.IsOpen) return false;
+        }
+        return true;
+    }
+
     // Non-invasive single-file packaging check: no elevated device opens,
     // driver/service registration or hardware reads on CI. The build also
     // checks the Authenticode signature of the same pinned package resource.
