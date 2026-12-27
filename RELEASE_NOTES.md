@@ -1,5 +1,27 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.18 beta — Portable HAWK hardware monitoring](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.18) — 27 December 2026
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.18/LegionShell-v0.0.18-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.18/SHA256SUMS.txt)
+
+### What's new
+
+- **CPU and GPU temperature recovery:** switch the hardware-monitoring helper to the embedded portable HAWK driver using LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1. Both the local tray backend and optional sensor service explicitly use HAWK.
+- **Remove the separate PawnIO dependency:** new installers no longer bundle or offer PawnIO setup or repair. Independently installed copies remain untouched for other applications. Hardware Monitor is still optional, and the optional on-demand sensor service retains its existing consent and lifetime behaviour.
+- **Fix hardware backend initialization:** target the self-contained .NET 10 Windows runtime, resolving the session initialization failure seen in the earlier HAWK experiment with .NET 8. CI exercises CPU-only, GPU-only and combined session open/read/close.
+- **Improved recovery and diagnostics:** explicitly elevated helpers try local hardware access before using the optional sensor-service fallback. Monitor Options includes a manual HAWK retry, with rate-limited diagnostics and full exceptions in the local log.
+- Preserve the existing temperature icons, history, live Start widgets, adaptive sampling, fullscreen low-resource mode and System Information.
+
+### Installation and verification
+
+- Windows x64 installer; Windows 11 is the primary target. No separate sensor driver installer or .NET runtime install is needed. Windows may still require administrator approval for isolated sensor access.
+- Development build #517 passed the Windows installer/upgrade tests and the HAWK session checks. The maintainer confirmed the temperature-monitor fix on an Intel Core i9-8950HK laptop. Broader Intel and AMD hardware coverage, driver policy compatibility and on-device overhead remain to be tested.
+- The embedded HAWK driver signature and presence in the published helper are checked in CI; the standard setup executable itself is not Authenticode-signed. The attached `SHA256SUMS.txt` checks installer integrity.
+- This beta is rebuilt from the merged source; publishing is gated on successful Windows CI, and the release assets are downloaded and checksum-verified.
+- LegionShell remains an independent Classic Shell / Open-Shell fork with original authorship and licensing retained.
+
+[Changes since v0.0.17](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.17...v0.0.18)
+
 ## [LegionShell v0.0.17 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.17) — 26 December 2026
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.17/LegionShell-v0.0.17-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.17/SHA256SUMS.txt)

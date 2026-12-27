@@ -2,14 +2,18 @@
 
 ## Unreleased
 
+## v0.0.18 beta — Portable HAWK hardware monitoring (27 December 2026)
+
+[Release notes](docs/releases/v0.0.18.md) · [Changes since v0.0.17](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.17...v0.0.18)
+
 ### Portable HAWK hardware monitoring
 
-- Build #515 exposed a hardware-session ArgumentNullException both in the elevated tray and the sensor service. Target the modern .NET 10 Windows runtime supported by the pinned upstream HAWK library and its dependencies (the prior .NET 8 package combination produced unsupported-framework warnings). Add real CPU-only, GPU-only and combined session open/read/close regression checks before packaging, and record full exception details locally in both providers. Hardware compatibility remains unconfirmed.
+- Build #515 exposed a hardware-session ArgumentNullException both in the elevated tray and the sensor service. Target the modern .NET 10 Windows runtime supported by the pinned upstream HAWK library and its dependencies (the prior .NET 8 package combination produced unsupported-framework warnings). Add real CPU-only, GPU-only and combined session open/read/close regression checks before packaging, and record full exception details locally in both providers. Build #517 passed Windows CI and the maintainer confirmed the temperature-monitor fix on an Intel Core i9-8950HK laptop. Broader hardware compatibility remains to be tested.
 
 - Replace LegionShell's separate PawnIO installer and repair workflow with the embedded portable HAWK driver (LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1). Explicitly use HAWK for the tray, optional service and old diagnostic modes; there is no automatic driver fallback.
 - Keep the same isolated elevation and service settings, adaptive polling, history and low-resource behaviour. The last sensor session closes on disable or disconnect; the upstream driver manages kernel-service cleanup. Add a manual retry under Monitor Options and rate-limited backend diagnostics.
 - Remove the old driver setup payload from new MSI builds; preserve the optional monitor registry feature and service controls. Upgrade smoke tests check that the obsolete payload is gone. Existing shared PawnIO installations are not modified.
-- Verify the embedded HAWK PE resource in the self-contained helper and the driver's Authenticode signature in CI. Real hardware testing remains necessary: an earlier HAWK experiment had missing temperatures, and build #514 recovered this user's older Intel CPU via a PawnIO reinstall.
+- Verify the embedded HAWK PE resource in the self-contained helper and the driver's Authenticode signature in CI. The preceding experiment had missing temperatures, and build #514 recovered CPU sensing by repairing PawnIO. Build #517 confirmed the replacement HAWK approach on the affected laptop without a separate PawnIO dependency.
 
 ### CPU temperature recovery
 
@@ -633,6 +637,8 @@ on 11 December 2026 (not part of the earlier 3 December merge).
 ## Version index
 
 The [development history](docs/DEVELOPMENT_HISTORY.md) lists all 505 commits and 55 merged pull requests from the start of the fork through v0.0.15. Counts include testing, documentation, packaging, experiments and reversions. The first three preview boundaries use merged work because those tags are unavailable. Each later boundary uses its Git tag.
+
+For later betas, see the release-by-release changes: [v0.0.16](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.15...v0.0.16), [v0.0.17](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.16...v0.0.17) and [v0.0.18](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.17...v0.0.18) (including [PR #75](https://github.com/legion2000SR/Open-Shell-Menu/pull/75)). The detailed historical commit index below covers through v0.0.15.
 
 | Version | Commits | Merged pull requests |
 | --- | ---: | --- |
