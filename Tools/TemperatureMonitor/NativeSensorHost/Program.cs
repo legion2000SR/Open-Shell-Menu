@@ -88,6 +88,11 @@ if (args.Contains("--verify-pawnio-payload", StringComparer.OrdinalIgnoreCase))
     bool verified = PawnIoDriverSetup.VerifyPackagedInstaller(out string detail);
     if (!verified)
         TemperatureDiagnostics.Log("Bundled driver verification failed: " + detail);
+    if (!PawnIoDriverSetup.VerifyRegistrationPaths())
+    {
+        TemperatureDiagnostics.Log("PawnIO driver registration path regression failed.");
+        verified = false;
+    }
     Environment.ExitCode = verified ? 0 : 1;
     return;
 }

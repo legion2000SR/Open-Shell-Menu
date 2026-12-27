@@ -218,8 +218,13 @@ If enabled, the one-time offer occurs only after three successful CPU sensor
 polls return no temperature. It is never triggered just because the backend
 failed to start, and it never starts the driver installer without approval.
 Declining silences the automatic offer on later logins; GPU monitoring continues.
-After success, LegionShell reopens sensors once. If the driver installer asks
-for a reboot, restart Windows before trying again.
+The setup now verifies the registered kernel-driver service and configured driver
+file, not just the installed-app registry entry. After setup it checks whether
+the service is running. The manual tray command opens the official interactive
+setup even if the package is registered, so an incomplete installation can be
+repaired by the user. After verified success, LegionShell reopens sensors once.
+If setup or driver status requires a reboot, restart Windows before trying again.
+A running driver alone does not prove that CPU temperature registers are readable.
 
 If neither tray icon is visible immediately after a LegionShell upgrade,
 check that temperature monitoring is enabled in Settings or via the

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.ServiceProcess;
 using Microsoft.Win32;
 
 // PawnIO is a *driver dependency*, not another monitoring application.
@@ -17,24 +18,134 @@ internal static class PawnIoDriverSetup
     internal static string InstallerPath =>
         Path.Combine(AppContext.BaseDirectory, InstallerName);
 
-    internal static bool IsCompatibleInstalled()
+    // The uninstall registration is only package metadata. Confirm that
+    // Windows actually has a configured kernel-driver service and its binary.
+    // Keep this check cheap: the tray calls it only when CPU readings are missing.
+    internal static bool IsCompatibleInstalled() => CheckRegistration(out _);
+
+    private static bool CheckRegistration(out string detail)
     {
         try
         {
-            // The 64-bit uninstall key is used by LibreHardwareMonitor's
-            // existing PawnIO integration. Do not assume an installation
-            // exists merely because a driver binary is lying on disk.
             using var machine = RegistryKey.OpenBaseKey(
                 RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var key = machine.OpenSubKey(
+            using var package = machine.OpenSubKey(
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO");
-            string? versionText = key?.GetValue("DisplayVersion") as string;
-            return Version.TryParse(versionText, out var installed) &&
-                installed >= MinimumVersion;
+            string? versionText = package?.GetValue("DisplayVersion") as string;
+            if (!Version.TryParse(versionText, out var installed) || installed < MinimumVersion)
+            {
+                detail = "PawnIO package version is missing or incompatible.";
+                return false;
+            }
+
+            using var service = machine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO");
+            if (service == null)
+            {
+                detail = $"PawnIO {installed} is registered as installed, but its driver service is missing.";
+                return false;
+            }
+
+            int type = Convert.ToInt32(service.GetValue("Type") ?? 0);
+            int start = Convert.ToInt32(service.GetValue("Start") ?? 4);
+            if (type != 1 || start is < 0 or >= 4)
+            {
+                detail = $"PawnIO {installed} has an invalid or disabled kernel-driver service.";
+                return false;
+            }
+
+            string? driver = ResolveDriverPath(service.GetValue("ImagePath") as string,
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+            if (driver == null || !File.Exists(driver))
+            {
+                detail = $"PawnIO {installed} is registered, but its configured driver file could not be found.";
+                return false;
+            }
+
+            detail = $"PawnIO {installed}: kernel-driver registration and file are present.";
+            return true;
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            detail = "Could not verify PawnIO registration: " + error.GetType().Name;
             return false;
+        }
+    }
+
+    // Resolve only the Windows service ImagePath variants needed to inspect
+    // a driver file. Never execute or load a path taken from the registry.
+    private static string? ResolveDriverPath(string? imagePath, string windows)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath) || string.IsNullOrWhiteSpace(windows))
+            return null;
+        string path = Environment.ExpandEnvironmentVariables(imagePath.Trim().Trim('"'));
+        const string systemRoot = @"\SystemRoot\";
+        const string ntPrefix = @"\??\";
+        if (path.StartsWith(systemRoot, StringComparison.OrdinalIgnoreCase))
+            path = Path.Combine(windows, path[systemRoot.Length..]);
+        else if (path.StartsWith(ntPrefix, StringComparison.Ordinal))
+            path = path[ntPrefix.Length..];
+        else if (path.StartsWith(@"System32\", StringComparison.OrdinalIgnoreCase))
+            path = Path.Combine(windows, path);
+        // Do not inspect network paths or device namespaces.
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            path = path[4..];
+        if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+            path[2] != '\\' || !Path.IsPathFullyQualified(path) ||
+            !string.Equals(Path.GetFileName(path), "PawnIO.sys", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return path;
+    }
+
+    internal static bool VerifyRegistrationPaths()
+    {
+        const string windows = @"C:\Windows";
+        const string expected = @"C:\Windows\System32\drivers\PawnIO.sys";
+        return ResolveDriverPath(@"\SystemRoot\System32\drivers\PawnIO.sys", windows) == expected &&
+            ResolveDriverPath(@"System32\drivers\PawnIO.sys", windows) == expected &&
+            ResolveDriverPath(@"\??\C:\Windows\System32\drivers\PawnIO.sys", windows) == expected &&
+            ResolveDriverPath(expected, windows) == expected &&
+            ResolveDriverPath(@"D:\Windows\System32\DriverStore\FileRepository\pawnio.inf_amd64_test\PawnIO.sys", windows) != null &&
+            ResolveDriverPath(@"C:\Windows\System32\drivers\other.sys", windows) == null &&
+            ResolveDriverPath(@"\\server\share\PawnIO.sys", windows) == null &&
+            ResolveDriverPath(null, windows) == null;
+    }
+
+    // Check SCM separately on demand; a valid registration does not prove
+    // the driver is running or that its sensor modules can be accessed.
+    internal static string DescribeInstallation()
+    {
+        CheckRegistration(out string detail);
+        try
+        {
+            using var service = new ServiceController("PawnIO");
+            return detail + $" Driver service state: {service.Status}.";
+        }
+        catch (Exception error)
+        {
+            return detail + " Driver service state unavailable: " +
+                (error.InnerException?.Message ?? error.Message);
+        }
+    }
+
+    private static DriverInstallResult VerifyAfterSetup()
+    {
+        bool registered = CheckRegistration(out string detail);
+        if (!registered)
+            return new(false, false, "PawnIO setup exited, but Windows has not verified the driver. " + detail +
+                " Try the interactive setup and restart Windows.");
+
+        try
+        {
+            using var service = new ServiceController("PawnIO");
+            if (service.Status == ServiceControllerStatus.Running)
+                return new(true, false, detail + " The driver is running. LegionShell will retry CPU sensing.");
+
+            return new(true, true, detail + $" Service state: {service.Status}. Restart Windows and check CPU sensing again.");
+        }
+        catch (Exception error)
+        {
+            return new(false, false, detail + " Could not confirm that the driver is running: " +
+                (error.InnerException?.Message ?? error.Message) + ". Check the interactive installer and restart Windows.");
         }
     }
 
@@ -72,7 +183,7 @@ internal static class PawnIoDriverSetup
         }
     }
 
-    internal static async Task<DriverInstallResult> InstallWithConsentAsync()
+    internal static async Task<DriverInstallResult> InstallWithConsentAsync(bool interactive = false)
     {
         // Call only following a positive LegionShell consent dialog. The
         // Windows UAC dialog is a second, independent permission check.
@@ -85,7 +196,7 @@ internal static class PawnIoDriverSetup
             {
                 FileName = InstallerPath,
                 WorkingDirectory = AppContext.BaseDirectory,
-                Arguments = "-install -silent",
+                Arguments = interactive ? "" : "-install -silent",
                 UseShellExecute = true,
                 Verb = "runas"
             });
@@ -95,10 +206,7 @@ internal static class PawnIoDriverSetup
             await process.WaitForExitAsync();
             return process.ExitCode switch
             {
-                0 when IsCompatibleInstalled() =>
-                    new(true, false, "PawnIO was installed. LegionShell will retry CPU sensing."),
-                0 =>
-                    new(false, false, "PawnIO setup finished, but the installed driver could not be verified."),
+                0 => VerifyAfterSetup(),
                 3010 =>
                     new(true, true, "PawnIO requires a Windows restart before CPU sensing can be retried."),
                 1641 =>

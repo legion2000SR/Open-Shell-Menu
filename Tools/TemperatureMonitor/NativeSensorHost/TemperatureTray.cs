@@ -1352,16 +1352,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
         pawnIoItem.Enabled = false;
         try
         {
-            if (PawnIoDriverSetup.IsCompatibleInstalled())
-            {
-                if (!automatic)
-                    MessageBox.Show(
-                        "PawnIO is already installed. If CPU is still N/A, Windows may " +
-                        "be restricting low-level sensor access. GPU monitoring is unaffected.",
-                        "LegionShell CPU sensor access",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+            bool registered = PawnIoDriverSetup.IsCompatibleInstalled();
+            if (automatic && registered)
                 return;
-            }
+
+            string driverStatus = PawnIoDriverSetup.DescribeInstallation();
+            TemperatureDiagnostics.Log("PawnIO setup check: " + driverStatus);
 
             if (!PawnIoDriverSetup.VerifyPackagedInstaller(out string verificationError))
             {
@@ -1372,13 +1368,12 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 return;
             }
 
-            const string explanation =
-                "Open-Shell cannot read the CPU temperature sensors.\n\n" +
-                "Would you like to install the official PawnIO 2.2.0 Windows " +
-                "hardware-access driver bundled with Open-Shell?\n\n" +
-                "This installs a system-wide driver, not another temperature " +
-                "monitoring application. Windows will ask for administrator " +
-                "permission. You can decline and GPU monitoring will continue.";
+            string explanation = "LegionShell cannot read the CPU temperature sensors.\n\n" +
+                driverStatus + "\n\n" +
+                (automatic
+                    ? "Install the official PawnIO 2.2.0 hardware-access driver bundled with LegionShell?"
+                    : "Open the official PawnIO 2.2.0 setup to install or repair the driver?") +
+                "\n\nWindows will ask for administrator permission. You can decline and GPU monitoring will continue.";
 
             var answer = MessageBox.Show(explanation, "LegionShell CPU sensor access",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
@@ -1394,7 +1389,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 return;
 
             driverSetupRunning = true;
-            DriverInstallResult result = await PawnIoDriverSetup.InstallWithConsentAsync();
+            DriverInstallResult result = await PawnIoDriverSetup.InstallWithConsentAsync(interactive: !automatic);
             TemperatureDiagnostics.Log("PawnIO setup result: " + result.Message);
             if (!exiting)
                 MessageBox.Show(result.Message +
@@ -1685,6 +1680,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
                         {
                             TemperatureDiagnostics.Log("CPU N/A: sensor service returned no temperature. " +
                                 $"GPU reading available={next.Gpu.HasValue}, elevated helper={isElevated}.");
+                            if (nextCpuDiagnostic == 0)
+                                TemperatureDiagnostics.Log(PawnIoDriverSetup.DescribeInstallation());
                             nextCpuDiagnostic = sampledAt + 60000;
                         }
                         if ((temperatureMask & 2) != 0 && !next.Gpu.HasValue && sampledAt >= nextGpuDiagnostic)
@@ -1753,6 +1750,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
                                     {
                                         TemperatureDiagnostics.Log(
                                             "CPU N/A: " + SensorReader.DescribeMissingCpu(computer));
+                                        if (nextCpuDiagnostic == 0)
+                                            TemperatureDiagnostics.Log(PawnIoDriverSetup.DescribeInstallation());
                                         nextCpuDiagnostic = Environment.TickCount64 + 60000;
                                     }
                                 }

@@ -4,6 +4,7 @@
 
 ### CPU temperature recovery
 
+- Verify the PawnIO kernel-driver registration and configured driver file instead of treating the uninstall entry as proof of a usable driver. Report SCM status after setup and on initial missing direct CPU samples. Permit explicit interactive setup/repair even when the package claims to be installed; preserve verified installer integrity, user consent, and UAC. Do not change Windows security settings.
 - Test the pinned LibreHardwareMonitorLib 0.9.7-pre722 dependency (and required System.Management 10.0.10) for older Intel CPUs with enumerated but unreadable core/package temperatures on 0.9.6. Retain the signed PawnIO 2.2.0 setup, existing polling, and elevation/driver consent policy. Log the actual loaded hardware-library version for troubleshooting. Hardware validation remains necessary.
 - Fix elevated sensor helpers continuing to prioritise the optional service even when its CPU reading is unavailable. Explicit administrator mode now tries direct hardware access first, with service fallback after a local backend exception. Normal non-elevated monitoring remains service-first.
 - Offer the existing one-time CPU sensor elevation recovery when PawnIO is installed even if the optional service is installed. Log provider selection and rate-limited missing temperatures, including service responses with no CPU value, without changing polling intervals or installing additional drivers. Include regression checks for the provider-selection policy.
