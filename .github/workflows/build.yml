@@ -271,11 +271,6 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Stage signed official PawnIO driver setup
-        shell: pwsh
-        run: |
-          & ./Tools/TemperatureMonitor/StagePawnIo.ps1 -OutputPath 'Src/Setup/Output/x64/PawnIO_setup.exe'
-
       - name: Publish x64 temperature sensor host into installer payload
         shell: pwsh
         run: |
@@ -299,8 +294,9 @@ jobs:
           }
           Copy-Item $hostExecutable "Src/Setup/Output/x64/NativeSensorHost.exe" -Force
           if (-not (Test-Path "Src/Setup/Output/x64/NativeSensorHost.exe")) { throw "Sensor executable missing from installer payload" }
-          $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-pawnio-payload' -Wait -PassThru
-          if ($check.ExitCode -ne 0) { throw "Bundled PawnIO driver failed sensor-host integrity smoke test" }
+          & ./Tools/TemperatureMonitor/VerifyHawkPayload.ps1
+          $check = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-hawk-payload' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Embedded HAWK driver failed sensor-host integrity smoke test" }
           # On an STA UI thread, click the actual menu command and require the
           # System Information window to open. It must work without sensor polling.
           # Verify the actual menus attached to both NotifyIcons. This must
@@ -392,7 +388,7 @@ jobs:
           $output = 'Src/Setup/Output/x64'
           if (-not (Test-Path $msi -PathType Leaf)) { throw "Missing x64 MSI" }
           if ((Get-Item $msi).Length -lt 100000) { throw "x64 MSI is unexpectedly small" }
-          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe')) {
             $source = Join-Path $output $name
             if (-not (Test-Path $source -PathType Leaf) -or (Get-Item $source).Length -le 0) {
               throw "Missing x64 MSI input: $source"
@@ -818,7 +814,7 @@ jobs:
             throw 'Installed controller did not exit for remaining isolated tests'
           }
 
-          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe', 'PawnIO_setup.exe')) {
+          foreach ($name in @('StartMenu.exe', 'StartMenuDLL.dll', 'NativeSensorHost.exe')) {
             $candidate = Join-Path $appFolder $name
             if (!(Test-Path -Path $candidate -PathType Leaf)) {
               if (Test-Path $log) { Get-Content $log -Tail 120 }
@@ -829,6 +825,10 @@ jobs:
             Write-Host "INSTALLED AND VERIFIED: $candidate ($($item.Length) bytes)"
           }
 
+          if (Test-Path (Join-Path $appFolder 'PawnIO_setup.exe')) { throw 'Obsolete driver installer retained after upgrade' }
+          if ((Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').TemperatureMonitorInstalled -ne 1) { throw 'Hardware monitor feature registration missing after upgrade' }
+          $hawk = Start-Process -FilePath (Join-Path $appFolder 'NativeSensorHost.exe') -ArgumentList '--verify-hawk-payload' -Wait -PassThru
+          if ($hawk.ExitCode -ne 0) { throw 'Installed HAWK payload verification failed' }
           & ./Tools/Performance/Test-SettingsApply.ps1 -Executable (Join-Path $appFolder 'StartMenu.exe')
 
           # Exercise real HWND identities and rejected stale acknowledgements

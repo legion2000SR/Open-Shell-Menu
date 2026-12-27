@@ -119,9 +119,9 @@ Right-click an indicator → **Show indicators** to toggle individual readings. 
 - RAM and network-only selections do not need the optional sensor service. Hiding every indicator or disabling monitoring closes the service connection. The service exits after its last client disconnects.
 
 
-**Hardware Monitor** is optional and selected by default in x64 setup. Deselect it to skip the CPU/GPU tray icons and bundled PawnIO installer. System Information remains available from Start.
+**Hardware Monitor** is optional and selected by default in x64 setup. Deselect it to skip the hardware tray icons, widgets and sensor service. System Information remains available from Start.
 
-**Install on-demand sensor service** is a separate option, off by default. You can also right-click either temperature icon and select **Install Sensor Service...** or **Uninstall Sensor Service...**. This machine-wide option requires administrator approval and the default Program Files location. The service stops after the last monitoring session disconnects. PawnIO installation still requires separate approval.
+**Install on-demand sensor service** is a separate option, off by default. You can also right-click either temperature icon and select **Install Sensor Service...** or **Uninstall Sensor Service...**. This machine-wide option requires administrator approval and the default Program Files location. The service stops after the last monitoring session disconnects. Hardware access uses the embedded portable HAWK driver; there is no separate driver installer.
 
 - Compact, outlined temperature numerals with transparent icon backgrounds and DPI-aware rendering.
 - Default **CPU blue `#3B82F6`** and **GPU neon green `#39FF14`**; set each number colour independently in **LegionShell Settings → Hardware Monitor**.
@@ -202,11 +202,11 @@ The MSI requests the existing Start menu to exit, **waits for the original Start
 
 1. Open **LegionShell Settings → Hardware Monitor** and enable monitoring; choose CPU and/or GPU icons, colours and refresh interval.
 2. If CPU shows `--` while GPU works, inspect the local diagnostic log at `%LOCALAPPDATA%\OpenShell\TemperatureMonitor.log`.
-3. If the application offers **Set up CPU sensor access (PawnIO)...**, review the prompt. The existing x64 LegionShell installer includes a verified copy of the **official PawnIO 2.2.0 installer**, but the **system driver is never installed automatically**; it requires your consent and Windows UAC approval. A manual setup option is available in the tray context menu.
+3. If CPU readings remain unavailable, use **Monitor Options → Retry HAWK sensor access**, or approve **Run as Administrator** to grant the standalone helper temporary hardware access. No separate driver installation is required.
 4. For persistent sensor access, right-click either icon and choose **Install Sensor Service...**. The service requires the default Program Files installation and administrator approval. Disable monitoring to release the connection. Choose **Uninstall Sensor Service...** to remove the service for all users.
 5. Without the service, **Run as Administrator** elevates the sensor helper for one session. **Run temperature monitor as administrator at sign-in** sets up a per-user scheduled task. That task skips startup while the service is installed.
 
-**Security and uninstall:** The PawnIO payload is checked during packaging against its pinned hash and Authenticode signature. LegionShell does not disable Windows security features or grant unrestricted access to the PawnIO driver. **Disable the elevated-at-sign-in option before uninstalling** to remove its per-user scheduled task. Removing Open-Shell does not automatically uninstall the shared PawnIO system driver.
+**Security and uninstall:** The embedded HAWK driver comes from the pinned BlackSharp.Driver package. CI checks its Authenticode signature and that the signed PE resource is present in the published helper. LegionShell does not disable Windows security features or broaden driver permissions. It opens HAWK only on hardware demand and closes the session when monitoring is disabled. **Disable the elevated-at-sign-in option before uninstalling** to remove its per-user scheduled task. Older shared PawnIO installations are left untouched for other applications.
 
 See the detailed [Hardware Monitor guide](Tools/TemperatureMonitor/README.md) for troubleshooting, architecture and driver information.
 
@@ -219,7 +219,7 @@ For development, clone this repository and follow the Visual Studio/Windows SDK 
 ## Documentation and support
 
 - [Fork changelog](CHANGELOG.md) — feature history, improvements and verification notes.
-- [Temperature monitoring](Tools/TemperatureMonitor/README.md) — setup, colours, permissions, PawnIO and troubleshooting.
+- [Temperature monitoring](Tools/TemperatureMonitor/README.md) — setup, colours, permissions, HAWK and troubleshooting.
 - [Windows 11 validation](docs/windows11-validation.md) — regression and stability checks.
 - [Fork issues](https://github.com/legion2000SR/Open-Shell-Menu/issues) — report problems specifically with this fork.
 - [Original Open-Shell homepage](https://open-shell.github.io/Open-Shell-Menu) and [upstream project](https://github.com/Open-Shell/Open-Shell-Menu).

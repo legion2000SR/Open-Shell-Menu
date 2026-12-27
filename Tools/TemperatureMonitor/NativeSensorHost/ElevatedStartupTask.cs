@@ -55,7 +55,7 @@ internal static class ElevatedStartupTask
             {
                 dynamic task = scheduler.NewTask(0);
                 task.RegistrationInfo.Description =
-                    "LegionShell CPU/GPU sensor tray, elevated for PawnIO access.";
+                    "LegionShell CPU/GPU sensor tray, elevated for HAWK access.";
 
                 // TASK_LOGON_INTERACTIVE_TOKEN=3; TASK_RUNLEVEL_HIGHEST=1.
                 // No credential or password is stored.

@@ -23,9 +23,9 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
-    <!-- Pin the hardware library version for the CPU sensor compatibility test.
-         Keep System.Management at the transitive minimum required by this build. -->
-    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre722" />
-    <PackageReference Include="System.Management" Version="10.0.10" />
+    <!-- Portable HAWK backend; pin both library and signed driver package. -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre808" />
+    <PackageReference Include="BlackSharp.Driver" Version="1.0.1" />
+    <PackageReference Include="System.Management" Version="11.0.0" />
   </ItemGroup>
 </Project>

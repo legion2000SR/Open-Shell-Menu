@@ -81,18 +81,11 @@ if (startupCommandIndex >= 0)
     return;
 }
 
-// An installer smoke check: validates the staged official driver payload
-// without touching any device, launching a driver or requesting elevation.
-if (args.Contains("--verify-pawnio-payload", StringComparer.OrdinalIgnoreCase))
+// Verify the portable driver payload without starting a hardware session.
+if (args.Contains("--verify-hawk-payload", StringComparer.OrdinalIgnoreCase))
 {
-    bool verified = PawnIoDriverSetup.VerifyPackagedInstaller(out string detail);
-    if (!verified)
-        TemperatureDiagnostics.Log("Bundled driver verification failed: " + detail);
-    if (!PawnIoDriverSetup.VerifyRegistrationPaths())
-    {
-        TemperatureDiagnostics.Log("PawnIO driver registration path regression failed.");
-        verified = false;
-    }
+    bool verified = HawkSensorBackend.Verify();
+    TemperatureDiagnostics.Log("Embedded HAWK driver verification: " + (verified ? "passed" : "FAILED"));
     Environment.ExitCode = verified ? 0 : 1;
     return;
 }

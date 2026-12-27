@@ -2,12 +2,17 @@
 
 ## Unreleased
 
+### Portable HAWK hardware monitoring
+
+- Replace LegionShell's separate PawnIO installer and repair workflow with the embedded portable HAWK driver (LibreHardwareMonitorLib 0.9.7-pre808 and BlackSharp.Driver 1.0.1). Explicitly use HAWK for the tray, optional service and old diagnostic modes; there is no automatic driver fallback.
+- Keep the same isolated elevation and service settings, adaptive polling, history and low-resource behaviour. The last sensor session closes on disable or disconnect; the upstream driver manages kernel-service cleanup. Add a manual retry under Monitor Options and rate-limited backend diagnostics.
+- Remove the old driver setup payload from new MSI builds; preserve the optional monitor registry feature and service controls. Upgrade smoke tests check that the obsolete payload is gone. Existing shared PawnIO installations are not modified.
+- Verify the embedded HAWK PE resource in the self-contained helper and the driver's Authenticode signature in CI. Real hardware testing remains necessary: an earlier HAWK experiment had missing temperatures, and build #514 recovered this user's older Intel CPU via a PawnIO reinstall.
+
 ### CPU temperature recovery
 
-- Verify the PawnIO kernel-driver registration and configured driver file instead of treating the uninstall entry as proof of a usable driver. Report SCM status after setup and on initial missing direct CPU samples. Permit explicit interactive setup/repair even when the package claims to be installed; preserve verified installer integrity, user consent, and UAC. Do not change Windows security settings.
-- Test the pinned LibreHardwareMonitorLib 0.9.7-pre722 dependency (and required System.Management 10.0.10) for older Intel CPUs with enumerated but unreadable core/package temperatures on 0.9.6. Retain the signed PawnIO 2.2.0 setup, existing polling, and elevation/driver consent policy. Log the actual loaded hardware-library version for troubleshooting. Hardware validation remains necessary.
-- Fix elevated sensor helpers continuing to prioritise the optional service even when its CPU reading is unavailable. Explicit administrator mode now tries direct hardware access first, with service fallback after a local backend exception. Normal non-elevated monitoring remains service-first.
-- Offer the existing one-time CPU sensor elevation recovery when PawnIO is installed even if the optional service is installed. Log provider selection and rate-limited missing temperatures, including service responses with no CPU value, without changing polling intervals or installing additional drivers. Include regression checks for the provider-selection policy.
+- Retain the service/direct-provider selection fix: the explicitly elevated sensor helper attempts direct hardware access first, using the service only after a local exception. Normal helpers remain service-first.
+- Preserve the one-time isolated CPU elevation offer and rate-limited diagnostics of missing readings, now for HAWK rather than the retired separate driver installer.
 
 ## v0.0.17 beta — Detailed hardware information and low-resource mode (26 December 2026)
 

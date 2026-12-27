@@ -99,7 +99,7 @@ internal static class NativeTaskbarPublisher
         var candidate = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
         try
         {
-            candidate.Open();
+            HawkSensorBackend.Open(candidate);
             return candidate;
         }
         catch

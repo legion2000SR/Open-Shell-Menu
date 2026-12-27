@@ -12,7 +12,6 @@ internal sealed class MonitorOptions
     public bool ShowCpu { get; private set; } = true;
     public bool ShowGpu { get; private set; } = true;
     public bool ShowTooltip { get; private set; } = true;
-    public bool PawnIoAutoOfferDismissed { get; private set; }
     public bool ElevationAutoOfferDismissed { get; private set; }
     public bool ElevatedStartupEnabled { get; private set; }
     public bool ElevatedStartupConfigured { get; private set; }
@@ -37,7 +36,6 @@ internal sealed class MonitorOptions
             result.ShowCpu = Value(key, "TempShowCpu", 1) != 0;
             result.ShowGpu = Value(key, "TempShowGpu", 1) != 0;
             result.ShowTooltip = Value(key, "TempShowTooltip", 1) != 0;
-            result.PawnIoAutoOfferDismissed = Value(key, "TempPawnIoAutoOfferDismissed", 0) != 0;
             result.ElevationAutoOfferDismissed = Value(key, "TempElevationAutoOfferDismissed", 0) != 0;
             result.ElevatedStartupEnabled = Value(key, "TempElevatedStartup", 0) != 0;
             result.ElevatedStartupConfigured = Value(key, "TempElevatedStartupConfigured", 0) != 0;

@@ -138,7 +138,7 @@ internal sealed class SensorService : ServiceBase
             {
                 CloseComputer();
                 computer = new Computer { IsCpuEnabled = (mask & 1) != 0, IsGpuEnabled = (mask & 2) != 0, IsStorageEnabled = (mask & 4) != 0 };
-                computer.Open();
+                HawkSensorBackend.Open(computer);
                 activeGroups = groups;
                 recovery = new SensorRecovery();
             }
