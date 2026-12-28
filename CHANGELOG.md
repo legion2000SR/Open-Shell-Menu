@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Start button context menu
+
+- Clarify the three folder-opening commands: **Open Start menu folder (current user)**, **Open Start menu folder (all users)**, and **Open pinned shortcuts folder**. Existing destinations, policies, and pinned-folder visibility are unchanged. New localisation keys fall back to the explicit English labels until translated.
+
 ### Installer recovery and native lifecycle optimisation
 
 - Retry graceful controller exit while a modal menu/drag prevents shutdown, within a fixed 15-second deadline. Do not force-kill Explorer or other applications. Wait for the original process rather than treating the exit-command launcher as the completed shutdown.
