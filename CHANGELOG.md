@@ -4,6 +4,7 @@
 
 ### Expanded processor and graphics inventory
 
+- System Information now shows the CPU model once in the Processor tab and uses the same name in Overview. It falls back to CPUID if Windows omits the model, removes trademark markers and shows Intel or AMD as the manufacturer while retaining the raw CPUID vendor ID.
 - Processor: report CPUID frequency specifications (where enumerated), TSC frequency, physical/virtual address widths, Intel VT-x or AMD-V, NX, invariant TSC, cache-line size and hybrid capability. Show Windows core efficiency/performance classes with physical core and logical thread counts. Include a separately labelled Windows power-manager operating-clock snapshot on single processor-group machines; these are not instantaneous measured clocks or boost limits.
 - Graphics: collect current and device-maximum PCIe link generation and lane width from the exact Windows PnP devnode across supported vendors. Keep the device capability separate from the negotiated link and dedicated video RAM separate from system memory.
 - On NVIDIA cards, query the public NVAPI for GPU architecture and chip IDs, GPU core count, video-memory bus width, VBIOS version, bus type and current/base/boost core clocks plus memory/video-engine clock snapshots. Match every result to the exact adapter LUID. A separate bounded vendor-detail worker cannot invalidate the independently collected VRAM reading when the detailed query times out.
