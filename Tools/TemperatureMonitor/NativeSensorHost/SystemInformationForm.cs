@@ -156,7 +156,7 @@ internal sealed class SystemInformationForm : Form
     private static readonly string[] ProbeCategories =
     {
         "Windows", "Processor", "Graphics", "Motherboard", "Motherboard",
-        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics"
+        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics", "Graphics"
     };
 
     internal SystemInformationForm()
@@ -515,7 +515,7 @@ internal sealed class SystemInformationForm : Form
             // Native CPU and DXGI inventory is usually quick. Prioritise
             // detailed processor/graphics information while other isolated
             // providers complete independently.
-            var remaining = new[] { 10, 11, 1, 2, 12, 9, 3, 4, 5, 0, 6, 7, 8 }
+            var remaining = new[] { 10, 11, 1, 2, 12, 9, 13, 3, 4, 5, 0, 6, 7, 8 }
                 .Select(index => ProbeWithLimitAsync(index, concurrency, token))
                 .ToList();
 
@@ -585,6 +585,7 @@ internal sealed class SystemInformationForm : Form
         var native = groups.Where(g => g[0].DeviceGroup!.StartsWith("DXGI:", StringComparison.Ordinal)).ToList();
         var windows = groups.Where(g => g[0].DeviceGroup!.StartsWith("WMI:", StringComparison.Ordinal)).ToList();
         var nvidia = groups.Where(g => g[0].DeviceGroup!.StartsWith("NVAPI:", StringComparison.Ordinal)).ToList();
+        var nvidiaDetails = groups.Where(g => g[0].DeviceGroup!.StartsWith("NVDETAIL:", StringComparison.Ordinal)).ToList();
         // DXGI may have only a Basic Render Driver in an isolated session.
         // Keep that fallback separate when WMI has actual adapter records.
         if (windows.Count != 0)
@@ -616,12 +617,16 @@ internal sealed class SystemInformationForm : Form
             // reported physical framebuffer is different.
             var nativeRows = group.ToList();
             string? groupId = group[0].DeviceGroup;
-            var physical = groupId != null && groupId.StartsWith("DXGI:", StringComparison.Ordinal) &&
+            string? luid = groupId != null && groupId.StartsWith("DXGI:", StringComparison.Ordinal) &&
                 group[0].DeviceKey?.StartsWith("VEN_10DE&", StringComparison.OrdinalIgnoreCase) == true &&
-                groupId.Length == "DXGI:".Length + 16
-                ? nvidia.Where(g => g[0].DeviceGroup == "NVAPI:" + groupId.Substring("DXGI:".Length))
+                groupId.Length == "DXGI:".Length + 16 ? groupId.Substring("DXGI:".Length) : null;
+            var physical = luid != null
+                ? nvidia.Where(g => g[0].DeviceGroup == "NVAPI:" + luid)
                     .SelectMany(g => g).Where(e => e.Property == "Physical framebuffer (NVAPI)").ToList()
                 : new List<Entry>();
+            var vendorDetails = luid != null
+                ? nvidiaDetails.Where(g => g[0].DeviceGroup == "NVDETAIL:" + luid)
+                    .SelectMany(g => g).ToList() : new List<Entry>();
             int memoryIndex = nativeRows.FindIndex(e => e.Property == "Dedicated video memory");
             if (physical.Count == 1 && memoryIndex >= 0)
             {
@@ -640,7 +645,26 @@ internal sealed class SystemInformationForm : Form
             if (memoryIndex < 0)
                 nativeRows.Insert(Math.Min(1, nativeRows.Count),
                     new Entry("Graphics", "Dedicated video memory", "Unavailable (no matching native adapter)"));
-            foreach (var row in nativeRows.Concat(extra ?? new List<Entry>()))
+            // Never borrow vendor metrics from an identical model or another
+            // adapter. The LUID and vendor had to match above. Put static
+            // specifications and the OS bus link near the top of each GPU.
+            var all = nativeRows.Concat(vendorDetails).Concat(extra ?? new List<Entry>()).ToList();
+            if (!all.Any(row => row.Property == "Video memory technology (WMI)"))
+                all.Add(new Entry("Graphics", "Video memory technology (WMI)", "Not reported"));
+            static int Order(string property) => property switch
+            {
+                "Graphics adapter" => 0, "GPU type" => 1, "GPU architecture (NVAPI)" => 2,
+                "Dedicated video memory" => 3, "VRAM source" => 4,
+                "Dedicated video memory (DXGI)" or "Dedicated video memory (DXCore)" => 5,
+                "Video memory technology (WMI)" => 6, "Video memory bus width (NVAPI)" => 7,
+                "GPU cores (NVAPI)" => 8, "GPU bus interface (NVAPI)" => 9,
+                "PCIe link (current, Windows)" => 10, "PCIe link (device maximum, Windows)" => 11,
+                "PCIe lanes (NVAPI snapshot)" => 12,
+                "GPU clock (snapshot)" => 13, "GPU base clock (driver)" => 14, "GPU boost clock (driver)" => 15,
+                "Video memory clock (snapshot, driver)" => 16, "Video engine clock (snapshot)" => 17,
+                "Dedicated system memory" => 18, "Shared system memory limit" => 19, _ => 20
+            };
+            foreach (var row in all.OrderBy(row => Order(row.Property)))
                 if (seen.Add(row.Property))
                     output.Add(new Entry("Graphics", row.Property + suffix, row.Value));
         }
@@ -743,7 +767,8 @@ internal sealed class SystemInformationForm : Form
     {
         if (MemoryType((uint)34) != "DDR5" || MemoryType((uint)26) != "DDR4" ||
             MemoryFormFactor((ushort)12) != "SO-DIMM" || Voltage((uint)1350) != "1.35 V" ||
-            Positive((uint)0) != null) return false;
+            Positive((uint)0) != null || VideoMemoryTechnology((ushort)2) != null ||
+            VideoMemoryTechnology((ushort)3) != "VRAM (generic)") return false;
         var sample = new List<Entry>
         {
             new("Graphics", "Graphics adapter", "Integrated GPU", "WMI:1", "key-i"),
@@ -759,7 +784,12 @@ internal sealed class SystemInformationForm : Form
             new("Graphics", "Shared system memory limit", "32 GiB", "DXGI:0000000000000002", "key-i"),
             new("Graphics", "Physical framebuffer (NVAPI)", "16 GiB", "NVAPI:0000000000000001"),
             new("Graphics", "Physical framebuffer (NVAPI)", "24 GiB", "NVAPI:0000000000000002"),
-            new("Graphics", "Physical framebuffer (NVAPI)", "48 GiB", "NVAPI:0000000000000003")
+            new("Graphics", "Physical framebuffer (NVAPI)", "48 GiB", "NVAPI:0000000000000003"),
+            new("Graphics", "Video memory bus width (NVAPI)", "256 bits", "NVDETAIL:0000000000000001"),
+            new("Graphics", "GPU architecture (NVAPI)", "Blackwell", "NVDETAIL:0000000000000001"),
+            new("Graphics", "Video memory bus width (NVAPI)", "512 bits", "NVDETAIL:0000000000000002"),
+            new("Graphics", "GPU architecture (NVAPI)", "Wrong chip", "NVDETAIL:0000000000000003"),
+            new("Graphics", "PCIe link (current, Windows)", "PCIe 4.0 ×16 (16 GT/s)", "WMI:2", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1")
         };
         var combined = BuildDisplayedEntries(sample);
         if (combined.Count(e => e.Category == "Overview") != 2 ||
@@ -771,7 +801,10 @@ internal sealed class SystemInformationForm : Form
             !combined.Contains(new Entry("Graphics", "Shared system memory limit", "32 GiB")) ||
             !combined.Contains(new Entry("Graphics", "Shared system memory limit (2)", "32 GiB")) ||
             !combined.Contains(new Entry("Graphics", "VRAM source", "NVIDIA NVAPI (physical framebuffer)")) ||
-            combined.Any(e => e.Value is "24 GiB" or "48 GiB")) return false;
+            !combined.Contains(new Entry("Graphics", "Video memory bus width (NVAPI)", "256 bits")) ||
+            !combined.Contains(new Entry("Graphics", "GPU architecture (NVAPI)", "Blackwell")) ||
+            !combined.Contains(new Entry("Graphics", "PCIe link (current, Windows)", "PCIe 4.0 ×16 (16 GT/s)")) ||
+            combined.Any(e => e.Value is "24 GiB" or "48 GiB" or "512 bits" or "Wrong chip")) return false;
         // Unavailable vendor API must leave the OS-reported adapter intact.
         var withoutVendor = BuildDisplayedEntries(sample.Where(e => e.DeviceGroup?.StartsWith("NVAPI:") != true).ToArray());
         if (!withoutVendor.Contains(new Entry("Graphics", "Dedicated video memory", "128 MiB")) ||
@@ -835,7 +868,12 @@ internal sealed class SystemInformationForm : Form
                     visible = visible.OrderBy(e => e.Property switch
                     {
                         "Model" => 0, "Manufacturer" => 1, "Processor specification" => 2,
-                        "Socket" => 3, "Cores" => 4, "Threads" => 5, _ => 6
+                        "Socket" => 3, "Cores" or "Physical cores (system)" => 4,
+                        "Threads" or "Logical threads (OS topology)" => 5,
+                        "Hybrid CPU architecture (CPUID)" => 6,
+                        var label when label.StartsWith("Core class ", StringComparison.Ordinal) => 7,
+                        var label when label.Contains("clock", StringComparison.OrdinalIgnoreCase) => 8,
+                        _ => 9
                     });
                 foreach (var entry in visible)
                     list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value })
@@ -917,7 +955,7 @@ internal sealed class SystemInformationForm : Form
             string json = await File.ReadAllTextAsync(outputPath, token).ConfigureAwait(false);
             var parsed = JsonSerializer.Deserialize<List<Entry>>(json);
             // NVIDIA is optional; no matching driver/card is not an inventory error.
-            return parsed is { Count: > 0 } || (index == 12 && parsed != null)
+            return parsed is { Count: > 0 } || ((index is 12 or 13) && parsed != null)
                 ? parsed!
                 : new() { ProbeUnavailable(index, "Unavailable (no hardware data reported)") };
         }
@@ -1004,8 +1042,11 @@ internal sealed class SystemInformationForm : Form
         // Missing NVIDIA driver is expected on many machines, but the
         // optional worker must produce a valid JSON result without crashing.
         var vendor = await ProbeChildAsync(12, CancellationToken.None);
-        return vendor.Count == 0 || vendor.All(e => e.Property == "Physical framebuffer (NVAPI)" &&
-            e.DeviceGroup?.StartsWith("NVAPI:", StringComparison.Ordinal) == true);
+        if (vendor.Count != 0 && !vendor.All(e => e.Property == "Physical framebuffer (NVAPI)" &&
+            e.DeviceGroup?.StartsWith("NVAPI:", StringComparison.Ordinal) == true)) return false;
+        // Separate detailed worker must also survive a missing driver.
+        var details = await ProbeChildAsync(13, CancellationToken.None);
+        return details.Count == 0 || details.All(e => e.DeviceGroup?.StartsWith("NVDETAIL:", StringComparison.Ordinal) == true);
     }
 
     private static string FormatTab(Panel page)
@@ -1093,7 +1134,9 @@ internal sealed class SystemInformationForm : Form
                 QueryDetails("Win32_VideoController", "Graphics", new Field[]
                 {
                     new("Name", "Graphics adapter"), new("AdapterCompatibility", "Adapter vendor"),
-                    new("VideoProcessor", "Video processor"), new("DriverVersion", "Driver version"),
+                    new("VideoProcessor", "Video processor"),
+                    new("VideoMemoryType", "Video memory technology (WMI)", VideoMemoryTechnology),
+                    new("DriverVersion", "Driver version"),
                     new("DriverDate", "Driver date", WmiDate),
                     new("VideoModeDescription", "Display mode"),
                     new("CurrentRefreshRate", "Current refresh rate (Hz)", Positive),
@@ -1159,6 +1202,9 @@ internal sealed class SystemInformationForm : Form
             case 12:
                 rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory());
                 break;
+            case 13:
+                rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory(detailed: true));
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(index));
         }
@@ -1192,6 +1238,16 @@ internal sealed class SystemInformationForm : Form
         }
         catch (Exception e) when (e is ArgumentException or FormatException or OverflowException) { return null; }
     }
+
+    // CIM_VideoController only specifies legacy memory categories, not
+    // GDDR6/GDDR7. Never translate generic VRAM into a guessed generation.
+    private static string? VideoMemoryTechnology(object value) =>
+        ushort.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort code) ? code switch
+        {
+            3 => "VRAM (generic)", 4 => "DRAM (generic)", 5 => "SRAM", 6 => "WRAM",
+            7 => "EDO RAM", 8 => "Burst synchronous DRAM", 9 => "Pipelined burst SRAM",
+            10 => "CDRAM", 11 => "3DRAM", 12 => "SDRAM", 13 => "SGRAM", _ => null
+        } : null;
 
     private static string? Voltage(object value) =>
         uint.TryParse(Positive(value), out uint mv) && mv <= 5000 ?
@@ -1230,8 +1286,8 @@ internal sealed class SystemInformationForm : Form
                 {
                     if (++device > 32) break;
                     string? group = graphics ? "WMI:" + device : null;
-                    string? key = graphics ? HardwareInformationNative.PciKey(
-                        Convert.ToString(ReadProperty(item, "PNPDeviceID"), CultureInfo.InvariantCulture)) : null;
+                    string? instance = graphics ? Convert.ToString(ReadProperty(item, "PNPDeviceID"), CultureInfo.InvariantCulture) : null;
+                    string? key = graphics ? HardwareInformationNative.PciKey(instance) : null;
                     string suffix = !graphics && device > 1 ? " (" + device + ")" : "";
                     foreach (var field in fields)
                     {
@@ -1244,7 +1300,14 @@ internal sealed class SystemInformationForm : Form
                             rows.Add(new Entry(category, field.Label + suffix, formatted.Trim(), group, key));
                     }
                     if (key != null)
+                    {
                         rows.Add(new Entry(category, "PCI hardware ID", key, group, key));
+                        var link = HardwareInformationNative.ReadPciLink(instance);
+                        if (link.Current != null)
+                            rows.Add(new Entry(category, "PCIe link (current, Windows)", link.Current, group, key));
+                        if (link.Maximum != null)
+                            rows.Add(new Entry(category, "PCIe link (device maximum, Windows)", link.Maximum, group, key));
+                    }
                 }
             }
         }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Expanded processor and graphics inventory
+
+- Processor: report CPUID frequency specifications (where enumerated), TSC frequency, physical/virtual address widths, Intel VT-x or AMD-V, NX, invariant TSC, cache-line size and hybrid capability. Show Windows core efficiency/performance classes with physical core and logical thread counts. Include a separately labelled Windows power-manager operating-clock snapshot on single processor-group machines; these are not instantaneous measured clocks or boost limits.
+- Graphics: collect current and device-maximum PCIe link generation and lane width from the exact Windows PnP devnode across supported vendors. Keep the device capability separate from the negotiated link and dedicated video RAM separate from system memory.
+- On NVIDIA cards, query the public NVAPI for GPU architecture and chip IDs, GPU core count, video-memory bus width, VBIOS version, bus type and current/base/boost core clocks plus memory/video-engine clock snapshots. Match every result to the exact adapter LUID. A separate bounded vendor-detail worker cannot invalidate the independently collected VRAM reading when the detailed query times out.
+- Display the reported WMI video-memory technology when available. Windows' legacy WMI enumeration and public NVAPI do not reliably identify GDDR generation; do not guess GDDR6/GDDR7, memory manufacturer, or GPU process node. Vendor-specific extra metrics unavailable on unsupported drivers are omitted.
+- Add deterministic ABI, frequency-unit, PCIe-link formatting and hybrid-topology parsing tests, and mixed-GPU attribution regression cases. No new sensor driver, HAWK session, background timer or continuous polling is introduced.
+
 - Fix the live MSI repair handover regression caught by Windows builds #520 and #521. Capture the intended controller launch after feature validation and launch from the embedded setup helper only after commit, with a bounded responsiveness check and at most one retry if its initial launch fails/exits. Preserve full-uninstall and NOSTART suppression; the CI repair and monitor-removal tests remain mandatory and now print MSI action diagnostics on failure.
 
 ### System Information graphics and presentation
