@@ -199,6 +199,9 @@ const int WM_OPEN=WM_USER+10;
 
 const int TIMER_HOOK=1;
 const int TIMER_EXPLORER_WATCHDOG=2;
+const int TIMER_EXIT_RETRY=3;
+const UINT EXIT_RETRY_MS=500;
+const ULONGLONG EXIT_RETRY_LIMIT_MS=15000;
 
 // The temporary WH_GETMESSAGE hook is deliberately unhooked when the
 // injected DLL reports WM_CLEAR. Track the Explorer/taskbar into which the
@@ -285,12 +288,32 @@ public:
 	bool m_RecoveryEnabled=false;
 	bool m_RetryScheduled=false;
 	bool m_HasPendingOpen=false;
+	ULONGLONG m_ExitDeadline=0;
+	void RequestExit( void )
+	{
+		if (m_Exiting) return;
+		m_HasPendingOpen=false;
+		if (!m_DllInitialized || !IsIntegratedTaskbarAlive(m_Integrated))
+		{
+			PostMessage(WM_CLOSE);
+			return;
+		}
+		// The Explorer hook may ignore MSG_EXIT while a drag or modal menu
+		// interaction prevents closing. Retry only while an exit is pending.
+		if (!m_ExitDeadline)
+		{
+			m_ExitDeadline=GetTickCount64()+EXIT_RETRY_LIMIT_MS;
+			if (!SetTimer(TIMER_EXIT_RETRY,EXIT_RETRY_MS)) m_ExitDeadline=0;
+		}
+		::PostMessage(m_Integrated.window,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),MSG_EXIT,0);
+	}
 	WPARAM m_PendingCommand=0;
 	LPARAM m_PendingParam=0;
 	void ScheduleRecovery( UINT delay )
 	{
 		if (!m_RecoveryEnabled || m_Exiting || m_RetryScheduled) return;
 		m_DllInitialized=false;
+		::RemoveProp(m_hWnd,L"LegionShell.ExplorerAttached");
 		m_Integrated={};
 		m_Attempt={};
 		m_LastHookAttemptTick=0;
@@ -331,17 +354,18 @@ protected:
 LRESULT CStartHookWindow::OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (m_Exiting || !m_RecoveryEnabled) return 0;
+	if (wParam==MSG_EXIT)
+	{
+		RequestExit();
+		return 0;
+	}
+	if (m_ExitDeadline) return 0;
 	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_Integrated))
 	{
 		if (::PostMessage(m_Integrated.window,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),wParam,lParam))
 			return 0;
 		// A full message queue does not imply Explorer has crashed.
 		if (IsIntegratedTaskbarAlive(m_Integrated)) return 0;
-	}
-	if (wParam==MSG_EXIT)
-	{
-		PostMessage(WM_CLOSE);
-		return 0;
 	}
 	// Keep only the latest explicit open request while the shell is absent.
 	if (wParam==MSG_OPEN || wParam==MSG_SETTINGS || wParam==MSG_TOGGLE || wParam==MSG_TOGGLENEW)
@@ -360,6 +384,9 @@ LRESULT CStartHookWindow::OnClose( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	m_Exiting=true;
 	KillTimer(TIMER_HOOK);
 	KillTimer(TIMER_EXPLORER_WATCHDOG);
+	KillTimer(TIMER_EXIT_RETRY);
+	::RemoveProp(m_hWnd,L"LegionShell.ControllerReady");
+	::RemoveProp(m_hWnd,L"LegionShell.ExplorerAttached");
 	UnhookStartMenu();
 	Sleep(100);
 	PostQuitMessage(0);
@@ -381,6 +408,7 @@ LRESULT CStartHookWindow::OnClear( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 	m_Integrated=current;
 	m_Attempt={};
 	m_DllInitialized=true;
+	::SetProp(m_hWnd,L"LegionShell.ExplorerAttached",current.window);
 	if (m_HasPendingOpen)
 	{
 		m_HasPendingOpen=false;
@@ -393,7 +421,7 @@ LRESULT CStartHookWindow::OnClear( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 
 LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
-	if (m_Exiting || !m_RecoveryEnabled) return 0;
+	if (m_Exiting || !m_RecoveryEnabled || m_ExitDeadline) return 0;
 	// Explorer also broadcasts TaskbarCreated for some display changes.
 	if (m_DllInitialized && IsIntegratedTaskbarAlive(m_Integrated))
 		return 0;
@@ -408,6 +436,20 @@ LRESULT CStartHookWindow::OnTaskbarCreated( UINT uMsg, WPARAM wParam, LPARAM lPa
 LRESULT CStartHookWindow::OnTimer( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled )
 {
 	if (m_Exiting || !m_RecoveryEnabled) return 0;
+	if (wParam==TIMER_EXIT_RETRY)
+	{
+		if (!m_ExitDeadline) { KillTimer(TIMER_EXIT_RETRY); return 0; }
+		if (GetTickCount64()>=m_ExitDeadline)
+		{
+			m_ExitDeadline=0;
+			KillTimer(TIMER_EXIT_RETRY);
+			DllLogToFile(STARTUP_LOG,L"StartMenu: graceful exit timed out; leaving Explorer intact");
+			return 0;
+		}
+		RequestExit();
+		return 0;
+	}
+	if (m_ExitDeadline) return 0;
 	if (wParam==TIMER_EXPLORER_WATCHDOG)
 	{
 		CheckTemperatureMonitor();
@@ -638,7 +680,7 @@ DWORD PerformOsUpgradeTask(bool silent)
 // Returns false if the running menu wasn't found or didn't exit in time; it is left running then
 static bool TakeOverFromRunningMenu( HANDLE hMutex )
 {
-	const DWORD EXIT_TIMEOUT=20000; // ms; exiting is quick unless the menu is busy
+	const DWORD EXIT_TIMEOUT=20000; // includes the controller's bounded graceful exit retries
 	const DWORD MUTEX_TIMEOUT=2000; // ms; the mutex is released just before the process ends
 
 	HWND hwnd=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
@@ -646,6 +688,10 @@ static bool TakeOverFromRunningMenu( HANDLE hMutex )
 	HANDLE hProcess=(hwnd && GetWindowThreadProcessId(hwnd,&pid))?OpenProcess(SYNCHRONIZE,FALSE,pid):NULL;
 	if (!hProcess)
 	{
+		// A controller may already be exiting or still creating its window.
+		// If the mutex becomes available, continue without a second instance.
+		DWORD wait=WaitForSingleObject(hMutex,2000);
+		if (wait==WAIT_OBJECT_0 || wait==WAIT_ABANDONED) return true;
 		DllLogToFile(STARTUP_LOG,L"StartMenu: reload - the running menu was not found");
 		return false;
 	}
@@ -767,7 +813,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	const bool autorun=wcsstr(lpstrCmdLine,L"-autorun")!=NULL;
 	const bool postInstall=wcscmp(lpstrCmdLine,L"-postinstall")==0;
 	const bool controllerOnly=(postInstall || !*lpstrCmdLine || !wcscmp(lpstrCmdLine,L"-startup") ||
-		!wcscmp(lpstrCmdLine,L"-autorun") || !wcscmp(lpstrCmdLine,L"-exit"));
+		!wcscmp(lpstrCmdLine,L"-autorun") || !wcscmp(lpstrCmdLine,L"-exit") || !wcscmp(lpstrCmdLine,L"-reload"));
 	const bool compareFull=initStart && GetEnvironmentVariable(L"LEGIONSHELL_PROFILE_FULL",NULL,0)>0;
 	if (compareFull) WaitDllInitThread();
 	int delay=0;
@@ -1006,29 +1052,33 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	HANDLE hMutex=NULL;
 	if (bHookExplorer)
 	{
+		SetLastError(ERROR_SUCCESS);
 		hMutex=CreateMutex(NULL,TRUE,mutexName);
+		DWORD mutexError=GetLastError();
+		if (!hMutex && mutexError!=ERROR_ACCESS_DENIED) return 1;
 		// An outgoing controller may still own the desktop mutex when MSI
 		// launches its replacement. Never terminate a running instance.
-		if (postInstall && hMutex && GetLastError()==ERROR_ALREADY_EXISTS)
+		if (postInstall && hMutex && mutexError==ERROR_ALREADY_EXISTS)
 		{
-			DWORD wait=WaitForSingleObject(hMutex,5000);
+			DWORD wait=WaitForSingleObject(hMutex,18000);
 			if (wait!=WAIT_OBJECT_0 && wait!=WAIT_ABANDONED)
 			{
+				DllLogToFile(STARTUP_LOG,L"StartMenu: postinstall mutex handover timed out");
 				CloseHandle(hMutex);
-				return 0;
+				return 2;
 			}
-			SetLastError(ERROR_SUCCESS);
+			mutexError=ERROR_SUCCESS;
 		}
-		if ((GetLastError()==ERROR_ALREADY_EXISTS || GetLastError()==ERROR_ACCESS_DENIED) && bReload && hMutex)
+		if ((mutexError==ERROR_ALREADY_EXISTS || mutexError==ERROR_ACCESS_DENIED) && bReload && hMutex)
 		{
 			if (!TakeOverFromRunningMenu(hMutex))
 			{
 				CloseHandle(hMutex);
-				return 0;
+				return 2;
 			}
-			SetLastError(ERROR_SUCCESS);
+			mutexError=ERROR_SUCCESS;
 		}
-		if (GetLastError()==ERROR_ALREADY_EXISTS || GetLastError()==ERROR_ACCESS_DENIED)
+		if (mutexError==ERROR_ALREADY_EXISTS || mutexError==ERROR_ACCESS_DENIED)
 		{
 			if (open!=CMD_NONE)
 			{
@@ -1049,8 +1099,12 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 						PostMessage(progWin,WM_SYSCOMMAND,SC_TASKLIST,open==CMD_TOGGLE_NEW?'WSMK':'CSM');
 				}
 			}
-			if (open==MSG_EXIT && hMutex && WaitForSingleObject(hMutex,2000)==WAIT_OBJECT_0)
-				ReleaseMutex(hMutex);
+			if (open==MSG_EXIT && hMutex)
+			{
+				DWORD wait=WaitForSingleObject(hMutex,2000);
+				if (wait==WAIT_OBJECT_0 || wait==WAIT_ABANDONED) ReleaseMutex(hMutex);
+			}
+			if (hMutex) CloseHandle(hMutex);
 			if (open==CMD_NONE)
 				DllLogToFile(STARTUP_LOG,L"StartMenu: exit (mutex exists)");
 			return 0;
@@ -1058,7 +1112,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	}
 	if (open!=CMD_NONE && open!=MSG_OPEN && open!=MSG_SETTINGS)
 	{
-		if (hMutex) ReleaseMutex(hMutex);
+		if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }
 		return 0;
 	}
 
@@ -1070,7 +1124,13 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	}
 	CStartHookWindow window;
 	window.m_RecoveryEnabled=bHookExplorer;
-	window.Create(NULL,NULL,L"StartHookWindow",WS_POPUP);
+	if (!window.Create(NULL,NULL,L"StartHookWindow",WS_POPUP))
+	{
+		if (!bHookExplorer) CloseManagers(true);
+		OleUninitialize();
+		if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }
+		return 1;
+	}
 
 	g_TaskbarCreatedMsg=RegisterWindowMessage(L"TaskbarCreated");
 	typedef BOOL (WINAPI *tChangeWindowMessageFilterEx)(HWND hWnd, UINT message, DWORD action, PCHANGEFILTERSTRUCT pChangeFilterStruct );
@@ -1119,8 +1179,9 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 			SetProp(window,L"LegionShell.InitEndUs",(HANDLE)initEnd);
 			SetProp(window,L"LegionShell.PumpUs",(HANDLE)elapsedUs());
 		}
+		SetProp(window,L"LegionShell.ControllerReady",reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(1)));
 		DllLogToFile(STARTUP_LOG,L"StartMenu: start message loop");
-		while ((bHookExplorer || IsWindow(menu)) && GetMessage(&msg,0,0,0))
+		while ((bHookExplorer || IsWindow(menu)) && GetMessage(&msg,0,0,0)>0)
 		{
 			TranslateMessage(&msg);
 			DispatchMessage(&msg);
@@ -1139,7 +1200,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	}
 	OleUninitialize();
 
-	if (hMutex) ReleaseMutex(hMutex);
+	if (hMutex) { ReleaseMutex(hMutex); CloseHandle(hMutex); }
 #ifdef TRACK_GDI_RESOURCES
 	DllDumpResourceLeaks();
 #endif

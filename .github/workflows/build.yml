@@ -459,7 +459,7 @@ jobs:
           try {
             $database = $installer.OpenDatabase($msi, 0)
             $seq = @{}
-            foreach ($action in @('CloseStartMenu', 'InstallValidate')) {
+            foreach ($action in @('CloseStartMenu', 'InstallValidate', 'PlanLaunchStartMenu', 'InstallFinalize', 'LaunchStartMenu')) {
               $view = $database.OpenView("SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = '$action'")
               $view.Execute()
               $row = $view.Fetch()
@@ -470,6 +470,9 @@ jobs:
             }
             if ($seq.CloseStartMenu -ge $seq.InstallValidate) {
               throw 'MSI tries to validate locked Explorer files before LegionShell can gracefully exit'
+            }
+            if ($seq.PlanLaunchStartMenu -le $seq.InstallValidate -or $seq.PlanLaunchStartMenu -ge $seq.InstallFinalize -or $seq.LaunchStartMenu -le $seq.InstallFinalize) {
+              throw 'Controller restoration must be planned after validation and executed only after commit'
             }
             $view = $database.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''MsiRMFilesInUse''')
             $view.Execute()
@@ -823,9 +826,79 @@ jobs:
             throw "Expected one installed Start menu controller, found $($menus.Count)"
           }
           if ($menus[0].WaitForExit(3000)) { throw 'Start menu exited immediately after upgrade' }
-          Write-Host 'INSTALLED START MENU AUTOMATIC LAUNCH VERIFIED'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class ControllerHandover {
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+              static extern IntPtr FindWindow(string cls, string name);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+              static extern IntPtr GetProp(IntPtr hwnd, string name);
+              [DllImport("user32.dll")]
+              static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+              static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr w, IntPtr l,
+                  uint flags, uint timeout, out IntPtr result);
+              public static uint ReadyPid() {
+                  IntPtr hwnd = FindWindow("OpenShellMenu.CStartHookWindow", "StartHookWindow");
+                  uint pid;
+                  IntPtr result;
+                  if (hwnd == IntPtr.Zero || GetProp(hwnd, "LegionShell.ControllerReady") == IntPtr.Zero ||
+                      GetWindowThreadProcessId(hwnd, out pid) == 0 ||
+                      SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 3, 250, out result) == IntPtr.Zero) return 0;
+                  return pid;
+              }
+          }
+          '@
+          function Wait-Controller([int]$previous = 0) {
+            $until = [DateTime]::UtcNow.AddSeconds(25)
+            do {
+              $id = [ControllerHandover]::ReadyPid()
+              if ($id -ne 0 -and $id -ne $previous) {
+                $active = @(Get-Process StartMenu -ErrorAction SilentlyContinue |
+                  Where-Object { $_.SessionId -eq $session -and $_.Path -eq $menuExe })
+                if ($active.Count -eq 1 -and $active[0].Id -eq $id) { return $active[0] }
+              }
+              Start-Sleep -Milliseconds 100
+            } while ([DateTime]::UtcNow -lt $until)
+            throw "No single responsive replacement controller (previous PID $previous)"
+          }
+          function Confirm-ControllerAfterMaintenance([int]$previous, [string]$msiLog) {
+            try { return Wait-Controller $previous }
+            catch {
+              Write-Host 'CONTROLLER HANDOVER DIAGNOSTICS'
+              Get-Process StartMenu -ErrorAction SilentlyContinue | Select-Object Id,SessionId,Path | Format-Table | Out-String | Write-Host
+              Select-String -Path $msiLog -Pattern 'PlanLaunchStartMenu|LaunchStartMenu|LegionShellLaunchStartMenu|Feature: StartMenu|NOSTART|CloseStartMenu' -Context 1,2 -ErrorAction SilentlyContinue | Out-String | Write-Host
+              Get-Content $msiLog -Tail 40 -ErrorAction SilentlyContinue
+              throw
+            }
+          }
+          $controller = Wait-Controller
+          Write-Host 'INSTALLED START MENU AUTOMATIC LAUNCH AND RESPONSIVENESS VERIFIED'
+          $oldId = $controller.Id
+          $reload = Start-Process $menuExe -ArgumentList '-reload' -PassThru
+          if (!$controller.WaitForExit(25000)) { throw 'Manual reload did not close the previous controller' }
+          $controller = Wait-Controller $oldId
+          if ($controller.Id -ne $reload.Id) { throw 'Reload process did not become the replacement controller' }
+          Write-Host 'LIVE CONTROLLER RELOAD VERIFIED'
+
+          # Repair while the actual controller and monitor are running, rather
+          # than testing only an installation with no active windows.
+          $repairProduct = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object { $_.DisplayName -eq 'LegionShell' -and $_.WindowsInstaller -eq 1 })
+          if ($repairProduct.Count -ne 1) { throw 'Could not identify LegionShell for active repair' }
+          $repairLog = Join-Path $env:RUNNER_TEMP 'legionshell-live-repair.log'
+          $oldId = $controller.Id
+          $repair = Start-Process msiexec.exe -ArgumentList @('/i', $repairProduct[0].PSChildName, '/qn', 'REINSTALL=ALL', 'REINSTALLMODE=omus', '/L*v', $repairLog) -PassThru
+          if (!$repair.WaitForExit(120000) -or $repair.ExitCode -ne 0) {
+            Get-Content $repairLog -Tail 100 -ErrorAction SilentlyContinue
+            throw 'Active MSI repair failed'
+          }
+          if (!$controller.WaitForExit(10000)) { throw 'Repair left the previous controller running' }
+          $controller = Confirm-ControllerAfterMaintenance $oldId $repairLog
+          Write-Host 'LIVE MSI REPAIR REPLACEMENT AND MESSAGE LOOP VERIFIED'
           $stop = Start-Process $menuExe -ArgumentList '-exit' -PassThru
-          if (!$stop.WaitForExit(10000) -or !$menus[0].WaitForExit(15000)) {
+          if (!$stop.WaitForExit(10000) -or !$controller.WaitForExit(20000)) {
             throw 'Installed controller did not exit for remaining isolated tests'
           }
 
@@ -964,13 +1037,23 @@ jobs:
           $product = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
             Where-Object { $_.DisplayName -eq 'LegionShell' -and $_.WindowsInstaller -eq 1 })
           if ($product.Count -ne 1) { throw 'Could not identify the registered LegionShell package' }
+          # Removing only the monitor used to close the Start menu without
+          # bringing it back. Exercise feature removal against a live controller.
+          $null = Start-Process $menuExe -PassThru
+          $controller = Wait-Controller
+          $oldId = $controller.Id
           $changeLog = Join-Path $env:RUNNER_TEMP 'monitor-change.log'
-          $change = Start-Process msiexec.exe -ArgumentList @('/i', $product[0].PSChildName, '/qn', 'NOSTART=1', 'REMOVE=TemperatureMonitor', '/L*v', $changeLog) -PassThru
+          $change = Start-Process msiexec.exe -ArgumentList @('/i', $product[0].PSChildName, '/qn', 'REMOVE=TemperatureMonitor', '/L*v', $changeLog) -PassThru
           if (!$change.WaitForExit(120000) -or $change.ExitCode -ne 0) {
             Select-String -Path $changeLog -Pattern 'Return value 3|Error [0-9]{4}|LegionShellSensors|Feature: TemperatureMonitor' -Context 8,2
             Get-Content $changeLog -Tail 20
             throw "Monitor removal failed: $($change.ExitCode)"
           }
+          if (!$controller.WaitForExit(15000)) { throw 'Monitor removal left the previous controller running' }
+          $controller = Confirm-ControllerAfterMaintenance $oldId $changeLog
+          Write-Host 'MONITOR-ONLY REMOVAL RESTARTED THE CONTROLLER'
+          $stop = Start-Process $menuExe -ArgumentList '-exit' -PassThru
+          if (!$stop.WaitForExit(10000) -or !$controller.WaitForExit(20000)) { throw 'Controller did not exit after feature removal' }
           if (Get-Service LegionShellSensors -ErrorAction SilentlyContinue) { throw 'Monitor removal left its service behind' }
           if (Test-Path (Join-Path $appFolder 'PawnIO_setup.exe')) { throw 'Monitor payload still installed' }
           if ((Get-ItemProperty 'HKLM:\Software\OpenShell\OpenShell').TemperatureMonitorInstalled) { throw 'Tray startup still enabled' }

@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Expanded processor and graphics inventory
+
+- Processor: report CPUID frequency specifications (where enumerated), TSC frequency, physical/virtual address widths, Intel VT-x or AMD-V, NX, invariant TSC, cache-line size and hybrid capability. Show Windows core efficiency/performance classes with physical core and logical thread counts. Include a separately labelled Windows power-manager operating-clock snapshot on single processor-group machines; these are not instantaneous measured clocks or boost limits.
+- Graphics: collect current and device-maximum PCIe link generation and lane width from the exact Windows PnP devnode across supported vendors. Keep the device capability separate from the negotiated link and dedicated video RAM separate from system memory.
+- On NVIDIA cards, query the public NVAPI for GPU architecture and chip IDs, GPU core count, video-memory bus width, VBIOS version, bus type and current/base/boost core clocks plus memory/video-engine clock snapshots. Match every result to the exact adapter LUID. A separate bounded vendor-detail worker cannot invalidate the independently collected VRAM reading when the detailed query times out.
+- Display the reported WMI video-memory technology when available. Windows' legacy WMI enumeration and public NVAPI do not reliably identify GDDR generation; do not guess GDDR6/GDDR7, memory manufacturer, or GPU process node. Vendor-specific extra metrics unavailable on unsupported drivers are omitted.
+- Add deterministic ABI, frequency-unit, PCIe-link formatting and hybrid-topology parsing tests, and mixed-GPU attribution regression cases. No new sensor driver, HAWK session, background timer or continuous polling is introduced.
+
+- Fix the live MSI repair handover regression caught by Windows builds #520 and #521. Capture the intended controller launch after feature validation and launch from the embedded setup helper only after commit, with a bounded responsiveness check and at most one retry if its initial launch fails/exits. Preserve full-uninstall and NOSTART suppression; the CI repair and monitor-removal tests remain mandatory and now print MSI action diagnostics on failure.
+
+### System Information graphics and presentation
+
+- Resolve dedicated GPU memory by the exact Windows adapter LUID. Cross-check DXGI with DXCore; on NVIDIA cards, prefer the physical framebuffer capacity from the installed NVAPI driver when its single physical GPU maps unambiguously to that same LUID. Preserve differing OS-reported values and identify the source. Never substitute shared system RAM or another adapter's memory; WMI-only cards show unavailable VRAM.
+- Keep the optional NVIDIA query in its own deadline-bounded inventory worker, with no new driver, service, or periodic polling. Add regression coverage for reversed integrated/discrete adapter order, incorrect Windows-reported VRAM, unmatched vendor results and fallback behaviour.
+- Refresh the first-party System Information styling: clearer accent-highlighted GPU/model headings, more readable text and spacing, larger top tabs, meaningful Overview ordering, and fewer automatic size changes during collection. Preserve high contrast support, copy, refresh and close behaviour.
+
+### Start button context menu
+
+- Clarify the three folder-opening commands: **Open Start menu folder (current user)**, **Open Start menu folder (all users)**, and **Open pinned shortcuts folder**. Existing destinations, policies, and pinned-folder visibility are unchanged. New localisation keys fall back to the explicit English labels until translated.
+
+### Installer recovery and native lifecycle optimisation
+
+- Retry graceful controller exit while a modal menu/drag prevents shutdown, within a fixed 15-second deadline. Do not force-kill Explorer or other applications. Wait for the original process rather than treating the exit-command launcher as the completed shutdown.
+- Close the registered LegionShell updater, signal the current-session sensor tray, ask standalone sensor windows to close, and wait on verified process handles within bounded deadlines. Retain Windows Installer Files in Use and reboot handling when a process cannot exit.
+- During successful interactive installation, verify a responsive replacement Start menu rather than just an existing hidden window. Make at most one fallback launch and check Explorer attachment separately. On unsuccessful upgrades, attempt to restore the previously running controller after rollback.
+- Extend the post-install mutex handover, avoid full settings initialization for manual reload, close owned mutex handles and explicitly report handover failures. Restore Start after removing only Hardware Monitor; honour NOSTART and full uninstall.
+- Remove the indefinite Explorer UI-thread wait for background shortcut preload: defer frequent-program enrichment and new-program badges until a subsequent menu open if the preload is still pending. Ordinary program discovery and directory-change detection remain intact.
+- Cancel stale search enumeration during manager shutdown and decode installer payload in fixed-size blocks instead of allocating whole sections. No change to the HAWK backend, polling preferences or hardware capabilities.
+- Add Windows CI tests for active controller reload, repair with a running controller, and monitor-only removal with responsive Start replacement. Real Windows 11 and multi-monitor reload behaviour still needs testing.
+
 ## v0.0.18 beta — Portable HAWK hardware monitoring (27 December 2026)
 
 [Release notes](docs/releases/v0.0.18.md) · [Changes since v0.0.17](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.17...v0.0.18)

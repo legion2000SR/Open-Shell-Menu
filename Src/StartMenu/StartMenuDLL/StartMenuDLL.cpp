@@ -4608,11 +4608,11 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					{
 						if (!GetSettingString(L"ExplorerPath").IsEmpty())
 							AppendMenu(menu,MF_STRING,CMD_EXPLORER,FindTranslation(L"Menu.Explorer",L"Windows Explorer"));
-						AppendMenu(menu,MF_STRING,CMD_OPEN,FindTranslation(L"Menu.Open",L"&Open"));
+						AppendMenu(menu,MF_STRING,CMD_OPEN,FindTranslation(L"Menu.OpenPersonalStartFolder",L"&Open Start menu folder (current user)"));
 						if (!SHRestricted(REST_NOCOMMONGROUPS))
-							AppendMenu(menu,MF_STRING,CMD_OPEN_ALL,FindTranslation(L"Menu.OpenAll",L"O&pen All Users"));
+							AppendMenu(menu,MF_STRING,CMD_OPEN_ALL,FindTranslation(L"Menu.OpenSharedStartFolder",L"Open Start menu folder (&all users)"));
 						if (GetSettingInt(L"PinnedPrograms")==PINNED_PROGRAMS_PINNED)
-							AppendMenu(menu,MF_STRING,CMD_OPEN_PINNED,FindTranslation(L"Menu.OpenPinned",L"O&pen Pinned"));
+							AppendMenu(menu,MF_STRING,CMD_OPEN_PINNED,FindTranslation(L"Menu.OpenPinnedShortcutsFolder",L"Open &pinned shortcuts folder"));
 					}
 					// the Win+X menu of Windows, which Shift+right-click opens, for those who don't know the shortcut.
 					// it doesn't open folders, so EnableExplorer doesn't remove it

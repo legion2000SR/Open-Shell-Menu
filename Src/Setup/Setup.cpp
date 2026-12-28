@@ -269,21 +269,65 @@ static bool SuppressMenuRecovery(const wchar_t *arg)
         _wcsicmp(arg,L"/uninstall")==0 || _wcsicmp(arg,L"/x")==0;
 }
 
-static void RestoreStartMenuAfterExplorerUpgrade( void )
+static DWORD CurrentControllerPid()
 {
-    // Give the normal asynchronous MSI launch time to initialise. A
-    // controller can recover on its own while Explorer is still returning.
-    for (int attempt=0;attempt<20;attempt++)
+    HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+    DWORD pid=0;
+    if (hook) GetWindowThreadProcessId(hook,&pid);
+    return pid;
+}
+
+static bool ControllerReady(DWORD previousPid, bool requireReplacement)
+{
+    HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+    DWORD pid=0;
+    if (!hook || !GetWindowThreadProcessId(hook,&pid) ||
+        (requireReplacement && (pid==previousPid || !GetProp(hook,L"LegionShell.ControllerReady"))))
+        return false;
+    DWORD_PTR result=0;
+    // A hidden window can exist before the message loop is ready, or belong
+    // to a hung previous controller. Never treat its mere presence as success.
+    return SendMessageTimeout(hook,WM_NULL,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,200,&result)!=0;
+}
+
+static bool WaitForController(DWORD previousPid, bool requireReplacement, DWORD waitMs)
+{
+    const ULONGLONG deadline=GetTickCount64()+waitMs;
+    do
     {
-        if (FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow"))
-            return;
+        if (ControllerReady(previousPid,requireReplacement)) return true;
         Sleep(100);
-    }
+    } while (GetTickCount64()<deadline);
+    return false;
+}
+
+static void CheckExplorerAttachment()
+{
+    HWND taskbar=FindWindow(L"Shell_TrayWnd",NULL);
+    if (!taskbar) return; // no shell/taskbar to attach to yet
+    const ULONGLONG end=GetTickCount64()+5000;
+    do
+    {
+        HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+        HWND currentTaskbar=FindWindow(L"Shell_TrayWnd",NULL);
+        if (!currentTaskbar || (hook && GetProp(hook,L"LegionShell.ExplorerAttached")==currentTaskbar)) return;
+        Sleep(100);
+    } while (GetTickCount64()<end);
+    // The controller's existing watchdog will keep retrying. Starting a
+    // duplicate will not repair an Explorer that is still initialising.
+    OutputDebugStringW(L"LegionShell setup: controller ready; Explorer attachment still pending.\n");
+}
+
+static bool RestoreStartMenuAfterExplorerUpgrade(DWORD previousPid, bool requireReplacement)
+{
+    // The MSI owns the primary asynchronous launch; avoid a duplicate if
+    // its controller has already started and can actually process messages.
+    if (WaitForController(previousPid,requireReplacement,3000)) return true;
 
     HKEY key=NULL;
     if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,L"SOFTWARE\\OpenShell\\OpenShell",0,
         KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS)
-        return;
+        return false;
     wchar_t installPath[_MAX_PATH]={};
     DWORD type=0,bytes=sizeof(installPath);
     LONG status=RegQueryValueEx(key,L"Path",NULL,&type,
@@ -291,23 +335,25 @@ static void RestoreStartMenuAfterExplorerUpgrade( void )
     RegCloseKey(key);
     installPath[_countof(installPath)-1]=0;
     if (status!=ERROR_SUCCESS || type!=REG_SZ || !installPath[0])
-        return;
+        return false;
     if (!PathAppend(installPath,L"StartMenu.exe"))
-        return;
+        return false;
     DWORD attributes=GetFileAttributes(installPath);
     if (attributes==INVALID_FILE_ATTRIBUTES || (attributes&FILE_ATTRIBUTE_DIRECTORY))
-        return;
+        return false;
 
+    // Close the race while reading the registry; make at most one recovery
+    // launch. The controller's desktop mutex protects concurrent MSI starts.
+    if (ControllerReady(previousPid,requireReplacement)) return true;
     wchar_t command[_MAX_PATH+32]={};
     Sprintf(command,_countof(command),L"\"%s\" -postinstall",installPath);
     STARTUPINFO startupInfo={sizeof(startupInfo)};
     PROCESS_INFORMATION processInfo={};
-    if (CreateProcess(installPath,command,NULL,NULL,FALSE,0,NULL,NULL,
-        &startupInfo,&processInfo))
-    {
-        CloseHandle(processInfo.hThread);
-        CloseHandle(processInfo.hProcess);
-    }
+    if (!CreateProcess(installPath,command,NULL,NULL,FALSE,0,NULL,NULL,
+        &startupInfo,&processInfo)) return false;
+    CloseHandle(processInfo.hThread);
+    CloseHandle(processInfo.hProcess);
+    return WaitForController(previousPid,requireReplacement,12000);
 }
 
 // Safe, non-mutating CI smoke test: start and close an empty RM session.
@@ -324,12 +370,19 @@ static bool VerifyExplorerRestartManagerLink( void )
 static bool WriteFileXOR( HANDLE hFile, const unsigned char *buf, int size )
 {
 	if (size<=0) return true;
-	std::vector<unsigned char> buf2;
-	buf2.reserve(size);
-	for (int i=0;i<size;i++)
-		buf2.push_back(buf[i]^0xFF);
-	DWORD written=0;
-	return WriteFile(hFile,&buf2[0],size,&written,NULL) && written==(DWORD)size;
+	// Decode in bounded blocks instead of allocating and copying a whole
+	// embedded installer section. Keep the exact byte/short-write checks.
+	unsigned char block[64*1024];
+	while (size>0)
+	{
+		DWORD count=(DWORD)(size<(int)sizeof(block)?size:(int)sizeof(block));
+		for (DWORD i=0;i<count;i++) block[i]=buf[i]^0xFF;
+		DWORD written=0;
+		if (!WriteFile(hFile,block,count,&written,NULL) || written!=count) return false;
+		buf+=count;
+		size-=count;
+	}
+	return true;
 }
 
 // Use a per-user, uniquely named MSI rather than the shared ProgramData root.
@@ -773,6 +826,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	// back, restore only the shell that was present before setup started.
 	const bool explorerWasRunning=IsExplorerShellRunning();
 	const bool interactiveUpgrade=explorerWasRunning && !bQuiet && IsLegionShellAlreadyInstalled();
+	const DWORD controllerBefore=interactiveUpgrade?CurrentControllerPid():0;
 	ExplorerUpgradeSession explorerSession={};
 	bool userCancelled=false;
 	// Do NOT pre-emptively shut down the user's desktop Explorer process.
@@ -826,8 +880,19 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		// bring Explorer back on BOTH success and failure. Always restore
 		// a shell that was present before interactive setup started.
 		RestoreExplorerShellIfNeeded(explorerWasRunning);
-		if (AllowMenuRecovery(code,interactiveUpgrade,suppressMenuRecovery))
-			RestoreStartMenuAfterExplorerUpgrade();
+		const bool successful=AllowMenuRecovery(code,interactiveUpgrade,suppressMenuRecovery);
+		const bool rolledBack=interactiveUpgrade && !suppressMenuRecovery && controllerBefore &&
+			code!=ERROR_SUCCESS && code!=ERROR_SUCCESS_REBOOT_REQUIRED && code!=ERROR_SUCCESS_REBOOT_INITIATED;
+		if (successful || rolledBack)
+		{
+			// A reboot-required result may legitimately leave the old controller
+			// running. On rollback, restore the old installation, not a new one.
+			if (RestoreStartMenuAfterExplorerUpgrade(controllerBefore,successful && code==ERROR_SUCCESS))
+			{
+				if (successful && code==ERROR_SUCCESS) CheckExplorerAttachment();
+			}
+			else OutputDebugStringW(L"LegionShell setup: no responsive Start menu after bounded recovery; use StartMenu.exe or restart Windows.\n");
+		}
 
 		return code;
 	}
