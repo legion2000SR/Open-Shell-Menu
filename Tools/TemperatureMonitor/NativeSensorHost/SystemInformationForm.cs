@@ -633,9 +633,43 @@ internal sealed class SystemInformationForm : Form
         return output;
     }
 
+    private static void FormatProcessorEntries(List<Entry> rows)
+    {
+        bool hasModel = rows.Any(e => e.Category == "Processor" && e.Property == "Model" &&
+            !string.IsNullOrWhiteSpace(e.Value));
+        rows.RemoveAll(e => e.Category == "Processor" &&
+            ((e.Property == "Processor specification" && hasModel) ||
+             (e.Property == "Model" && !hasModel)));
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (row.Category != "Processor") continue;
+            string label = row.Property == "Processor specification" ? "Model" : row.Property;
+            if (label == "Model" || label.StartsWith("Model (", StringComparison.Ordinal))
+            {
+                string name = row.Value.Replace("(R)", "", StringComparison.OrdinalIgnoreCase)
+                    .Replace("(TM)", "", StringComparison.OrdinalIgnoreCase)
+                    .Replace("®", "").Replace("™", "");
+                rows[i] = row with { Property = label, Value = string.Join(" ",
+                    name.Split(' ', StringSplitOptions.RemoveEmptyEntries)) };
+            }
+            else if (label == "Manufacturer" || label.StartsWith("Manufacturer (", StringComparison.Ordinal))
+            {
+                rows[i] = row with { Value = row.Value switch
+                {
+                    "GenuineIntel" => "Intel",
+                    "AuthenticAMD" => "AMD",
+                    _ => row.Value
+                }};
+            }
+        }
+    }
+
     private static List<Entry> BuildDisplayedEntries(IReadOnlyList<Entry> entries)
     {
         var displayed = MergeGraphicsEntries(entries);
+        FormatProcessorEntries(displayed);
         foreach (var mapping in new[]
         {
             ("Processor", "Model", "Processor"),
@@ -644,9 +678,6 @@ internal sealed class SystemInformationForm : Form
         {
             string? value = displayed.FirstOrDefault(e =>
                 e.Category == mapping.Item1 && e.Property == mapping.Item2)?.Value;
-            if (mapping.Item1 == "Processor" && string.IsNullOrWhiteSpace(value))
-                value = displayed.FirstOrDefault(e => e.Category == "Processor" &&
-                    e.Property == "Processor specification")?.Value;
             if (!string.IsNullOrWhiteSpace(value))
                 displayed.Add(new Entry("Overview", mapping.Item3, value));
         }
@@ -688,7 +719,33 @@ internal sealed class SystemInformationForm : Form
             overview.Count(e => e.Property == "Motherboard") == 1 &&
             !overview.Any(e => e.Property == "Driver version") &&
             BuildDisplayedEntries(sample).Count == sample.Count + 5 &&
-            VerifyDetailedGraphics() && HardwareInformationNative.Verify();
+            VerifyProcessorDisplay() && VerifyDetailedGraphics() && HardwareInformationNative.Verify();
+    }
+
+    private static bool VerifyProcessorDisplay()
+    {
+        const string model = "Intel Core Ultra 9 285K";
+        var rows = BuildDisplayedEntries(new Entry[]
+        {
+            new("Processor", "Processor specification", "Intel(R) Core(TM) Ultra 9 285K"),
+            new("Processor", "Model", "Intel(R) Core(TM)  Ultra 9 285K"),
+            new("Processor", "Manufacturer", "GenuineIntel"),
+            new("Processor", "CPUID vendor", "GenuineIntel"),
+            new("Motherboard", "Manufacturer", "Other")
+        });
+        var fallback = BuildDisplayedEntries(new Entry[]
+        {
+            new("Processor", "Processor specification", "AMD Ryzen™"),
+            new("Processor", "Manufacturer", "AuthenticAMD")
+        });
+        return rows.Count == 5 && rows.Contains(new Entry("Processor", "Model", model)) &&
+            rows.Contains(new Entry("Overview", "Processor", model)) &&
+            rows.Contains(new Entry("Processor", "Manufacturer", "Intel")) &&
+            rows.Contains(new Entry("Processor", "CPUID vendor", "GenuineIntel")) &&
+            rows.Contains(new Entry("Motherboard", "Manufacturer", "Other")) &&
+            fallback.Contains(new Entry("Processor", "Model", "AMD Ryzen")) &&
+            fallback.Contains(new Entry("Overview", "Processor", "AMD Ryzen")) &&
+            fallback.Contains(new Entry("Processor", "Manufacturer", "AMD"));
     }
 
     private static bool VerifyDetailedGraphics()
