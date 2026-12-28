@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.0.19 beta — Start menu recovery and System Information (28 December 2026)
+
+[Release notes](docs/releases/v0.0.19.md) · [Changes since v0.0.18](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.18...v0.0.19)
+
 ### Expanded processor and graphics inventory
 
 - System Information now shows the CPU model once in the Processor tab and uses the same name in Overview. It falls back to CPUID if Windows omits the model, removes trademark markers and shows Intel or AMD as the manufacturer while retaining the raw CPUID vendor ID.

@@ -2026,3 +2026,60 @@ jobs:
           (cd verified && sha256sum -c SHA256SUMS.txt)
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.0.18" --jq .object.sha)" == "$GITHUB_SHA" ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.0.18" | jq -e '.prerelease and (.draft | not) and (.assets | length == 2)'
+
+  publish-legionshell-v019:
+    if: >-
+      github.repository == 'legion2000SR/Open-Shell-Menu' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.19]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer; found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Beta setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.19-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.19-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish and verify LegionShell v0.0.19 beta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v0.0.19 --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "LegionShell v0.0.19 beta — Start menu recovery and System Information" \
+            --notes-file docs/releases/v0.0.19.md \
+            release/LegionShell-v0.0.19-Windows-x64.exe release/SHA256SUMS.txt
+          gh release view v0.0.19 --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
+          gh release download v0.0.19 --dir verified
+          cmp release/SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum -c SHA256SUMS.txt)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.0.19" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.0.19" | jq -e '.prerelease and (.draft | not) and (.assets | length == 2)'
+

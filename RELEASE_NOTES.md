@@ -1,5 +1,25 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.19 beta — Start menu recovery and System Information](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.19) — 28 December 2026
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.19/LegionShell-v0.0.19-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.19/SHA256SUMS.txt)
+
+### What's new
+
+- **Upgrades and repairs.** Setup waits for running LegionShell components to close, checks that Start responds after installation and retries a failed launch. Removing only Hardware Monitor also restores Start.
+- **Start button shortcuts.** The right-click menu now identifies the current user's Start menu folder, the all-users folder and the pinned shortcuts folder.
+- **CPU details.** System Information shows one clean model name, readable manufacturer names and more detail about hybrid cores and caches where available. CPUID supplies the model if Windows omits it.
+- **GPU memory.** Each adapter's dedicated memory is matched to that device. On supported NVIDIA cards, LegionShell checks physical VRAM against the driver. The refreshed tabs also show additional PCIe and GPU details when available.
+- **Responsiveness.** Start can open while shortcut details are still loading. Some badges may appear on the next opening. Shutdown cancels stale search work.
+
+### Installation and testing
+
+Download `LegionShell-v0.0.19-Windows-x64.exe` and compare its SHA-256 hash with `SHA256SUMS.txt`. The installer is unsigned. The optional hardware monitor retains the embedded HAWK backend.
+
+Windows CI checks upgrades, repairs and monitor removal. Multi-monitor recovery on physical Windows 11 systems still needs testing.
+
+[Changes since v0.0.18](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.18...v0.0.19)
+
 ## [LegionShell v0.0.18 beta — Portable HAWK hardware monitoring](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.18) — 27 December 2026
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.18/LegionShell-v0.0.18-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.18/SHA256SUMS.txt)
