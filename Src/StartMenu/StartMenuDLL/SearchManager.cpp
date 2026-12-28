@@ -83,6 +83,9 @@ bool CSearchManager::EnsureSearchWorker( void )
 void CSearchManager::Close( void )
 {
 	if (!m_bInitialized) return;
+	// Invalidate in-flight enumeration, not just queued requests. Existing
+	// request-ID checks then stop stale folder/index scans during unload.
+	m_LastProgramsRequestId=++m_LastRequestId;
 	if (m_ExitEvent) SetEvent(m_ExitEvent);
 	for (unsigned i=0;i<m_WorkerCount;i++)
 	{

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Installer recovery and native lifecycle optimisation
+
+- Retry graceful controller exit while a modal menu/drag prevents shutdown, within a fixed 15-second deadline. Do not force-kill Explorer or other applications. Wait for the original process rather than treating the exit-command launcher as the completed shutdown.
+- Close the registered LegionShell updater, signal the current-session sensor tray, ask standalone sensor windows to close, and wait on verified process handles within bounded deadlines. Retain Windows Installer Files in Use and reboot handling when a process cannot exit.
+- During successful interactive installation, verify a responsive replacement Start menu rather than just an existing hidden window. Make at most one fallback launch and check Explorer attachment separately. On unsuccessful upgrades, attempt to restore the previously running controller after rollback.
+- Extend the post-install mutex handover, avoid full settings initialization for manual reload, close owned mutex handles and explicitly report handover failures. Restore Start after removing only Hardware Monitor; honour NOSTART and full uninstall.
+- Remove the indefinite Explorer UI-thread wait for background shortcut preload: defer frequent-program enrichment and new-program badges until a subsequent menu open if the preload is still pending. Ordinary program discovery and directory-change detection remain intact.
+- Cancel stale search enumeration during manager shutdown and decode installer payload in fixed-size blocks instead of allocating whole sections. No change to the HAWK backend, polling preferences or hardware capabilities.
+- Add Windows CI tests for active controller reload, repair with a running controller, and monitor-only removal with responsive Start replacement. Real Windows 11 and multi-monitor reload behaviour still needs testing.
+
 ## v0.0.18 beta — Portable HAWK hardware monitoring (27 December 2026)
 
 [Release notes](docs/releases/v0.0.18.md) · [Changes since v0.0.17](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.17...v0.0.18)

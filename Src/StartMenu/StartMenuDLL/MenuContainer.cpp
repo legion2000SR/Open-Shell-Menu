@@ -1740,6 +1740,9 @@ void CMenuContainer::GetRecentPrograms( std::vector<MenuItem> &items, int maxCou
 	}
 	else if (s_RecentPrograms==RECENT_PROGRAMS_FREQUENT)
 	{
+		// Never hold the Explorer UI waiting for background shortcut preload.
+		// The ordinary menu still opens; retry the optional MFU on next open.
+		if (!g_ItemManager.ShortcutsReady()) return;
 		ULONGLONG curTime;
 		GetSystemTimeAsFileTime((FILETIME*)&curTime);
 		std::vector<UserAssistItem> uaItems;
@@ -2041,8 +2044,6 @@ void CMenuContainer::GetRecentPrograms( std::vector<MenuItem> &items, int maxCou
 
 		// sort by rank
 		std::sort(uaItems.begin(),uaItems.end());
-
-		g_ItemManager.WaitForShortcuts(CPoint((s_StartRect.left+s_StartRect.right)/2,(s_StartRect.top+s_StartRect.bottom)/2));
 
 		// create a menu item for each program
 		for (int i=0;i<(int)uaItems.size();i++)

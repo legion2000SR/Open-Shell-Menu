@@ -1379,26 +1379,12 @@ void CItemManager::QueueItemInfo( ItemInfo *pInfo, int refreshFlags )
 	if (wake) SetEvent(m_WorkEvent);
 }
 
-void CItemManager::WaitForShortcuts( const POINT &balloonPos )
+bool CItemManager::ShortcutsReady( void ) const
 {
-	if (m_PreloadItemsThreadId)
-	{
-		if (WaitForSingleObject(m_DoneEvent,1000)!=WAIT_TIMEOUT)
-			return;
-		CWindow tooltip=CreateWindowEx(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|(IsLanguageRTL()?WS_EX_LAYOUTRTL:0),TOOLTIPS_CLASS,NULL,WS_POPUP|TTS_BALLOON|TTS_NOPREFIX,0,0,0,0,NULL,NULL,g_Instance,NULL);
-		tooltip.SendMessage(TTM_SETMAXTIPWIDTH,0,500);
-		TOOLINFO tool={sizeof(tool),TTF_TRANSPARENT|TTF_TRACK|(IsLanguageRTL()?TTF_RTLREADING:0U)};
-		tool.uId=1;
-		CString message=LoadStringEx(IDS_MENU_BUSY);
-		tool.lpszText=(LPWSTR)(const wchar_t*)message;
-		tooltip.SendMessage(TTM_ADDTOOL,0,(LPARAM)&tool);
-		tooltip.SendMessage(TTM_SETTITLE,TTI_INFO,(LPARAM)(const wchar_t*)LoadStringEx(IDS_APP_TITLE));
-		tooltip.SendMessage(TTM_TRACKPOSITION,0,MAKELONG(balloonPos.x,balloonPos.y));
-		tooltip.SendMessage(TTM_TRACKACTIVATE,TRUE,(LPARAM)&tool);
-		tooltip.SendMessage(TTM_UPDATE);
-		WaitForSingleObject(m_DoneEvent,INFINITE);
-		tooltip.DestroyWindow();
-	}
+	// Frequent-program enrichment and new-program badges are optional.
+	// A network/redirected shortcut folder must never hold the taskbar
+	// thread in an infinite preload wait. Try again on the next menu open.
+	return !m_PreloadItemsThreadId || (m_DoneEvent && WaitForSingleObject(m_DoneEvent,0)==WAIT_OBJECT_0);
 }
 
 bool CItemManager::IsTaskbarPinned( const wchar_t *appid )
@@ -1514,7 +1500,7 @@ bool CItemManager::IsPathUsed( CRegKey &regKey, const wchar_t *path, const FILET
 	return false;
 }
 
-void CItemManager::UpdateNewPrograms( const POINT &balloonPos )
+void CItemManager::UpdateNewPrograms( const POINT & )
 {
 	Assert(GetCurrentThreadId()==m_MainThreadId);
 	m_NewPrograms.clear();
@@ -1523,7 +1509,7 @@ void CItemManager::UpdateNewPrograms( const POINT &balloonPos )
 #ifdef FORCE_ALL_NEW
 	m_bHasNewPrograms[0]=m_bHasNewPrograms[1]=m_bHasNewApps[0]=m_bHasNewApps[1]=true;
 #endif
-	if (!GetSettingBool(L"HighlightNew"))
+	if (!GetSettingBool(L"HighlightNew") || !ShortcutsReady())
 		return;
 	bool bNewApps=GetSettingBool(L"HighlightNewApps");
 /*	{
@@ -1585,7 +1571,6 @@ void CItemManager::UpdateNewPrograms( const POINT &balloonPos )
 
 	LONGLONG curTime;
 	GetSystemTimeAsFileTime((FILETIME*)&curTime);
-	WaitForShortcuts(balloonPos);
 	LARGE_INTEGER newestProgram={0}, newestApp={0};
 	{
 		RWLock lock(this,true,RWLOCK_ITEMS);
@@ -3470,6 +3455,18 @@ bool CItemManager::VerifyIconOptimisation( void )
 
 	// Exercise the real queue with no worker or hardware access.
 	CItemManager manager;
+	// Pending shortcut preload must not block the UI; a signalled event
+	// enables enrichment again without restarting the manager.
+	manager.m_PreloadItemsThreadId=GetCurrentThreadId();
+	manager.m_DoneEvent=CreateEvent(NULL,TRUE,FALSE,NULL);
+	if (!manager.m_DoneEvent) return false;
+	bool readiness=!manager.ShortcutsReady();
+	SetEvent(manager.m_DoneEvent);
+	readiness=readiness && manager.ShortcutsReady();
+	CloseHandle(manager.m_DoneEvent);
+	manager.m_DoneEvent=NULL;
+	manager.m_PreloadItemsThreadId=0;
+	if (!readiness || !manager.ShortcutsReady()) return false;
 	HBITMAP retired=CreateBitmap(2,2,1,1,NULL);
 	if (!retired) return false;
 	manager.m_OldBitmaps.push_back(retired);

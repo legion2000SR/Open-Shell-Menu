@@ -749,7 +749,9 @@
 			<Custom Action="RegisterSensors" After="RollbackSensors"><![CDATA[NOT Installed AND SENSOR_SERVICE=1 AND &TemperatureMonitor=3]]></Custom>
 			<Custom Action="MigrateSensorStartupTasks" Before="InstallFinalize"><![CDATA[PREVIOUSVERSIONSINSTALLED AND NOT Installed AND &StartMenu=3 AND APPLICATIONFOLDER ~= NEWDEFAULTPATHSLASH AND (LEGACYINSTALLPATH ~= LEGACYDEFAULTPATH OR LEGACYINSTALLPATH ~= LEGACYDEFAULTPATHSLASH)]]></Custom>
 			<?endif ?>
-			<Custom Action="LaunchStartMenu" After="InstallFinalize"><![CDATA[(!StartMenu=3 OR &StartMenu=3) AND NOT REMOVE AND NOSTART<>1]]></Custom>
+			<!-- A monitor-only removal also shuts down StartMenu. Restore it when
+			     StartMenu remains installed; never relaunch during full uninstall. -->
+			<Custom Action="LaunchStartMenu" After="InstallFinalize"><![CDATA[(&StartMenu=3 OR (!StartMenu=3 AND &StartMenu=-1)) AND NOT (REMOVE ~= "ALL") AND NOSTART<>1]]></Custom>
 		</InstallExecuteSequence>
 		<Binary Id="SetupHelper.exe" SourceFile="Output\SetupHelper.exe" />
 		<Binary Id="dialog2.jpg" SourceFile="..\Setup\dialog2.jpg" />

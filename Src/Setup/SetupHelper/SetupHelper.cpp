@@ -5,130 +5,204 @@
 #define STRICT_TYPED_ITEMIDS
 #define _ATL_CSTRING_EXPLICIT_CONSTRUCTORS	// some CString constructors will be explicit
 #include <windows.h>
+#include <tlhelp32.h>
+#include <vector>
 #include <atlstr.h>
 #include "ResourceHelper.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
-// The Start-menu DLL is injected into Explorer. A second process running
-// StartMenu.exe -exit only POSTS the exit request. Waiting for that short-
-// lived request process to exit does not mean the running Start menu (or
-// the in-Explorer DLL) has finished cleaning up. On upgrades, finish this
-// handoff before Windows Installer reaches InstallValidate / Restart Manager.
-// Classic Explorer or other shell extensions may still keep Explorer open;
-// in that case the normal Restart Manager dialog is intentional and must
-// never be bypassed.
-static HANDLE OpenRunningStartMenu(const wchar_t* hookClass)
+// Read only the registered installation path. Never close a process merely
+// because it happens to have the same filename as a LegionShell component.
+static bool ReadInstalledExe(const wchar_t* regPath, const wchar_t* exeName, wchar_t (&path)[_MAX_PATH])
 {
-    HWND hook=FindWindow(hookClass,L"StartHookWindow");
-    DWORD pid=0;
-    if (!hook || !GetWindowThreadProcessId(hook,&pid) || !pid)
-        return NULL;
-    return OpenProcess(SYNCHRONIZE,FALSE,pid);
+    HKEY key=NULL;
+    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,regPath,0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS)
+        return false;
+    DWORD type=0, size=sizeof(path);
+    LONG status=RegQueryValueEx(key,L"Path",0,&type,(BYTE*)path,&size);
+    RegCloseKey(key);
+    path[_countof(path)-1]=0;
+    if (status!=ERROR_SUCCESS || type!=REG_SZ || !path[0]) return false;
+    size_t len=wcslen(path);
+    bool separator=path[len-1]!=L'\\' && path[len-1]!=L'/';
+    if (len+(separator?1:0)+wcslen(exeName)>=_countof(path)) return false;
+    if (separator) wcscat_s(path,L"\\");
+    wcscat_s(path,exeName);
+    return true;
 }
 
-int ExitStartMenu(const wchar_t* regPath, const wchar_t* exeName,
-    const wchar_t* updaterClass, const wchar_t* hookClass)
+static HANDLE OpenOwnedProcess(DWORD pid, const wchar_t* expected)
 {
-    HANDLE oldProcess=OpenRunningStartMenu(hookClass);
-    HKEY hKey=NULL;
-    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,regPath,0,
-        KEY_QUERY_VALUE|KEY_WOW64_64KEY,&hKey)==ERROR_SUCCESS)
+    if (!pid || pid==GetCurrentProcessId()) return NULL;
+    DWORD currentSession=0, session=0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(),&currentSession) ||
+        !ProcessIdToSessionId(pid,&session) || session!=currentSession) return NULL;
+    HANDLE process=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if (!process) return NULL;
+    wchar_t actual[_MAX_PATH]={};
+    DWORD len=_countof(actual);
+    if (!QueryFullProcessImageName(process,0,actual,&len) || _wcsicmp(actual,expected)!=0)
     {
-        DWORD type=0;
-        wchar_t path[_MAX_PATH]={};
-        DWORD size=sizeof(path);
-        if (RegQueryValueEx(hKey,L"Path",0,&type,(BYTE*)path,&size)==ERROR_SUCCESS &&
-            type==REG_SZ && path[0])
-        {
-            // Pass CreateProcess an explicit application name so a path
-            // such as C:\\Program Files\\Open-Shell cannot be interpreted
-            // as an executable at C:\\Program.exe. Quote argv[0] too.
-            // RegQueryValueEx does not guarantee a terminator if the
-            // registry value was written incorrectly. Bound the input
-            // before appending a separator or the executable filename.
-            path[_countof(path)-1]=0;
-            size_t len=wcslen(path);
-            const bool addSeparator=len>0 &&
-                path[len-1]!=L'\\' && path[len-1]!=L'/';
-            if (len+ (addSeparator?1:0) + wcslen(exeName)<_countof(path))
-            {
-                if (addSeparator)
-                    wcscat_s(path,L"\\");
-                wcscat_s(path,exeName);
-                HANDLE file=CreateFile(path,GENERIC_READ,
-                    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-                    NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
-                if (file!=INVALID_HANDLE_VALUE)
-                {
-                    CloseHandle(file);
-                    wchar_t command[_MAX_PATH+16]={};
-                    wcscpy_s(command,L"\"");
-                    wcscat_s(command,path);
-                    wcscat_s(command,L"\" -exit");
-                    STARTUPINFO startupInfo={sizeof(startupInfo)};
-                    PROCESS_INFORMATION processInfo={};
-                    if (CreateProcess(path,command,NULL,NULL,FALSE,0,
-                        NULL,NULL,&startupInfo,&processInfo))
-                    {
-                        CloseHandle(processInfo.hThread);
-                        // The launcher normally returns immediately; never
-                        // let a stuck desktop application block the MSI.
-                        WaitForSingleObject(processInfo.hProcess,2000);
-                        CloseHandle(processInfo.hProcess);
-                    }
-                }
-            }
-        }
-        RegCloseKey(hKey);
+        CloseHandle(process);
+        return NULL;
     }
+    return process;
+}
+
+static HANDLE OpenOwnedWindow(HWND hwnd, const wchar_t* expected)
+{
+    DWORD pid=0;
+    if (hwnd) GetWindowThreadProcessId(hwnd,&pid);
+    return OpenOwnedProcess(pid,expected);
+}
+
+static void LaunchExitCommand(const wchar_t* path)
+{
+    wchar_t command[_MAX_PATH+16]={};
+    wcscpy_s(command,L"\"");
+    wcscat_s(command,path);
+    wcscat_s(command,L"\" -exit");
+    STARTUPINFO startup={sizeof(startup)};
+    PROCESS_INFORMATION process={};
+    if (CreateProcess(path,command,NULL,NULL,FALSE,0,NULL,NULL,&startup,&process))
+    {
+        CloseHandle(process.hThread);
+        WaitForSingleObject(process.hProcess,2000);
+        CloseHandle(process.hProcess);
+    }
+}
+
+static int ExitStartMenu(const wchar_t* regPath, const wchar_t* exeName,
+    const wchar_t* updaterClass, const wchar_t* hookClass, bool direct)
+{
+    wchar_t path[_MAX_PATH]={}, updatePath[_MAX_PATH]={};
+    if (!ReadInstalledExe(regPath,exeName,path)) return 0;
+
+    // Ask the updater to close first, while the controller is shutting down.
+    HWND updateOwner=FindWindow(updaterClass,NULL);
+    HANDLE updater=NULL;
+    if (ReadInstalledExe(regPath,direct?L"Update.exe":L"ClassicShellUpdate.exe",updatePath))
+        updater=OpenOwnedWindow(updateOwner,updatePath);
+    if (updater) PostMessage(updateOwner,WM_CLEAR,0,0);
+
+    HWND hook=FindWindow(hookClass,L"StartHookWindow");
+    HANDLE oldProcess=OpenOwnedWindow(hook,path);
+    // WM_OPEN = WM_USER+10; MSG_EXIT = 8 (StartMenuDLL.h).
+    // Send to the verified existing controller rather than loading the
+    // installed DLL in a second -exit process during a file replacement.
+    bool sent=direct && oldProcess && PostMessage(hook,WM_USER+10,8,0);
+    if (!sent)
+        LaunchExitCommand(path); // legacy compatibility / a starting controller
 
     if (oldProcess)
     {
-        // The Explorer DLL's clean-unload thread sleeps briefly before it
-        // posts WM_CLOSE to StartMenu. It is important to wait for the
-        // ORIGINAL process, not just the one-off -exit command.
-        DWORD stopped=WaitForSingleObject(oldProcess,7500);
+        const ULONGLONG end=GetTickCount64()+15000;
+        DWORD stopped=WAIT_TIMEOUT;
+        do
+        {
+            stopped=WaitForSingleObject(oldProcess,500);
+            if (stopped!=WAIT_TIMEOUT) break;
+            // Old versions can drop an exit while the menu is temporarily
+            // busy. Never post to a recycled HWND or another process.
+            if (direct)
+            {
+                HWND current=FindWindow(hookClass,L"StartHookWindow");
+                DWORD pid=0;
+                if (current && GetWindowThreadProcessId(current,&pid) &&
+                    pid==GetProcessId(oldProcess))
+                    PostMessage(current,WM_USER+10,8,0);
+            }
+        } while (GetTickCount64()<end);
         CloseHandle(oldProcess);
         if (stopped==WAIT_OBJECT_0)
-            Sleep(300); // Allow FreeLibraryAndExitThread to finish.
+            Sleep(300); // allow the Explorer DLL's final unload to complete
+        else
+            OutputDebugStringW(L"LegionShell setup: controller did not exit; Windows will handle locked files.\n");
     }
-
-    HWND updateOwner=FindWindow(updaterClass,NULL);
-    if (updateOwner)
-        PostMessage(updateOwner,WM_CLEAR,0,0);
+    if (updater)
+    {
+        WaitForSingleObject(updater,2000);
+        CloseHandle(updater);
+    }
     return 0;
 }
 
-// Request the current-session sensor tray to exit before MSI can replace
-// NativeSensorHost.exe. A separate administrator-elevated helper may outlive
-// StartMenu.exe; replacing its running file causes Windows Installer to
-// rename the old file to a random .rbf rollback filename, which Windows 11
-// can then retain as its system-tray Settings label.
-// The helper creates this same-user event with a medium integrity label.
-// No process is force-killed, no tray preferences are changed, and an older
-// helper without the event remains subject to standard MSI Restart Manager.
-void ExitTemperatureTray()
+struct SensorProcess
 {
-	HANDLE h=OpenEvent(EVENT_MODIFY_STATE,FALSE,
-		L"Local\\LegionShellTemperatureTrayStopV1");
-	if (!h) return;
-	BOOL signalled=SetEvent(h);
-	CloseHandle(h);
-	if (signalled)
-		Sleep(750); // Bound the grace period; never hang MSI on sensor access.
+    DWORD pid;
+    HANDLE handle;
+};
+
+static BOOL CALLBACK CloseSensorWindow(HWND hwnd, LPARAM param)
+{
+    auto* processes=reinterpret_cast<std::vector<SensorProcess>*>(param);
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    DWORD pid=0;
+    GetWindowThreadProcessId(hwnd,&pid);
+    for (const auto& process:*processes)
+        if (pid==process.pid && WaitForSingleObject(process.handle,0)==WAIT_TIMEOUT)
+        {
+            PostMessage(hwnd,WM_CLOSE,0,0);
+            break;
+        }
+    return TRUE;
+}
+
+// Signal the tray, close visible standalone information windows owned by
+// the same installed helper, and wait for the actual process handles.
+// An elevated tray can be signalled through its same-user medium-integrity
+// event even when Windows does not let this installer open its process.
+static void ExitTemperatureTray()
+{
+    wchar_t path[_MAX_PATH]={};
+    std::vector<SensorProcess> processes;
+    if (ReadInstalledExe(L"SOFTWARE\\OpenShell\\OpenShell",L"NativeSensorHost.exe",path))
+    {
+        HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+        if (snapshot!=INVALID_HANDLE_VALUE)
+        {
+            PROCESSENTRY32 entry={sizeof(entry)};
+            if (Process32First(snapshot,&entry)) do
+            {
+                if (_wcsicmp(entry.szExeFile,L"NativeSensorHost.exe")==0)
+                    if (HANDLE process=OpenOwnedProcess(entry.th32ProcessID,path))
+                        processes.push_back({entry.th32ProcessID,process});
+            } while (Process32Next(snapshot,&entry));
+            CloseHandle(snapshot);
+        }
+    }
+    HANDLE event=OpenEvent(EVENT_MODIFY_STATE,FALSE,L"Local\\LegionShellTemperatureTrayStopV1");
+    if (event)
+    {
+        SetEvent(event);
+        CloseHandle(event);
+    }
+    if (!processes.empty()) EnumWindows(CloseSensorWindow,reinterpret_cast<LPARAM>(&processes));
+    const ULONGLONG end=GetTickCount64()+5000;
+    for (const auto& process:processes)
+    {
+        ULONGLONG now=GetTickCount64();
+        DWORD wait=now<end?(DWORD)(end-now):0;
+        if (WaitForSingleObject(process.handle,wait)!=WAIT_OBJECT_0)
+            OutputDebugStringW(L"LegionShell setup: sensor helper still running; Windows will handle locked files.\n");
+        CloseHandle(process.handle);
+    }
+    // The elevated helper may not have been queryable. Its stop event is
+    // independent of our handle list; let its shutdown run before MSI.
+    if (event && processes.empty()) Sleep(750);
 }
 
 int ExitStartMenu()
 {
-	// terminate Open-Shell Start Menu in clean way
-	ExitStartMenu(L"SOFTWARE\\OpenShell\\OpenShell", L"StartMenu.exe", L"OpenShellUpdate.COwnerWindow", L"OpenShellMenu.CStartHookWindow");
-
-	// try to terminate also ClassicShell Start Menu (to make upgrade a bit easier)
-	ExitStartMenu(L"SOFTWARE\\IvoSoft\\ClassicShell", L"ClassicStartMenu.exe", L"ClassicShellUpdate.COwnerWindow", L"ClassicStartMenu.CStartHookWindow");
-	ExitTemperatureTray();
-
-	return 0;
+    ExitStartMenu(L"SOFTWARE\\OpenShell\\OpenShell",L"StartMenu.exe",
+        L"OpenShellUpdate.COwnerWindow",L"OpenShellMenu.CStartHookWindow",true);
+    ExitTemperatureTray();
+    // Legacy Classic Shell is a separate installation. Retain the established
+    // exit command only for its own registered program.
+    ExitStartMenu(L"SOFTWARE\\IvoSoft\\ClassicShell",L"ClassicStartMenu.exe",
+        L"ClassicShellUpdate.COwnerWindow",L"ClassicStartMenu.CStartHookWindow",false);
+    return 0;
 }
 
 int FixVersion( void )

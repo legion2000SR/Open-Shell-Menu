@@ -188,7 +188,7 @@ public:
 	const ItemInfo* GetLinkIcon(IShellLink* link, TIconSizeType iconSizeType);
 	const ItemInfo *GetMetroAppInfo10( const wchar_t *appid );
 	void UpdateItemInfo( const ItemInfo *pInfo, int refreshFlags, bool bHasWriteLock=false );
-	void WaitForShortcuts( const POINT &balloonPos );
+	bool ShortcutsReady( void ) const;
 	bool IsTaskbarPinned( const wchar_t *appid );
 	void UpdateNewPrograms( const POINT &balloonPos );
 	bool IsNewProgram( PIDLIST_ABSOLUTE pidl, bool bFolder, bool bMetroApp );
