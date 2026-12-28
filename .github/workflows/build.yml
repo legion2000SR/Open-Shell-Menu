@@ -459,7 +459,7 @@ jobs:
           try {
             $database = $installer.OpenDatabase($msi, 0)
             $seq = @{}
-            foreach ($action in @('CloseStartMenu', 'InstallValidate')) {
+            foreach ($action in @('CloseStartMenu', 'InstallValidate', 'PlanLaunchStartMenu', 'InstallFinalize', 'LaunchStartMenu')) {
               $view = $database.OpenView("SELECT ``Sequence`` FROM ``InstallExecuteSequence`` WHERE ``Action`` = '$action'")
               $view.Execute()
               $row = $view.Fetch()
@@ -470,6 +470,9 @@ jobs:
             }
             if ($seq.CloseStartMenu -ge $seq.InstallValidate) {
               throw 'MSI tries to validate locked Explorer files before LegionShell can gracefully exit'
+            }
+            if ($seq.PlanLaunchStartMenu -le $seq.InstallValidate -or $seq.PlanLaunchStartMenu -ge $seq.InstallFinalize -or $seq.LaunchStartMenu -le $seq.InstallFinalize) {
+              throw 'Controller restoration must be planned after validation and executed only after commit'
             }
             $view = $database.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''MsiRMFilesInUse''')
             $view.Execute()
@@ -860,6 +863,16 @@ jobs:
             } while ([DateTime]::UtcNow -lt $until)
             throw "No single responsive replacement controller (previous PID $previous)"
           }
+          function Confirm-ControllerAfterMaintenance([int]$previous, [string]$msiLog) {
+            try { return Wait-Controller $previous }
+            catch {
+              Write-Host 'CONTROLLER HANDOVER DIAGNOSTICS'
+              Get-Process StartMenu -ErrorAction SilentlyContinue | Select-Object Id,SessionId,Path | Format-Table | Out-String | Write-Host
+              Select-String -Path $msiLog -Pattern 'PlanLaunchStartMenu|LaunchStartMenu|LegionShellLaunchStartMenu|Feature: StartMenu|NOSTART|CloseStartMenu' -Context 1,2 -ErrorAction SilentlyContinue | Out-String | Write-Host
+              Get-Content $msiLog -Tail 40 -ErrorAction SilentlyContinue
+              throw
+            }
+          }
           $controller = Wait-Controller
           Write-Host 'INSTALLED START MENU AUTOMATIC LAUNCH AND RESPONSIVENESS VERIFIED'
           $oldId = $controller.Id
@@ -882,7 +895,7 @@ jobs:
             throw 'Active MSI repair failed'
           }
           if (!$controller.WaitForExit(10000)) { throw 'Repair left the previous controller running' }
-          $controller = Wait-Controller $oldId
+          $controller = Confirm-ControllerAfterMaintenance $oldId $repairLog
           Write-Host 'LIVE MSI REPAIR REPLACEMENT AND MESSAGE LOOP VERIFIED'
           $stop = Start-Process $menuExe -ArgumentList '-exit' -PassThru
           if (!$stop.WaitForExit(10000) -or !$controller.WaitForExit(20000)) {
@@ -1037,7 +1050,7 @@ jobs:
             throw "Monitor removal failed: $($change.ExitCode)"
           }
           if (!$controller.WaitForExit(15000)) { throw 'Monitor removal left the previous controller running' }
-          $controller = Wait-Controller $oldId
+          $controller = Confirm-ControllerAfterMaintenance $oldId $changeLog
           Write-Host 'MONITOR-ONLY REMOVAL RESTARTED THE CONTROLLER'
           $stop = Start-Process $menuExe -ArgumentList '-exit' -PassThru
           if (!$stop.WaitForExit(10000) -or !$controller.WaitForExit(20000)) { throw 'Controller did not exit after feature removal' }

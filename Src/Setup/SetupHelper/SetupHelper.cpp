@@ -205,6 +205,67 @@ int ExitStartMenu()
     return 0;
 }
 
+
+static bool IsControllerReady(const wchar_t* path)
+{
+    HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+    if (!hook || !GetProp(hook,L"LegionShell.ControllerReady")) return false;
+    HANDLE process=OpenOwnedWindow(hook,path);
+    if (!process) return false;
+    DWORD_PTR result=0;
+    bool ready=WaitForSingleObject(process,0)==WAIT_TIMEOUT &&
+        SendMessageTimeout(hook,WM_NULL,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,200,&result)!=0;
+    CloseHandle(process);
+    return ready;
+}
+
+// Run only after MSI commit, in the impersonated installing user's session.
+// Do not depend on a FileKey executable custom action on maintenance (the
+// executable may not have been reinstalled). Wait for the helper, not for the
+// desktop application to exit. The entire readiness check is bounded.
+static int LaunchStartMenu()
+{
+    wchar_t path[_MAX_PATH]={};
+    if (!ReadInstalledExe(L"SOFTWARE\\OpenShell\\OpenShell",L"StartMenu.exe",path)) return 1;
+    DWORD attributes=GetFileAttributes(path);
+    if (attributes==INVALID_FILE_ATTRIBUTES || (attributes&FILE_ATTRIBUTE_DIRECTORY)) return 1;
+    if (IsControllerReady(path)) return 0;
+
+    const ULONGLONG end=GetTickCount64()+20000;
+    for (int attempt=0;attempt<2 && GetTickCount64()<end;attempt++)
+    {
+        if (IsControllerReady(path)) return 0;
+        wchar_t command[_MAX_PATH+32]={};
+        wcscpy_s(command,L"\"");
+        wcscat_s(command,path);
+        wcscat_s(command,L"\" -postinstall");
+        STARTUPINFO startup={sizeof(startup)};
+        PROCESS_INFORMATION process={};
+        if (!CreateProcess(path,command,NULL,NULL,FALSE,0,NULL,NULL,&startup,&process))
+        {
+            // A transient file replacement may make the first launch fail.
+            Sleep(200);
+            continue;
+        }
+        CloseHandle(process.hThread);
+        bool exited=false;
+        do
+        {
+            if (IsControllerReady(path))
+            {
+                CloseHandle(process.hProcess);
+                return 0;
+            }
+            exited=WaitForSingleObject(process.hProcess,100)==WAIT_OBJECT_0;
+        } while (!exited && GetTickCount64()<end);
+        CloseHandle(process.hProcess);
+        if (!exited) break; // a still-starting controller must not be duplicated
+        Sleep(200);
+    }
+    OutputDebugStringW(L"LegionShell setup: no responsive Start menu after MSI commit.\n");
+    return 1; // MSI ignores a post-commit launch error; CI tests readiness.
+}
+
 int FixVersion( void )
 {
 	HKEY hKey=NULL;
@@ -222,6 +283,7 @@ int FixVersion( void )
 // Setup Helper - performs custom actions during Open-Shell install/uninstall
 // Usage:
 //   exitSM // exits the start menu if it is running
+//   launchSM // restores the controller following an MSI commit
 //   fixVersion // sets the correct OS version
 
 int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrCmdLine, int nCmdShow )
@@ -237,6 +299,10 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		if (_wcsicmp(params[0],L"exitSM")==0)
 		{
 			return ExitStartMenu();
+		}
+		if (_wcsicmp(params[0],L"launchSM")==0)
+		{
+			return LaunchStartMenu();
 		}
 		if (_wcsicmp(params[0],L"fixVersion")==0)
 		{

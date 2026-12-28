@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix the live MSI repair handover regression caught by Windows builds #520 and #521. Capture the intended controller launch after feature validation and launch from the embedded setup helper only after commit, with a bounded responsiveness check and at most one retry if its initial launch fails/exits. Preserve full-uninstall and NOSTART suppression; the CI repair and monitor-removal tests remain mandatory and now print MSI action diagnostics on failure.
+
 ### System Information graphics and presentation
 
 - Resolve dedicated GPU memory by the exact Windows adapter LUID. Cross-check DXGI with DXCore; on NVIDIA cards, prefer the physical framebuffer capacity from the installed NVAPI driver when its single physical GPU maps unambiguously to that same LUID. Preserve differing OS-reported values and identify the source. Never substitute shared system RAM or another adapter's memory; WMI-only cards show unavailable VRAM.
