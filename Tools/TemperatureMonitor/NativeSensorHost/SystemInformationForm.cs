@@ -12,6 +12,8 @@ using System.Windows.Forms;
 internal sealed class SystemInformationForm : Form
 {
     private readonly Icon windowIcon;
+    private readonly Font detailFont = new("Segoe UI", 10F, FontStyle.Regular);
+    private readonly Font emphasisFont = new("Segoe UI", 10F, FontStyle.Bold);
     private static SystemInformationForm? current;
     private static System.Windows.Forms.Timer? deferredShow;
     private static readonly string HelperBuild =
@@ -21,15 +23,15 @@ internal sealed class SystemInformationForm : Form
     // Use ordinary managed panels and buttons instead of a native tab HWND.
     // Native tab chrome remains light even with owner-drawn tab labels.
     private readonly Panel pages = new() { Dock = DockStyle.Fill };
-    private readonly TableLayoutPanel navigation = new() { Dock = DockStyle.Top, Height = 34, RowCount = 1, ColumnCount = 8, Margin = Padding.Empty, Padding = Padding.Empty };
+    private readonly TableLayoutPanel navigation = new() { Dock = DockStyle.Top, Height = 42, RowCount = 1, ColumnCount = 8, Margin = Padding.Empty, Padding = Padding.Empty };
     private readonly List<Panel> sections = new();
     private readonly List<Button> navigationButtons = new();
     private readonly Dictionary<ListView, Panel> darkHeaders = new();
     private Panel? selectedPage;
-    private static readonly Color Canvas = Color.FromArgb(18, 18, 20);
-    private static readonly Color Surface = Color.FromArgb(29, 29, 32);
-    private static readonly Color Ink = Color.FromArgb(235, 235, 239);
-    private static readonly Color Muted = Color.FromArgb(170, 170, 178);
+    private static readonly Color Canvas = Color.FromArgb(18, 19, 23);
+    private static readonly Color Surface = Color.FromArgb(29, 31, 36);
+    private static readonly Color Ink = Color.FromArgb(239, 241, 245);
+    private static readonly Color Muted = Color.FromArgb(178, 184, 195);
     private Color Accent = MonitorOptions.VisibleAccent(MonitorOptions.ReadAccent(), false);
     private Color Selection => MonitorOptions.Mix(Canvas, Accent, 20);
 
@@ -103,6 +105,7 @@ internal sealed class SystemInformationForm : Form
     {
         list.BackColor = Surface;
         list.ForeColor = Ink;
+        list.Font = detailFont;
         list.BorderStyle = BorderStyle.None;
         list.GridLines = false;
         list.OwnerDraw = true;
@@ -112,18 +115,27 @@ internal sealed class SystemInformationForm : Form
         list.DrawSubItem += (_, e) =>
         {
             bool selected = e.Item?.Selected == true;
-            using var brush = new SolidBrush(selected ? MonitorOptions.Mix(Surface, Accent, 20) :
-                (e.ItemIndex % 2 == 0 ? Surface : Color.FromArgb(25, 25, 28)));
+            // Hardware model rows act as visual section headers, particularly
+            // when the graphics tab contains both an iGPU and a discrete GPU.
+            bool heading = e.Item?.Tag is true;
+            using var brush = new SolidBrush(selected ? MonitorOptions.Mix(Surface, Accent, 25) :
+                heading ? MonitorOptions.Mix(Surface, Accent, 14) :
+                (e.ItemIndex % 2 == 0 ? Surface : Color.FromArgb(26, 28, 33)));
             e.Graphics.FillRectangle(brush, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, e.SubItem?.Text ?? "", list.Font,
-                Rectangle.Inflate(e.Bounds, -6, 0), selected || e.ColumnIndex != 0 ? Ink : Muted,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (heading && e.ColumnIndex == 0)
+            {
+                using var marker = new SolidBrush(Accent);
+                e.Graphics.FillRectangle(marker, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height);
+            }
+            TextRenderer.DrawText(e.Graphics, e.SubItem?.Text ?? "", heading ? emphasisFont : list.Font,
+                Rectangle.Inflate(e.Bounds, -9, 0), heading || selected || e.ColumnIndex != 0 ? Ink : Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
     }
     private readonly Label status = new()
     {
         Dock = DockStyle.Bottom,
-        Height = 28,
+        Height = 30,
         TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
         Padding = new Padding(10, 0, 0, 0),
         Text = "Preparing system overview..."
@@ -144,7 +156,7 @@ internal sealed class SystemInformationForm : Form
     private static readonly string[] ProbeCategories =
     {
         "Windows", "Processor", "Graphics", "Motherboard", "Motherboard",
-        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics"
+        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics"
     };
 
     internal SystemInformationForm()
@@ -155,7 +167,8 @@ internal sealed class SystemInformationForm : Form
         // Start compact. The selected tab can grow (within screen limits)
         // to fit its rows, but a user's manual resize is always respected.
         MinimumSize = new Size(650, 330);
-        Size = new Size(740, 420);
+        Size = new Size(800, 470);
+        if (dark) Font = detailFont;
         if (dark) ApplyDarkStyle();
 
         windowIcon = LegionShellWindowIcon.Create();
@@ -176,10 +189,12 @@ internal sealed class SystemInformationForm : Form
         var bottom = new FlowLayoutPanel()
         {
             Dock = DockStyle.Bottom,
-            Height = 42,
+            Height = 48,
             FlowDirection = FlowDirection.RightToLeft,
-            Padding = new Padding(8, 4, 8, 4)
+            Padding = new Padding(10, 5, 10, 5)
         };
+        if (dark) bottom.BackColor = Canvas;
+        foreach (var button in new[] { close, refresh, copy }) button.Height = 32;
         bottom.Controls.Add(close);
         bottom.Controls.Add(refresh);
         bottom.Controls.Add(copy);
@@ -197,7 +212,7 @@ internal sealed class SystemInformationForm : Form
             "Storage", "Windows", "Network"
         })
         {
-            var page = new Panel { Text = section, Dock = DockStyle.Fill, Visible = false, Padding = new Padding(8) };
+            var page = new Panel { Text = section, Dock = DockStyle.Fill, Visible = false, Padding = new Padding(12, 10, 12, 10) };
             var list = new ListView
             {
                 Dock = DockStyle.Fill,
@@ -213,15 +228,15 @@ internal sealed class SystemInformationForm : Form
             page.Controls.Add(list);
             if (dark)
             {
-                var header = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Canvas };
+                var header = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = Canvas };
                 header.Paint += (_, e) =>
                 {
                     int split = list.Columns[0].Width;
-                    TextRenderer.DrawText(e.Graphics, "Property", list.Font,
-                        new Rectangle(6, 0, Math.Max(0, split - 12), header.Height), Muted,
+                    TextRenderer.DrawText(e.Graphics, "Property", emphasisFont,
+                        new Rectangle(9, 0, Math.Max(0, split - 18), header.Height), Muted,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                    TextRenderer.DrawText(e.Graphics, "Value", list.Font,
-                        new Rectangle(split + 6, 0, Math.Max(0, header.Width - split - 12), header.Height), Muted,
+                    TextRenderer.DrawText(e.Graphics, "Value", emphasisFont,
+                        new Rectangle(split + 9, 0, Math.Max(0, header.Width - split - 18), header.Height), Muted,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 };
                 page.Controls.Add(header);
@@ -293,7 +308,7 @@ internal sealed class SystemInformationForm : Form
     protected override void Dispose(bool disposing)
     {
         try { base.Dispose(disposing); }
-        finally { if (disposing) windowIcon?.Dispose(); }
+        finally { if (disposing) { windowIcon?.Dispose(); emphasisFont.Dispose(); detailFont.Dispose(); } }
     }
 
     // Construct the viewer only for an explicit request. The first visible
@@ -437,18 +452,19 @@ internal sealed class SystemInformationForm : Form
         int valueWidth = Measure("Value", list.Font);
         foreach (ListViewItem item in list.Items)
         {
-            propertyWidth = Math.Max(propertyWidth, Measure(item.Text, list.Font));
+            var font = dark && item.Tag is true ? emphasisFont : list.Font;
+            propertyWidth = Math.Max(propertyWidth, Measure(item.Text, font));
             if (item.SubItems.Count > 1)
                 valueWidth = Math.Max(valueWidth,
-                    Measure(item.SubItems[1].Text, list.Font));
+                    Measure(item.SubItems[1].Text, font));
         }
-        propertyWidth = Math.Clamp(propertyWidth, 140, 240);
+        propertyWidth = Math.Clamp(propertyWidth, 155, 290);
         valueWidth = Math.Clamp(valueWidth, 190, 510);
         list.Columns[0].Width = propertyWidth;
         if (dark) FillValueColumn(list);
         else list.Columns[1].Width = Math.Max(valueWidth, list.ClientSize.Width - propertyWidth);
 
-        if (!Visible || !IsHandleCreated || manuallySized ||
+        if (!Visible || !IsHandleCreated || manuallySized || collecting ||
             WindowState != FormWindowState.Normal ||
             list.ClientSize.Width < 100 || list.ClientSize.Height < 100)
             return;
@@ -456,11 +472,11 @@ internal sealed class SystemInformationForm : Form
         int chromeWidth = Math.Max(45, Width - list.ClientSize.Width);
         int chromeHeight = Math.Max(110, Height - list.ClientSize.Height);
         int desiredWidth = Math.Clamp(propertyWidth + valueWidth + chromeWidth + 18,
-            MinimumSize.Width, Math.Max(MinimumSize.Width, Math.Min(850, screen.Width - 32)));
+            MinimumSize.Width, Math.Max(MinimumSize.Width, Math.Min(920, screen.Width - 32)));
         int rows = Math.Clamp(list.Items.Count, 5, 15);
         int desiredHeight = Math.Clamp(rows * Math.Max(21, list.Font.Height + 6) +
             chromeHeight + 14, MinimumSize.Height,
-            Math.Max(MinimumSize.Height, Math.Min(585, screen.Height - 32)));
+            Math.Max(MinimumSize.Height, Math.Min(630, screen.Height - 32)));
         if (Math.Abs(Width - desiredWidth) > 8 ||
             Math.Abs(Height - desiredHeight) > 8)
             Size = new System.Drawing.Size(desiredWidth, desiredHeight);
@@ -499,7 +515,7 @@ internal sealed class SystemInformationForm : Form
             // Native CPU and DXGI inventory is usually quick. Prioritise
             // detailed processor/graphics information while other isolated
             // providers complete independently.
-            var remaining = new[] { 10, 11, 1, 2, 9, 3, 4, 5, 0, 6, 7, 8 }
+            var remaining = new[] { 10, 11, 1, 2, 12, 9, 3, 4, 5, 0, 6, 7, 8 }
                 .Select(index => ProbeWithLimitAsync(index, concurrency, token))
                 .ToList();
 
@@ -539,7 +555,10 @@ internal sealed class SystemInformationForm : Form
         {
             collecting = false;
             if (!IsDisposed)
+            {
                 refresh.Enabled = true;
+                FitSelectedTab();
+            }
         }
     }
 
@@ -565,6 +584,7 @@ internal sealed class SystemInformationForm : Form
             .GroupBy(e => e.DeviceGroup!).Select(g => g.ToList()).ToList();
         var native = groups.Where(g => g[0].DeviceGroup!.StartsWith("DXGI:", StringComparison.Ordinal)).ToList();
         var windows = groups.Where(g => g[0].DeviceGroup!.StartsWith("WMI:", StringComparison.Ordinal)).ToList();
+        var nvidia = groups.Where(g => g[0].DeviceGroup!.StartsWith("NVAPI:", StringComparison.Ordinal)).ToList();
         // DXGI may have only a Basic Render Driver in an isolated session.
         // Keep that fallback separate when WMI has actual adapter records.
         if (windows.Count != 0)
@@ -592,7 +612,35 @@ internal sealed class SystemInformationForm : Form
         {
             string suffix = ++device > 1 ? " (" + device + ")" : "";
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var row in group.Concat(extra ?? new List<Entry>()))
+            // Preserve the OS count for diagnosis if the independently
+            // reported physical framebuffer is different.
+            var nativeRows = group.ToList();
+            string? groupId = group[0].DeviceGroup;
+            var physical = groupId != null && groupId.StartsWith("DXGI:", StringComparison.Ordinal) &&
+                group[0].DeviceKey?.StartsWith("VEN_10DE&", StringComparison.OrdinalIgnoreCase) == true &&
+                groupId.Length == "DXGI:".Length + 16
+                ? nvidia.Where(g => g[0].DeviceGroup == "NVAPI:" + groupId.Substring("DXGI:".Length))
+                    .SelectMany(g => g).Where(e => e.Property == "Physical framebuffer (NVAPI)").ToList()
+                : new List<Entry>();
+            int memoryIndex = nativeRows.FindIndex(e => e.Property == "Dedicated video memory");
+            if (physical.Count == 1 && memoryIndex >= 0)
+            {
+                var prior = nativeRows[memoryIndex];
+                nativeRows[memoryIndex] = prior with { Value = physical[0].Value };
+                int sourceIndex = nativeRows.FindIndex(e => e.Property == "VRAM source");
+                string priorSource = sourceIndex >= 0 ? nativeRows[sourceIndex].Value : "DXGI";
+                var source = prior with { Property = "VRAM source", Value = "NVIDIA NVAPI (physical framebuffer)" };
+                if (sourceIndex >= 0) nativeRows[sourceIndex] = source;
+                else nativeRows.Insert(memoryIndex + 1, source);
+                if (prior.Value != physical[0].Value)
+                    nativeRows.Insert(memoryIndex + 2, prior with {
+                        Property = priorSource.StartsWith("DXCore", StringComparison.Ordinal) ?
+                            "Dedicated video memory (DXCore)" : "Dedicated video memory (DXGI)" });
+            }
+            if (memoryIndex < 0)
+                nativeRows.Insert(Math.Min(1, nativeRows.Count),
+                    new Entry("Graphics", "Dedicated video memory", "Unavailable (no matching native adapter)"));
+            foreach (var row in nativeRows.Concat(extra ?? new List<Entry>()))
                 if (seen.Add(row.Property))
                     output.Add(new Entry("Graphics", row.Property + suffix, row.Value));
         }
@@ -700,18 +748,34 @@ internal sealed class SystemInformationForm : Form
         {
             new("Graphics", "Graphics adapter", "Integrated GPU", "WMI:1", "key-i"),
             new("Graphics", "Driver version", "1.0", "WMI:1", "key-i"),
-            new("Graphics", "Graphics adapter", "Discrete GPU", "WMI:2", "key-d"),
-            new("Graphics", "Driver version", "2.0", "WMI:2", "key-d"),
-            new("Graphics", "Graphics adapter", "Discrete GPU", "DXGI:1", "key-d"),
-            new("Graphics", "Dedicated video memory", "16 GiB", "DXGI:1", "key-d"),
-            new("Graphics", "Graphics adapter", "Integrated GPU", "DXGI:2", "key-i"),
-            new("Graphics", "Dedicated video memory", "128 MiB", "DXGI:2", "key-i")
+            new("Graphics", "Graphics adapter", "Discrete GPU", "WMI:2", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1"),
+            new("Graphics", "Driver version", "2.0", "WMI:2", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1"),
+            new("Graphics", "Graphics adapter", "Discrete GPU", "DXGI:0000000000000001", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1"),
+            new("Graphics", "Dedicated video memory", "128 MiB", "DXGI:0000000000000001", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1"),
+            new("Graphics", "VRAM source", "DXCore (matching adapter LUID)", "DXGI:0000000000000001", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1"),
+            new("Graphics", "Shared system memory limit", "32 GiB", "DXGI:0000000000000001", "VEN_10DE&DEV_2C02&SUBSYS_123410DE&REV_A1"),
+            new("Graphics", "Graphics adapter", "Integrated GPU", "DXGI:0000000000000002", "key-i"),
+            new("Graphics", "Dedicated video memory", "128 MiB", "DXGI:0000000000000002", "key-i"),
+            new("Graphics", "Shared system memory limit", "32 GiB", "DXGI:0000000000000002", "key-i"),
+            new("Graphics", "Physical framebuffer (NVAPI)", "16 GiB", "NVAPI:0000000000000001"),
+            new("Graphics", "Physical framebuffer (NVAPI)", "24 GiB", "NVAPI:0000000000000002"),
+            new("Graphics", "Physical framebuffer (NVAPI)", "48 GiB", "NVAPI:0000000000000003")
         };
         var combined = BuildDisplayedEntries(sample);
         if (combined.Count(e => e.Category == "Overview") != 2 ||
             !combined.Contains(new Entry("Graphics", "Driver version", "2.0")) ||
             !combined.Contains(new Entry("Graphics", "Driver version (2)", "1.0")) ||
-            !combined.Contains(new Entry("Graphics", "Dedicated video memory", "16 GiB"))) return false;
+            !combined.Contains(new Entry("Graphics", "Dedicated video memory", "16 GiB")) ||
+            !combined.Contains(new Entry("Graphics", "Dedicated video memory (DXCore)", "128 MiB")) ||
+            !combined.Contains(new Entry("Graphics", "Dedicated video memory (2)", "128 MiB")) ||
+            !combined.Contains(new Entry("Graphics", "Shared system memory limit", "32 GiB")) ||
+            !combined.Contains(new Entry("Graphics", "Shared system memory limit (2)", "32 GiB")) ||
+            !combined.Contains(new Entry("Graphics", "VRAM source", "NVIDIA NVAPI (physical framebuffer)")) ||
+            combined.Any(e => e.Value is "24 GiB" or "48 GiB")) return false;
+        // Unavailable vendor API must leave the OS-reported adapter intact.
+        var withoutVendor = BuildDisplayedEntries(sample.Where(e => e.DeviceGroup?.StartsWith("NVAPI:") != true).ToArray());
+        if (!withoutVendor.Contains(new Entry("Graphics", "Dedicated video memory", "128 MiB")) ||
+            withoutVendor.Any(e => e.Value == "16 GiB")) return false;
         var fallback = BuildDisplayedEntries(new List<Entry>
         {
             new("Graphics", "Graphics adapter", "GPU A", "DXGI:1"),
@@ -758,6 +822,15 @@ internal sealed class SystemInformationForm : Form
             {
                 list.Items.Clear();
                 var visible = displayed.Where(e => e.Category == page.Text);
+                if (page.Text == "Overview")
+                    visible = visible.OrderBy(e =>
+                        e.Property == "Operating system" ? 0 :
+                        e.Property == "Processor" ? 1 :
+                        e.Property.StartsWith("Graphics adapter", StringComparison.Ordinal) ? 2 :
+                        e.Property == "Installed memory" ? 3 :
+                        e.Property == "Motherboard" ? 4 :
+                        e.Property == "Logical processors" ? 5 :
+                        e.Property == "Architecture" ? 6 : 7);
                 if (page.Text == "Processor")
                     visible = visible.OrderBy(e => e.Property switch
                     {
@@ -767,6 +840,9 @@ internal sealed class SystemInformationForm : Form
                 foreach (var entry in visible)
                     list.Items.Add(new ListViewItem(new[] { entry.Property, entry.Value })
                     {
+                        Tag = entry.Property == "Model" || entry.Property == "Processor specification" ||
+                            (entry.Category == "Overview" && (entry.Property is "Processor" or "Installed memory" or "Motherboard")) ||
+                            entry.Property == "Graphics adapter" || entry.Property.StartsWith("Graphics adapter (", StringComparison.Ordinal),
                         ToolTipText = entry.Property + ": " + entry.Value
                     });
                 if (list.Items.Count == 0)
@@ -840,8 +916,9 @@ internal sealed class SystemInformationForm : Form
 
             string json = await File.ReadAllTextAsync(outputPath, token).ConfigureAwait(false);
             var parsed = JsonSerializer.Deserialize<List<Entry>>(json);
-            return parsed is { Count: > 0 }
-                ? parsed
+            // NVIDIA is optional; no matching driver/card is not an inventory error.
+            return parsed is { Count: > 0 } || (index == 12 && parsed != null)
+                ? parsed!
                 : new() { ProbeUnavailable(index, "Unavailable (no hardware data reported)") };
         }
         catch (OperationCanceledException) { throw; }
@@ -922,8 +999,13 @@ internal sealed class SystemInformationForm : Form
         if (!processor.Any(e => e.Category == "Processor" && e.Property == "CPUID signature"))
             return false;
         var graphics = await ProbeChildAsync(11, CancellationToken.None);
-        return graphics.Any(e => e.Category == "Graphics" && e.Property == "Graphics adapter") ||
-            graphics.Any(e => e.Value == "Unavailable (no hardware data reported)");
+        if (!graphics.Any(e => e.Category == "Graphics" && e.Property == "Graphics adapter") &&
+            !graphics.Any(e => e.Value == "Unavailable (no hardware data reported)")) return false;
+        // Missing NVIDIA driver is expected on many machines, but the
+        // optional worker must produce a valid JSON result without crashing.
+        var vendor = await ProbeChildAsync(12, CancellationToken.None);
+        return vendor.Count == 0 || vendor.All(e => e.Property == "Physical framebuffer (NVAPI)" &&
+            e.DeviceGroup?.StartsWith("NVAPI:", StringComparison.Ordinal) == true);
     }
 
     private static string FormatTab(Panel page)
@@ -1073,6 +1155,9 @@ internal sealed class SystemInformationForm : Form
                 break;
             case 11:
                 rows.AddRange(HardwareInformationNative.CollectGraphics());
+                break;
+            case 12:
+                rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory());
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(index));

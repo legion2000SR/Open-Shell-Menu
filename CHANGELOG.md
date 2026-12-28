@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### System Information graphics and presentation
+
+- Resolve dedicated GPU memory by the exact Windows adapter LUID. Cross-check DXGI with DXCore; on NVIDIA cards, prefer the physical framebuffer capacity from the installed NVAPI driver when its single physical GPU maps unambiguously to that same LUID. Preserve differing OS-reported values and identify the source. Never substitute shared system RAM or another adapter's memory; WMI-only cards show unavailable VRAM.
+- Keep the optional NVIDIA query in its own deadline-bounded inventory worker, with no new driver, service, or periodic polling. Add regression coverage for reversed integrated/discrete adapter order, incorrect Windows-reported VRAM, unmatched vendor results and fallback behaviour.
+- Refresh the first-party System Information styling: clearer accent-highlighted GPU/model headings, more readable text and spacing, larger top tabs, meaningful Overview ordering, and fewer automatic size changes during collection. Preserve high contrast support, copy, refresh and close behaviour.
+
 ### Start button context menu
 
 - Clarify the three folder-opening commands: **Open Start menu folder (current user)**, **Open Start menu folder (all users)**, and **Open pinned shortcuts folder**. Existing destinations, policies, and pinned-folder visibility are unchanged. New localisation keys fall back to the explicit English labels until translated.
