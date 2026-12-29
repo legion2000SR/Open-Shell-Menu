@@ -172,6 +172,15 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 	thread=GetWindowThreadProcessId(g_TaskBar,&taskbarProcess);
 	// A zero thread ID would install a global hook, not an Explorer hook.
 	if (!thread || taskbarProcess!=process || !hHookModule) return false;
+	// A taskbar HWND can exist before Explorer resumes processing messages.
+	// Let the normal retry timer handle a stalled or replaced taskbar.
+	DWORD_PTR reply=0;
+	if (!SendMessageTimeout(g_TaskBar,WM_NULL,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,200,&reply) ||
+		GetWindowThreadProcessId(g_TaskBar,&taskbarProcess)!=thread || taskbarProcess!=process)
+	{
+		DllLogToFile(STARTUP_LOG,L"StartMenu: taskbar not responding or replaced; deferring attachment");
+		return false;
+	}
 	g_StartHook=SetWindowsHookEx(WH_GETMESSAGE,HookInject,hHookModule,thread);
 	if (!g_StartHook)
 	{

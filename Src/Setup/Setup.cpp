@@ -112,18 +112,6 @@ static void RestoreExplorerShellIfNeeded( bool wasRunning )
 	}
 }
 
-// Windows Explorer may keep a LegionShell shell-extension DLL loaded even
-// after StartMenu.exe exits. MSI's automatic Restart Manager request can then
-// return ERROR_FAIL_SHUTDOWN (351), producing the "unable to automatically
-// close all requested applications" popup. Offer an EXPLICIT, user-approved
-// Explorer shutdown before MSI starts, rather than force-killing Explorer or
-// suppressing FilesInUse detection. We resume/restore Explorer in all cases.
-struct ExplorerUpgradeSession
-{
-    DWORD handle=0;
-    bool active=false;
-};
-
 static bool IsLegionShellAlreadyInstalled( void )
 {
     HKEY key=NULL;
@@ -139,118 +127,6 @@ static bool IsLegionShellAlreadyInstalled( void )
         RegCloseKey(key);
     }
     return installed;
-}
-
-static bool PrepareExplorerUpgradeSession( ExplorerUpgradeSession *session,
-    bool quiet, bool *cancelled )
-{
-    if (cancelled) *cancelled=false;
-    if (!session || quiet || !IsLegionShellAlreadyInstalled() ||
-        !IsExplorerShellRunning())
-        return true;
-
-    int choice=MessageBox(NULL,
-        L"Windows Explorer currently runs the LegionShell shell extensions. "
-        L"Replacing them can fail while Explorer still has the DLLs open.\n\n"
-        L"Would you like Setup to ask Windows Restart Manager to close "
-        L"Explorer gracefully for the upgrade and restart it afterwards?\n\n"
-        L"Save any work in File Explorer windows first. Your taskbar and "
-        L"desktop may briefly disappear.\n\n"
-        L"Yes: safely restart Explorer for the upgrade.\n"
-        L"No: continue using the normal Windows Installer handling "
-        L"(which may still show Files in Use).\n"
-        L"Cancel: do not install.",
-        L"LegionShell - Windows Explorer upgrade",MB_YESNOCANCEL|
-        MB_ICONQUESTION|MB_DEFBUTTON1);
-    if (choice==IDNO)
-        return true;
-    if (choice!=IDYES)
-    {
-        if (cancelled) *cancelled=true;
-        return false;
-    }
-
-    HWND shell=GetShellWindow();
-    DWORD pid=0;
-    if (!shell || !GetWindowThreadProcessId(shell,&pid) || !pid)
-        return true; // Explorer already exited after the prompt.
-
-    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
-        FALSE,pid);
-    FILETIME created={};
-    FILETIME exited={},kernel={},user={};
-    const bool gotStart=process &&
-        GetProcessTimes(process,&created,&exited,&kernel,&user)!=FALSE;
-    if (process) CloseHandle(process);
-    if (!gotStart)
-    {
-        MessageBox(NULL,
-            L"Windows could not identify the Explorer process safely. "
-            L"Please close Explorer manually or reboot before upgrading.",
-            L"LegionShell setup",MB_OK|MB_ICONWARNING);
-        if (cancelled) *cancelled=true;
-        return false;
-    }
-
-    WCHAR key[CCH_RM_SESSION_KEY+1]={};
-    RM_UNIQUE_PROCESS explorer={}; // Declare before any error jumps.
-    DWORD err=RmStartSession(&session->handle,0,key);
-    if (err!=ERROR_SUCCESS)
-        goto failed;
-
-    explorer.dwProcessId=pid;
-    explorer.ProcessStartTime=created;
-    err=RmRegisterResources(session->handle,0,NULL,1,&explorer,0,NULL);
-    if (err!=ERROR_SUCCESS)
-        goto failed;
-
-    // Never use RmForceShutdown. Windows has the final say about unsaved
-    // work, hung processes and whether Explorer can be closed safely.
-    err=RmShutdown(session->handle,0,NULL);
-    if (err!=ERROR_SUCCESS)
-        goto failed;
-    session->active=true;
-    return true;
-
-failed:
-    if (session->handle)
-    {
-        RmRestart(session->handle,0,NULL);
-        RmEndSession(session->handle);
-        session->handle=0;
-    }
-    // Restart Manager may have closed Explorer before failing on another
-    // resource. Never leave the desktop gone on this early-abort path.
-    RestoreExplorerShellIfNeeded(true);
-    wchar_t message[600]={};
-    Sprintf(message,_countof(message),
-        L"Windows could not gracefully close Explorer (Restart Manager "
-        L"error %lu). No files have been replaced.\n\n"
-        L"Would you like to continue using Windows Installer's normal "
-        L"Files in Use handling? Windows may ask to close applications "
-        L"or require a restart to complete the upgrade.\n\n"
-        L"Yes: continue with Windows Installer.\n"
-        L"No: cancel this upgrade without changing the installation.",err);
-    int fallbackChoice=MessageBox(NULL,message,L"LegionShell setup",
-        MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2);
-    if (fallbackChoice==IDYES)
-        return true; // No active RM session; the MSI handles locked files.
-    if (cancelled) *cancelled=true;
-    return false;
-}
-
-static void FinishExplorerUpgradeSession( ExplorerUpgradeSession *session,
-    bool explorerWasRunning )
-{
-    if (!session || !session->handle)
-        return;
-    // Required even when shutdown or installation returned an error.
-    RmRestart(session->handle,0,NULL);
-    RmEndSession(session->handle);
-    session->handle=0;
-    if (session->active)
-        RestoreExplorerShellIfNeeded(explorerWasRunning);
-    session->active=false;
 }
 
 // MSI can close the controller without closing Explorer. Its async launch
@@ -301,21 +177,107 @@ static bool WaitForController(DWORD previousPid, bool requireReplacement, DWORD 
     return false;
 }
 
+enum class TrayState { Missing, Unresponsive, Pending, Ready };
+
+static TrayState ClassifyTray(bool present, bool responsive, bool attached)
+{
+    if (!present) return TrayState::Missing;
+    if (!responsive) return TrayState::Unresponsive;
+    return attached?TrayState::Ready:TrayState::Pending;
+}
+
+static TrayState ProbeTray()
+{
+    HWND tray=FindWindow(L"Shell_TrayWnd",NULL);
+    DWORD pid=0,desktopPid=0;
+    HWND desktop=GetShellWindow();
+    bool present=tray && desktop && GetWindowThreadProcessId(desktop,&desktopPid) &&
+        GetWindowThreadProcessId(tray,&pid) && pid==desktopPid && IsWindowVisible(tray);
+    DWORD_PTR result=0;
+    bool responsive=present && SendMessageTimeout(tray,WM_NULL,0,0,
+        SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,250,&result)!=0;
+    HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+    return ClassifyTray(present,responsive,hook && GetProp(hook,L"LegionShell.ExplorerAttached")==tray && ControllerReady(0,true));
+}
+
+static TrayState WaitForTray()
+{
+    const ULONGLONG deadline=GetTickCount64()+12000;
+    HWND last=NULL;
+    unsigned consecutive=0;
+    for (;;)
+    {
+        HWND tray=FindWindow(L"Shell_TrayWnd",NULL);
+        TrayState state=ProbeTray();
+        if (state==TrayState::Ready && tray && tray==FindWindow(L"Shell_TrayWnd",NULL))
+        {
+            consecutive=tray==last?consecutive+1:1;
+            last=tray;
+            if (consecutive>=5) return state;
+        }
+        else consecutive=0;
+        if (GetTickCount64()>=deadline)
+            return state==TrayState::Ready?TrayState::Pending:state;
+        Sleep(250);
+    }
+}
+
+// Only after an interactive upgrade and explicit consent. Recheck the
+// original shell after the prompt so a replacement Explorer is left alone.
+static void RestartFailedTray(HWND original, DWORD pid, FILETIME created)
+{
+    if (!original || original!=GetShellWindow() || !IsExplorerShellRunning()) return;
+    DWORD current=0;
+    if (!GetWindowThreadProcessId(original,&current) || current!=pid) return;
+    TrayState state=ProbeTray();
+    if (state==TrayState::Ready || state==TrayState::Pending) return;
+    RM_UNIQUE_PROCESS shell={};
+    shell.dwProcessId=pid;
+    shell.ProcessStartTime=created;
+    WCHAR key[CCH_RM_SESSION_KEY+1]={};
+    DWORD session=0;
+    if (RmStartSession(&session,0,key)!=ERROR_SUCCESS) return;
+    if (RmRegisterResources(session,0,NULL,1,&shell,0,NULL)==ERROR_SUCCESS)
+    {
+        // Never force shutdown. Resume even after a partial shutdown.
+        RmShutdown(session,0,NULL);
+        RmRestart(session,0,NULL);
+    }
+    RmEndSession(session);
+}
+
 static void CheckExplorerAttachment()
 {
-    HWND taskbar=FindWindow(L"Shell_TrayWnd",NULL);
-    if (!taskbar) return; // no shell/taskbar to attach to yet
-    const ULONGLONG end=GetTickCount64()+5000;
-    do
+    TrayState state=WaitForTray();
+    if (state==TrayState::Ready) return;
+    if (state==TrayState::Missing || state==TrayState::Unresponsive)
     {
-        HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
-        HWND currentTaskbar=FindWindow(L"Shell_TrayWnd",NULL);
-        if (!currentTaskbar || (hook && GetProp(hook,L"LegionShell.ExplorerAttached")==currentTaskbar)) return;
-        Sleep(100);
-    } while (GetTickCount64()<end);
-    // The controller's existing watchdog will keep retrying. Starting a
-    // duplicate will not repair an Explorer that is still initialising.
-    OutputDebugStringW(L"LegionShell setup: controller ready; Explorer attachment still pending.\n");
+        HWND desktop=GetShellWindow();
+        DWORD pid=0;
+        if (desktop && GetWindowThreadProcessId(desktop,&pid) && IsExplorerShellRunning())
+        {
+            HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+            FILETIME created={},exited={},kernel={},user={};
+            bool known=process && GetProcessTimes(process,&created,&exited,&kernel,&user);
+            if (process) CloseHandle(process);
+            if (known)
+            {
+                if (MessageBox(NULL,
+                    L"The Windows taskbar is missing or not responding. Ask Windows to restart Explorer?\n\n"
+                    L"Save any work in File Explorer first. Folder windows may close and the desktop may briefly disappear.",
+                    L"LegionShell taskbar recovery",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)!=IDYES)
+                    return;
+                RestartFailedTray(desktop,pid,created);
+            }
+        }
+        RestoreExplorerShellIfNeeded(true);
+        state=WaitForTray();
+    }
+    if (state==TrayState::Ready) return;
+    MessageBox(NULL,state==TrayState::Pending?
+        L"The Windows taskbar responds, but LegionShell has not confirmed its connection. If Start is still missing, run StartMenu.exe from your LegionShell installation folder.":
+        L"The taskbar is still unavailable. Press Ctrl+Shift+Esc, select Windows Explorer and choose Restart. If absent, run explorer.exe from Task Manager.",
+        L"LegionShell setup",MB_OK|MB_ICONWARNING|MB_SETFOREGROUND);
 }
 
 static bool RestoreStartMenuAfterExplorerUpgrade(DWORD previousPid, bool requireReplacement)
@@ -795,6 +757,10 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		DeleteFileW(msiName);
 		return (!bVerifyExplorerPreflight ||
 			(VerifyExplorerRestartManagerLink() &&
+			 ClassifyTray(false,false,true)==TrayState::Missing &&
+			 ClassifyTray(true,false,true)==TrayState::Unresponsive &&
+			 ClassifyTray(true,true,false)==TrayState::Pending &&
+			 ClassifyTray(true,true,true)==TrayState::Ready &&
 			 AllowMenuRecovery(ERROR_SUCCESS,true,false) &&
 			 AllowMenuRecovery(ERROR_SUCCESS_REBOOT_REQUIRED,true,false) &&
 			 !AllowMenuRecovery(ERROR_INSTALL_USEREXIT,true,false) &&
@@ -827,17 +793,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	const bool explorerWasRunning=IsExplorerShellRunning();
 	const bool interactiveUpgrade=explorerWasRunning && !bQuiet && IsLegionShellAlreadyInstalled();
 	const DWORD controllerBefore=interactiveUpgrade?CurrentControllerPid():0;
-	ExplorerUpgradeSession explorerSession={};
-	bool userCancelled=false;
-	// Do NOT pre-emptively shut down the user's desktop Explorer process.
-	// Restart Manager may restore an Explorer process without recovering the
-	// shell/taskbar on the primary display (particularly multi-monitor setups).
-	// Let Windows Installer's normal Files-in-Use/Restart Manager handling
-	// negotiate locked shell extensions and, if required, schedule a reboot.
-	// The previous PrepareExplorerUpgradeSession code remains unused until
-	// reliable interactive multi-monitor shell restoration can be tested.
-	// This also preserves the user's current Explorer windows and layout.
-
+	// No Explorer shutdown before installation.
 	// start the installer
 	STARTUPINFO startupInfo={sizeof(startupInfo)};
 	PROCESS_INFORMATION processInfo;
@@ -848,7 +804,6 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	if (!ret)
 	{
 		DeleteFile(msiName);
-		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
 		// Even when msiexec fails to start, do not strand a previously
 		// running interactive Explorer desktop.
 		RestoreExplorerShellIfNeeded(explorerWasRunning);
@@ -874,7 +829,6 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 
 		// Resume Explorer even on MSI failure, otherwise an unsuccessful
 		// upgrade could leave the desktop/taskbar missing.
-		FinishExplorerUpgradeSession(&explorerSession,explorerWasRunning);
 		// MSI can stop Explorer through its own Restart Manager even
 		// without the bootstrapper's optional preflight, and it may fail to
 		// bring Explorer back on BOTH success and failure. Always restore
@@ -887,11 +841,9 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		{
 			// A reboot-required result may legitimately leave the old controller
 			// running. On rollback, restore the old installation, not a new one.
-			if (RestoreStartMenuAfterExplorerUpgrade(controllerBefore,successful && code==ERROR_SUCCESS))
-			{
-				if (successful && code==ERROR_SUCCESS) CheckExplorerAttachment();
-			}
-			else OutputDebugStringW(L"LegionShell setup: no responsive Start menu after bounded recovery; use StartMenu.exe or restart Windows.\n");
+			if (!RestoreStartMenuAfterExplorerUpgrade(controllerBefore,successful && code==ERROR_SUCCESS))
+				OutputDebugStringW(L"LegionShell setup: no responsive Start menu after bounded recovery; use StartMenu.exe or restart Windows.\n");
+			if (successful && code==ERROR_SUCCESS) CheckExplorerAttachment();
 		}
 
 		return code;

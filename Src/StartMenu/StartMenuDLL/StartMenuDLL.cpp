@@ -3754,6 +3754,9 @@ static DWORD WINAPI ExitThreadProc( void *param )
 
 static void CleanStartMenuDLL( void )
 {
+	// Shutdown may pump messages while closing settings or shell objects.
+	// The controller retries MSG_EXIT until acknowledged. Never tear down twice.
+	if (!g_IntegrationReady) return;
 	g_IntegrationReady=false;
 	StopTintScheduling(); // unregister callback before destroying owner or unloading
 	ClearIatHook(g_DwmpBTRHook);
