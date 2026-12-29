@@ -819,8 +819,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	int delay=0;
 	if (startup || autorun)
 	{
-		bool oldStartup=startup || HIWORD(g_winVer)<WIN_VER_WIN8;
-		if (!oldStartup && WasOsUpgrade())
+		if (!startup && WasOsUpgrade())
 		{
 			WaitDllInitThread();
 			MessageBox(NULL, DllLoadStringEx(IDS_UPGRADE_WIN), DllLoadStringEx(IDS_APP_TITLE), MB_OK);
@@ -839,7 +838,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 			return 0;
 		}
 #ifdef BUILD_BETA
-		if (oldStartup && GetKeyState(VK_SHIFT)<0) return 0;
+		if (startup && GetKeyState(VK_SHIFT)<0) return 0;
 #endif
 	}
 	ULONG_PTR initEnd=elapsedUs();

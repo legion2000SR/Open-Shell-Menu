@@ -47,8 +47,7 @@ interface IApplicationResolver: public IUnknown
 };
 
 GUID CLSID_ApplicationResolver={0x660b90c8,0x73a9,0x4b58,{0x8c,0xae,0x35,0x5b,0x7f,0x55,0x34,0x1b}};
-// different IIDs for Win8 and Win8: http://a-whiter.livejournal.com/1266.html
-GUID IID_IApplicationResolver7={0x46a6eeff,0x908e,0x4dc6,{0x92,0xa6,0x64,0xbe,0x91,0x77,0xb4,0x1c}};
+// Windows 10 and 11 use the interface introduced in Windows 8.
 GUID IID_IApplicationResolver8={0xde25675a,0x72de,0x44b4,{0x93,0x73,0x05,0x17,0x04,0x50,0xc1,0x40}};
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -123,15 +122,9 @@ static CComPtr<IApplicationResolver> g_pAppResolver;
 // Creates the app id resolver object
 static void CreateAppResolver( void )
 {
-	if (GetWinVersion()>=WIN_VER_WIN7)
-	{
-		CComPtr<IUnknown> pUnknown;
-		pUnknown.CoCreateInstance(CLSID_ApplicationResolver);
-		if (GetWinVersion()==WIN_VER_WIN7)
-			g_pAppResolver=CComQIPtr<IApplicationResolver,&IID_IApplicationResolver7>(pUnknown);
-		else
-			g_pAppResolver=CComQIPtr<IApplicationResolver,&IID_IApplicationResolver8>(pUnknown);
-	}
+	CComPtr<IUnknown> pUnknown;
+	pUnknown.CoCreateInstance(CLSID_ApplicationResolver);
+	g_pAppResolver=CComQIPtr<IApplicationResolver,&IID_IApplicationResolver8>(pUnknown);
 }
 
 static bool DetectGrayscaleImage( const unsigned int *bits, int stride, int width, int height )
