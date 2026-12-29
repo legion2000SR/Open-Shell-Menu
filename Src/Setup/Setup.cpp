@@ -191,8 +191,10 @@ static TrayState ProbeTray()
     HWND tray=FindWindow(L"Shell_TrayWnd",NULL);
     DWORD pid=0,desktopPid=0;
     HWND desktop=GetShellWindow();
+    RECT bounds={};
     bool present=tray && desktop && GetWindowThreadProcessId(desktop,&desktopPid) &&
-        GetWindowThreadProcessId(tray,&pid) && pid==desktopPid && IsWindowVisible(tray);
+        GetWindowThreadProcessId(tray,&pid) && pid==desktopPid && IsWindowVisible(tray) &&
+        GetWindowRect(tray,&bounds) && !IsRectEmpty(&bounds);
     DWORD_PTR result=0;
     bool responsive=present && SendMessageTimeout(tray,WM_NULL,0,0,
         SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,250,&result)!=0;
@@ -224,13 +226,13 @@ static TrayState WaitForTray()
 
 // Only after an interactive upgrade and explicit consent. Recheck the
 // original shell after the prompt so a replacement Explorer is left alone.
-static void RestartFailedTray(HWND original, DWORD pid, FILETIME created)
+static void RestartFailedTray(HWND original, DWORD pid, FILETIME created, bool pendingApproved)
 {
     if (!original || original!=GetShellWindow() || !IsExplorerShellRunning()) return;
     DWORD current=0;
     if (!GetWindowThreadProcessId(original,&current) || current!=pid) return;
     TrayState state=ProbeTray();
-    if (state==TrayState::Ready || state==TrayState::Pending) return;
+    if (state==TrayState::Ready || (state==TrayState::Pending && !pendingApproved)) return;
     RM_UNIQUE_PROCESS shell={};
     shell.dwProcessId=pid;
     shell.ProcessStartTime=created;
@@ -246,11 +248,14 @@ static void RestartFailedTray(HWND original, DWORD pid, FILETIME created)
     RmEndSession(session);
 }
 
-static void CheckExplorerAttachment()
+static void CheckExplorerAttachment(bool rebootRequired)
 {
     TrayState state=WaitForTray();
     if (state==TrayState::Ready) return;
-    if (state==TrayState::Missing || state==TrayState::Unresponsive)
+    // A live controller that never attached can leave the native taskbar
+    // answering WM_NULL even though the replacement menu does not work.
+    const bool pending=state==TrayState::Pending;
+    if (!pending || ControllerReady(0,true))
     {
         HWND desktop=GetShellWindow();
         DWORD pid=0;
@@ -262,12 +267,15 @@ static void CheckExplorerAttachment()
             if (process) CloseHandle(process);
             if (known)
             {
-                if (MessageBox(NULL,
-                    L"The Windows taskbar is missing or not responding. Ask Windows to restart Explorer?\n\n"
+                wchar_t message[640]={};
+                Sprintf(message,_countof(message),L"%s\n\n%sAsk Windows to restart Explorer?\n\n"
                     L"Save any work in File Explorer first. Folder windows may close and the desktop may briefly disappear.",
+                    pending?L"The taskbar responds but LegionShell has not connected.":L"The Windows taskbar is missing or not responding.",
+                    rebootRequired?L"Windows still requires a reboot to finish this upgrade. ":L"");
+                if (MessageBox(NULL,message,
                     L"LegionShell taskbar recovery",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)!=IDYES)
                     return;
-                RestartFailedTray(desktop,pid,created);
+                RestartFailedTray(desktop,pid,created,pending);
             }
         }
         RestoreExplorerShellIfNeeded(true);
@@ -791,8 +799,9 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	// If Restart Manager closes it during MSI processing but fails to bring it
 	// back, restore only the shell that was present before setup started.
 	const bool explorerWasRunning=IsExplorerShellRunning();
-	const bool interactiveUpgrade=explorerWasRunning && !bQuiet && IsLegionShellAlreadyInstalled();
-	const DWORD controllerBefore=interactiveUpgrade?CurrentControllerPid():0;
+	const DWORD controllerBefore=explorerWasRunning && !bQuiet?CurrentControllerPid():0;
+	const bool interactiveUpgrade=explorerWasRunning && !bQuiet &&
+		(controllerBefore!=0 || IsLegionShellAlreadyInstalled());
 	// No Explorer shutdown before installation.
 	// start the installer
 	STARTUPINFO startupInfo={sizeof(startupInfo)};
@@ -843,7 +852,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 			// running. On rollback, restore the old installation, not a new one.
 			if (!RestoreStartMenuAfterExplorerUpgrade(controllerBefore,successful && code==ERROR_SUCCESS))
 				OutputDebugStringW(L"LegionShell setup: no responsive Start menu after bounded recovery; use StartMenu.exe or restart Windows.\n");
-			if (successful && code==ERROR_SUCCESS) CheckExplorerAttachment();
+			if (successful) CheckExplorerAttachment(code==ERROR_SUCCESS_REBOOT_REQUIRED);
 		}
 
 		return code;
