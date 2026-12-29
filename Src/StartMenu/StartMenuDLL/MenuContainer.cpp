@@ -6396,6 +6396,10 @@ LRESULT CMenuContainer::OnDestroy( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL
 		MenuScratch::ClearForIdle(s_SearchResults.settings);
 		MenuScratch::ClearForIdle(s_SearchResults.metrosettings);
 		MenuScratch::ClearForIdle(s_SearchResults.autocomplete);
+		// Keep category names, hashes and root PIDLs for pending commands.
+		// Individual result PIDLs are owned copies used only for display.
+		for (auto &category:s_SearchResults.indexed)
+			decltype(category.items)().swap(category.items);
 		// A closed menu no longer needs the previous animation frame.
 		ClearOldState();
 		MenuScratch::ClearForIdle(s_OldMenuState.items);

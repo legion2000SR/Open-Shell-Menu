@@ -1983,7 +1983,7 @@ static void StopTintScheduling( void )
 
 static void UpdateTintCadence( DWORD now, bool interactive, bool gaming )
 {
-	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive,TintEventsReady(),gaming);
+	UINT wanted=TaskbarRenderPolicy::Interval(now,g_TintLastActivity,interactive,TintEventsReady(),gaming,g_StartMouseHook!=NULL);
 	// SetTimer resets an existing timer: only change it on tier transitions.
 	if (wanted!=g_TintInterval && g_Owner.SetTimer(TIMER_DYNAMIC_TINT,wanted))
 		g_TintInterval=wanted;

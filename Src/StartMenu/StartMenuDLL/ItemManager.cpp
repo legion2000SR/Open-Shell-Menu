@@ -777,13 +777,22 @@ void CItemManager::TrimIdleIcons( void )
 	// responsible for temporary entries and their associated items.
 	MEMORYSTATUSEX memory={sizeof(memory)};
 	bool pressure=GlobalMemoryStatusEx(&memory) && memory.dwMemoryLoad>=85;
-	TrimIconsLocked(pressure?512:1024,pressure?4ULL*1024*1024:8ULL*1024*1024);
+	TrimIconsLocked(pressure?384:768,(pressure?3ULL:6ULL)*1024*1024);
 }
 
 void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 {
 	// A 32-bit pixel estimate based on the configured size avoids a GDI
 	// query per icon. Count also bounds the number of retained GDI objects.
+	// Bound all entries (including excluded ones) before walking the tree.
+	// Divide instead of multiplying by the entry count to avoid overflow.
+	const size_t total=m_IconInfos.size();
+	if (!total) return;
+	if (total<=maxCount)
+	{
+		const ULONGLONG side=(std::max)(EXTRA_LARGE_ICON_SIZE,(std::max)(SMALL_ICON_SIZE,LARGE_ICON_SIZE));
+		if (side && side*side*4<=maxBytes/total) return;
+	}
 	auto cost=[this](const IconInfo &icon)->ULONGLONG
 	{
 		ULONGLONG size=GetIconSize(icon.sizeType);

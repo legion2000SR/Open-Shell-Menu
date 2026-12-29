@@ -5,6 +5,7 @@
 namespace TaskbarRenderPolicy
 {
 	const unsigned ActiveMs=120, QuietMs=250, IdleMs=1000, LegacyIdleMs=500;
+	const unsigned EventIdleMs=2000;
 	const unsigned ActiveScanMs=1500, IdleScanMs=6000;
 	const unsigned GamingMs=2000, GamingScanMs=12000;
 
@@ -16,10 +17,15 @@ namespace TaskbarRenderPolicy
 			left<=ml && top<=mt && right>=mr && bottom>=mb;
 	}
 
-	inline unsigned Interval( unsigned now, unsigned lastActivity, bool interactive, bool eventsReady=true, bool gaming=false )
+	inline unsigned Interval( unsigned now, unsigned lastActivity, bool interactive, bool eventsReady=true, bool gaming=false, bool pointerReady=false )
 	{
 		const unsigned elapsed=now-lastActivity;
-		return interactive || elapsed<1500?ActiveMs:elapsed<5000?QuietMs:eventsReady?(gaming?GamingMs:IdleMs):LegacyIdleMs;
+		if (interactive || elapsed<1500) return ActiveMs;
+		if (elapsed<5000) return QuietMs;
+		if (!eventsReady) return LegacyIdleMs;
+		if (gaming) return GamingMs;
+		// Only slow down when pointer entry can wake us immediately.
+		return pointerReady?EventIdleMs:IdleMs;
 	}
 
 	inline unsigned ScanInterval(unsigned now, unsigned lastActivity, bool interactive, bool eventsReady, bool gaming=false)
@@ -43,6 +49,12 @@ namespace TaskbarRenderPolicy
 
 	inline bool Verify( void )
 	{
+		if (Interval(6000,1000,false,true,false,true)!=2000 ||
+			Interval(6000,1000,false,false,false,true)!=LegacyIdleMs ||
+			Interval(6000,1000,true,true,false,true)!=ActiveMs ||
+			Interval(5999,1000,false,true,false,true)!=QuietMs ||
+			Interval(6000,1000,false,true,false,false)!=1000 ||
+			IdleScanMs%EventIdleMs!=0) return false;
 		if (Interval(1000,1000,false)!=ActiveMs || Interval(2499,1000,false)!=ActiveMs ||
 			Interval(2500,1000,false)!=QuietMs || Interval(5999,1000,false)!=QuietMs ||
 			Interval(6000,1000,false)!=IdleMs || Interval(6000,1000,true)!=ActiveMs ||
