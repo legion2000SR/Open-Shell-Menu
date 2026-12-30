@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v0.0.20 beta — Idle resource use and taskbar recovery (30 December 2026)
+
+[Release notes](docs/releases/v0.0.20.md) · [Changes since v0.0.19](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.19...v0.0.20)
+
+### Installer and taskbar recovery
+
+- Windows Installer now uses the standard Files in Use dialog instead of asking Restart Manager to close applications automatically. Locked files may require manual closure or a reboot.
+- After an interactive upgrade, setup checks taskbar visibility, size, responsiveness and the connection to LegionShell. This includes upgrades that require a reboot.
+- If the taskbar stalls or a running controller fails to reconnect, setup can offer a graceful Explorer restart. It asks first because folder windows may close. Restarting Explorer does not replace a required reboot.
+- Defer attachment to an unresponsive taskbar and ignore duplicate shutdown requests during cleanup.
+
+### Idle CPU and memory
+
+- With all required event and pointer hooks active, dynamic taskbar tint checks every two seconds on an idle desktop, down from once a second. Active timing stays unchanged.
+- Release copies of indexed search results when Start closes while preserving category shortcuts.
+- Lower the normal idle icon cache thresholds from 1,024 icons and 8 MiB to 768 icons and 6 MiB. Under memory pressure the thresholds drop to 384 icons and 3 MiB. Skip the cache walk when all icons are guaranteed to fit. Some evicted icons may reload on next use.
+
+### Compatibility
+
+- Remove the Windows 7 application resolver and pre-Windows 8 startup checks. Keep Windows 10 support and classic menu layouts. See the [compatibility audit](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.20/docs/legacy-windows-audit.md).
+
 ## v0.0.19 beta — Start menu recovery and System Information (28 December 2026)
 
 [Release notes](docs/releases/v0.0.19.md) · [Changes since v0.0.18](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.18...v0.0.19)

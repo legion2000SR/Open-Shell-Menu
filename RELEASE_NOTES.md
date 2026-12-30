@@ -1,5 +1,34 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.20 beta — Idle resource use and taskbar recovery](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.20) — 30 December 2026
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.20/LegionShell-v0.0.20-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.20/SHA256SUMS.txt)
+
+### Installer and taskbar recovery
+
+- Windows Installer now uses the standard Files in Use dialog instead of asking Restart Manager to close applications automatically. Locked files may require manual closure or a reboot.
+- After an interactive upgrade, setup checks taskbar visibility, size, responsiveness and the connection to LegionShell. This includes upgrades that require a reboot.
+- If the taskbar stalls or a running controller fails to reconnect, setup can offer a graceful Explorer restart. It asks first because folder windows may close. Restarting Explorer does not replace a required reboot.
+- Defer attachment to an unresponsive taskbar and ignore duplicate shutdown requests during cleanup.
+
+### Idle CPU and memory
+
+- With all required event and pointer hooks active, dynamic taskbar tint checks every two seconds on an idle desktop, down from once a second. Active timing stays unchanged.
+- Release copies of indexed search results when Start closes while preserving category shortcuts.
+- Lower the normal idle icon cache thresholds from 1,024 icons and 8 MiB to 768 icons and 6 MiB. Under memory pressure the thresholds drop to 384 icons and 3 MiB. Skip the cache walk when all icons are guaranteed to fit. Some evicted icons may reload on next use.
+
+### Compatibility
+
+- Remove the Windows 7 application resolver and pre-Windows 8 startup checks. Keep Windows 10 support and classic menu layouts. See the [compatibility audit](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.20/docs/legacy-windows-audit.md).
+
+### Beta testing
+
+The original multi-monitor freeze has not been reproduced on physical hardware. The timer and cache figures describe policy changes. Total CPU and RAM savings depend on the desktop and have not been measured.
+
+The Windows x64 installer is unsigned. Compare its SHA-256 hash with the attached `SHA256SUMS.txt` before running it.
+
+[Changes since v0.0.19](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.19...v0.0.20)
+
 ## [LegionShell v0.0.19 beta — Start menu recovery and System Information](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.19) — 28 December 2026
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.19/LegionShell-v0.0.19-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.19/SHA256SUMS.txt)
