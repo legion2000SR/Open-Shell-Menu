@@ -47,8 +47,7 @@ interface IApplicationResolver: public IUnknown
 };
 
 GUID CLSID_ApplicationResolver={0x660b90c8,0x73a9,0x4b58,{0x8c,0xae,0x35,0x5b,0x7f,0x55,0x34,0x1b}};
-// different IIDs for Win8 and Win8: http://a-whiter.livejournal.com/1266.html
-GUID IID_IApplicationResolver7={0x46a6eeff,0x908e,0x4dc6,{0x92,0xa6,0x64,0xbe,0x91,0x77,0xb4,0x1c}};
+// Windows 10 and 11 use the interface introduced in Windows 8.
 GUID IID_IApplicationResolver8={0xde25675a,0x72de,0x44b4,{0x93,0x73,0x05,0x17,0x04,0x50,0xc1,0x40}};
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -123,15 +122,9 @@ static CComPtr<IApplicationResolver> g_pAppResolver;
 // Creates the app id resolver object
 static void CreateAppResolver( void )
 {
-	if (GetWinVersion()>=WIN_VER_WIN7)
-	{
-		CComPtr<IUnknown> pUnknown;
-		pUnknown.CoCreateInstance(CLSID_ApplicationResolver);
-		if (GetWinVersion()==WIN_VER_WIN7)
-			g_pAppResolver=CComQIPtr<IApplicationResolver,&IID_IApplicationResolver7>(pUnknown);
-		else
-			g_pAppResolver=CComQIPtr<IApplicationResolver,&IID_IApplicationResolver8>(pUnknown);
-	}
+	CComPtr<IUnknown> pUnknown;
+	pUnknown.CoCreateInstance(CLSID_ApplicationResolver);
+	g_pAppResolver=CComQIPtr<IApplicationResolver,&IID_IApplicationResolver8>(pUnknown);
 }
 
 static bool DetectGrayscaleImage( const unsigned int *bits, int stride, int width, int height )
@@ -777,13 +770,22 @@ void CItemManager::TrimIdleIcons( void )
 	// responsible for temporary entries and their associated items.
 	MEMORYSTATUSEX memory={sizeof(memory)};
 	bool pressure=GlobalMemoryStatusEx(&memory) && memory.dwMemoryLoad>=85;
-	TrimIconsLocked(pressure?512:1024,pressure?4ULL*1024*1024:8ULL*1024*1024);
+	TrimIconsLocked(pressure?384:768,(pressure?3ULL:6ULL)*1024*1024);
 }
 
 void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 {
 	// A 32-bit pixel estimate based on the configured size avoids a GDI
 	// query per icon. Count also bounds the number of retained GDI objects.
+	// Bound all entries (including excluded ones) before walking the tree.
+	// Divide instead of multiplying by the entry count to avoid overflow.
+	const size_t total=m_IconInfos.size();
+	if (!total) return;
+	if (total<=maxCount)
+	{
+		const ULONGLONG side=(std::max)(EXTRA_LARGE_ICON_SIZE,(std::max)(SMALL_ICON_SIZE,LARGE_ICON_SIZE));
+		if (side && side*side*4<=maxBytes/total) return;
+	}
 	auto cost=[this](const IconInfo &icon)->ULONGLONG
 	{
 		ULONGLONG size=GetIconSize(icon.sizeType);

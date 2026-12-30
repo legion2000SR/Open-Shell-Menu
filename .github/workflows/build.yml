@@ -474,12 +474,12 @@ jobs:
             if ($seq.PlanLaunchStartMenu -le $seq.InstallValidate -or $seq.PlanLaunchStartMenu -ge $seq.InstallFinalize -or $seq.LaunchStartMenu -le $seq.InstallFinalize) {
               throw 'Controller restoration must be planned after validation and executed only after commit'
             }
-            $view = $database.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''MsiRMFilesInUse''')
+            $view = $database.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''FilesInUse''')
             $view.Execute()
             if ($null -eq $view.Fetch()) {
-              throw 'Restart Manager Files in Use prompt was removed from the installer'
+              throw 'Standard Files in Use prompt was removed from the installer'
             }
-            Write-Host "MSI UPGRADE VERIFIED: CloseStartMenu $($seq.CloseStartMenu) before InstallValidate $($seq.InstallValidate); Restart Manager remains enabled"
+            Write-Host "MSI UPGRADE VERIFIED: CloseStartMenu $($seq.CloseStartMenu) before InstallValidate $($seq.InstallValidate); standard FilesInUse prompt present"
           }
           finally {
             if ($null -ne $view) { try { $view.Close() } catch {} }
@@ -610,9 +610,17 @@ jobs:
               $view = $db.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''MSIRESTARTMANAGERCONTROL''')
               $view.Execute()
               $record = $view.Fetch()
-              if ($null -eq $record -or $record.StringData(1) -ne 'DisableShutdown') {
+              if ($null -eq $record -or $record.StringData(1) -cne 'Disable') {
                 throw "Unsafe Explorer shutdown policy in $($msiFile.Name)"
               }
+              $view.Close()
+              $view = $db.OpenView('SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''FilesInUse''')
+              $view.Execute()
+              if ($null -eq $view.Fetch()) { throw "Missing FilesInUse dialog in $($msiFile.Name)" }
+              $view.Close()
+              $view = $db.OpenView('SELECT `Dialog_` FROM `ControlEvent` WHERE `Event` = ''RmShutdownAndRestart''')
+              $view.Execute()
+              if ($null -ne $view.Fetch()) { throw "Automatic Restart Manager shutdown in $($msiFile.Name)" }
               Write-Host "SAFE MSI VERIFIED: $($msiFile.Name) uses traditional FilesInUse handling"
             }
             finally {
@@ -706,7 +714,7 @@ jobs:
           Write-Host "DEFAULT EXTRACTION VERIFIED: using user TEMP, verified checksum and removed temporary MSI"
           # Validate that the bootstrapper links and can create/close a
           # Restart Manager session without touching a live Explorer. The
-          # actual pre-install Explorer shutdown requires explicit consent
+          # optional post-upgrade Explorer recovery requires explicit consent
           # and must never be exercised on shared CI runners.
           $restartCheck = Start-Process -FilePath $setup[0].Path -ArgumentList @('--verify-explorer-preflight', '/qn') -Wait -PassThru
           if ($restartCheck.ExitCode -ne 0) { throw "LegionShell installer Restart Manager preflight is unavailable" }

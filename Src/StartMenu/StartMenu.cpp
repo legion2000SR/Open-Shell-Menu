@@ -172,6 +172,15 @@ static bool HookStartMenu( THookMode mode, HWND &menu )
 	thread=GetWindowThreadProcessId(g_TaskBar,&taskbarProcess);
 	// A zero thread ID would install a global hook, not an Explorer hook.
 	if (!thread || taskbarProcess!=process || !hHookModule) return false;
+	// A taskbar HWND can exist before Explorer resumes processing messages.
+	// Let the normal retry timer handle a stalled or replaced taskbar.
+	DWORD_PTR reply=0;
+	if (!SendMessageTimeout(g_TaskBar,WM_NULL,0,0,SMTO_BLOCK|SMTO_ABORTIFHUNG,200,&reply) ||
+		GetWindowThreadProcessId(g_TaskBar,&taskbarProcess)!=thread || taskbarProcess!=process)
+	{
+		DllLogToFile(STARTUP_LOG,L"StartMenu: taskbar not responding or replaced; deferring attachment");
+		return false;
+	}
 	g_StartHook=SetWindowsHookEx(WH_GETMESSAGE,HookInject,hHookModule,thread);
 	if (!g_StartHook)
 	{
@@ -819,8 +828,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	int delay=0;
 	if (startup || autorun)
 	{
-		bool oldStartup=startup || HIWORD(g_winVer)<WIN_VER_WIN8;
-		if (!oldStartup && WasOsUpgrade())
+		if (!startup && WasOsUpgrade())
 		{
 			WaitDllInitThread();
 			MessageBox(NULL, DllLoadStringEx(IDS_UPGRADE_WIN), DllLoadStringEx(IDS_APP_TITLE), MB_OK);
@@ -839,7 +847,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 			return 0;
 		}
 #ifdef BUILD_BETA
-		if (oldStartup && GetKeyState(VK_SHIFT)<0) return 0;
+		if (startup && GetKeyState(VK_SHIFT)<0) return 0;
 #endif
 	}
 	ULONG_PTR initEnd=elapsedUs();

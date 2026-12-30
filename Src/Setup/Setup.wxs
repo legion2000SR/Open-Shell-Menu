@@ -132,7 +132,6 @@
 			<DialogRef Id="ErrorDlg" />
 			<DialogRef Id="FatalError" />
 			<DialogRef Id="FilesInUse" />
-			<DialogRef Id="MsiRMFilesInUse" />
 			<DialogRef Id="PrepareDlg" />
 			<DialogRef Id="ProgressDlg" />
 			<DialogRef Id="ResumeDlg" />
@@ -698,7 +697,7 @@
 		<Property Id="NOSTART" Value="0" Secure="yes" />
 		<!-- Keep Explorer and the desktop alive during upgrades. Locked files
 		     are handled by the traditional FilesInUse dialog or reboot. -->
-		<Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+		<Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
 		<Property Id="LEGACYINSTALLPATH" Secure="yes">
 			<RegistrySearch Id="Path" Root="HKLM" Key="Software\OpenShell\OpenShell" Name="Path" Type="raw" Win64="$(var.CS_WIN64)" />
 		</Property>
