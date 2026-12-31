@@ -15,7 +15,6 @@
 
 - System Information → Windows shows the last interactive upgrade and the taskbar recovery decision, including cases in which no Explorer restart prompt appeared.
 - The live dashboard graphs CPU, GPU, RAM and network activity while visible. System Information can show supported motherboard readings and DIMM SPD timings through the existing HAWK backend.
-- System Information → Memory displays active CL, tRCD, tRP and tRAS in cycles when a running AIDA64 session already shares Memory Timings. HAWK continues to provide SPD specifications separately.
 - The sensor service returns memory readings before the board scan. If a DIMM exposes no usable timing sensors, System Information checks its local report for SPD timings and explains missing readings.
 - The Memory tab compares Windows and firmware inventories, lists the more complete set of modules and reports SPD readability separately. A read-only HAWK fallback checks accessible DDR3, DDR4 and DDR5 base timings on supported controllers. Large sets of timing readings share space across modules.
 - Automatic update installation is optional and off by default. It checks release identity, size, SHA-256, Windows attachment policy and a newer numeric installer build before launch.
