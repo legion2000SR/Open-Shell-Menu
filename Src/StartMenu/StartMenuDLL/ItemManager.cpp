@@ -766,8 +766,8 @@ void CItemManager::TrimIdleIcons( void )
 	TryWrite icons(&m_RWLocks[RWLOCK_ICONS]);
 	if (!icons.lock) return;
 	// Once we hold both locks a new refresh cannot take a snapshot.
-	// Default graphics are excluded. The normal temporary-icon pass is
-	// responsible for temporary entries and their associated items.
+	// Release replaced and transient pixels before charging the idle budget.
+	DiscardMenuGraphicsLocked(false,false);
 	MEMORYSTATUSEX memory={sizeof(memory)};
 	bool pressure=GlobalMemoryStatusEx(&memory) && memory.dwMemoryLoad>=85;
 	TrimIconsLocked(pressure?384:768,(pressure?3ULL:6ULL)*1024*1024);
@@ -779,12 +779,15 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 	// query per icon. Count also bounds the number of retained GDI objects.
 	// Bound all entries (including excluded ones) before walking the tree.
 	// Divide instead of multiplying by the entry count to avoid overflow.
+	// Cold, never-painted bitmaps can occupy at most half the idle budget.
+	// Painted icons retain the full previous budget when no cold icons remain.
+	const ULONGLONG coldLimit=maxBytes/2;
 	const size_t total=m_IconInfos.size();
 	if (!total) return;
 	if (total<=maxCount)
 	{
 		const ULONGLONG side=(std::max)(EXTRA_LARGE_ICON_SIZE,(std::max)(SMALL_ICON_SIZE,LARGE_ICON_SIZE));
-		if (side && side*side*4<=maxBytes/total) return;
+		if (side && side*side*4<=coldLimit/total) return;
 	}
 	auto cost=[this](const IconInfo &icon)->ULONGLONG
 	{
@@ -796,14 +799,17 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 		return entry.first!=0 && !entry.second.bTemp && entry.second.bitmap;
 	};
 	unsigned count=0;
-	ULONGLONG bytes=0;
+	ULONGLONG bytes=0,coldBytes=0;
 	for (const auto &entry:m_IconInfos)
 		if (eligible(entry))
 		{
 			++count;
-			bytes+=cost(entry.second);
+			ULONGLONG size=cost(entry.second);
+			bytes+=size;
+			if (!entry.second.lastPaint) coldBytes+=size;
 		}
-	if (count<=maxCount && bytes<=maxBytes) return;
+	bool overBudget=count>maxCount || bytes>maxBytes;
+	if (!overBudget && coldBytes<=coldLimit) return;
 
 	// Leave 25% headroom so the next few icons do not trigger another sort.
 	using Iterator=decltype(m_IconInfos)::iterator;
@@ -818,11 +824,14 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 		return cost(a->second)>cost(b->second);
 	});
 	size_t victims=0;
-	while (victims<oldest.size() && (count>maxCount*3/4 || bytes>maxBytes*3/4))
+	while (victims<oldest.size() && (coldBytes>coldLimit ||
+		(overBudget && (count>maxCount*3/4 || bytes>maxBytes-maxBytes/4))))
 	{
 		IconInfo &icon=oldest[victims++]->second;
 		icon.evict=true;
-		bytes-=cost(icon);
+		ULONGLONG size=cost(icon);
+		bytes-=size;
+		if (!icon.lastPaint) coldBytes-=size;
 		--count;
 	}
 
@@ -880,6 +889,7 @@ void CItemManager::ResetTempIcons( void )
 			it=next;
 		}
 	}
+	if (m_HasTempItems)
 	{
 		// Both queues can contain an item that is about to be discarded.
 		for (auto queue:{&m_ItemQueue,&m_ItemQueueLow})
@@ -894,58 +904,58 @@ void CItemManager::ResetTempIcons( void )
 			}
 	}
 
-	int metroFlags=bResetMetro?INFO_METRO:0;
-	{
-		// remove temp items from the cache
-		std::multimap<unsigned int,ItemInfo>::iterator it=m_ItemInfos.begin();
-		while (it!=m_ItemInfos.end())
-		{
-			std::multimap<unsigned int,ItemInfo>::iterator next=it; ++next;
-			if (it->second.bTemp)
-			{
-				Assert(it->second.largeIcon==m_DefaultLargeIcon && it->second.extraLargeIcon==m_DefaultExtraLargeIcon && (it->second.smallIcon==m_DefaultSmallIcon || it->second.smallIcon->bTemp));
-				m_ItemInfos.erase(it);
-			}
-			else
-			{
-				if (it->second.smallIcon && (it->second.smallIcon->bTemp || (it->second.smallIcon->bMetro && bResetMetro)))
-				{
-					it->second.smallIcon=m_DefaultSmallIcon;
-					it->second.validFlags&=~(INFO_SMALL_ICON|metroFlags);
-				}
-				if (it->second.largeIcon && (it->second.largeIcon->bTemp || (it->second.largeIcon->bMetro && bResetMetro)))
-				{
-					it->second.largeIcon=m_DefaultLargeIcon;
-					it->second.validFlags&=~(INFO_LARGE_ICON|metroFlags);
-				}
-				if (it->second.extraLargeIcon && (it->second.extraLargeIcon->bTemp || (it->second.extraLargeIcon->bMetro && bResetMetro)))
-				{
-					it->second.extraLargeIcon=m_DefaultExtraLargeIcon;
-					it->second.validFlags&=~(INFO_EXTRA_LARGE_ICON|metroFlags);
-				}
-			}
-			it=next;
-		}
-	}
-
-	{
-		// remove temp icons
-		std::multimap<unsigned int,IconInfo>::iterator it=m_IconInfos.begin();
-		while (it!=m_IconInfos.end())
-		{
-			std::multimap<unsigned int,IconInfo>::iterator next=it; ++next;
-			if (it->second.bTemp || (it->second.bMetro && bResetMetro))
-			{
-				if (it->second.bitmap)
-					DeleteObject(it->second.bitmap);
-				m_IconInfos.erase(it);
-			}
-			it=next;
-		}
-	}
-
-	ReleaseRetiredBitmaps();
+	DiscardMenuGraphicsLocked(bResetMetro,true);
 	m_TransientHash=1;
+}
+
+// Both maps are exclusively locked. A final close may still have commands
+// holding item pointers, so only the usual next-open pass removes items.
+// The close path skips busy readers, icon loads and cache serialization.
+void CItemManager::DiscardMenuGraphicsLocked( bool resetMetro, bool removeTempItems )
+{
+	ReleaseRetiredBitmaps();
+	bool dropItems=removeTempItems && m_HasTempItems;
+	bool dropIcons=resetMetro || m_HasTempIcons;
+	if (!dropItems && !dropIcons) return;
+
+	const int metroFlags=resetMetro?INFO_METRO:0;
+	for (auto it=m_ItemInfos.begin();it!=m_ItemInfos.end();)
+	{
+		ItemInfo &item=it->second;
+		if (dropItems && item.bTemp)
+		{
+			it=m_ItemInfos.erase(it);
+			continue;
+		}
+		if (dropIcons)
+		{
+			auto detach=[&](const IconInfo *&icon,const IconInfo *fallback,int flag)
+			{
+				if (icon && (icon->bTemp || (resetMetro && icon->bMetro)))
+				{
+					icon=fallback;
+					item.validFlags&=~(flag|metroFlags);
+				}
+			};
+			detach(item.smallIcon,m_DefaultSmallIcon,INFO_SMALL_ICON);
+			detach(item.largeIcon,m_DefaultLargeIcon,INFO_LARGE_ICON);
+			detach(item.extraLargeIcon,m_DefaultExtraLargeIcon,INFO_EXTRA_LARGE_ICON);
+		}
+		++it;
+	}
+	if (dropItems) m_HasTempItems=false;
+	if (!dropIcons) return;
+	for (auto it=m_IconInfos.begin();it!=m_IconInfos.end();)
+	{
+		if (it->second.bTemp || (resetMetro && it->second.bMetro))
+		{
+			if (it->second.bitmap && !DeleteObject(it->second.bitmap))
+				m_OldBitmaps.push_back(it->second.bitmap);
+			it=m_IconInfos.erase(it);
+		}
+		else ++it;
+	}
+	m_HasTempIcons=false;
 }
 
 static bool ComparePidls( PIDLIST_ABSOLUTE pidl1, PIDLIST_ABSOLUTE pidl2 )
@@ -1198,6 +1208,7 @@ const CItemManager::ItemInfo *CItemManager::GetCustomIcon( const wchar_t *locati
 			pInfo=&m_ItemInfos.emplace(hash,ItemInfo())->second;
 			pInfo->bIconOnly=true;
 			pInfo->bTemp=bTemp;
+			if (bTemp) m_HasTempItems=true;
 			pInfo->iconPath=location;
 			pInfo->iconIndex=index;
 			pInfo->smallIcon=m_DefaultSmallIcon;
@@ -1502,6 +1513,25 @@ bool CItemManager::IsPathUsed( CRegKey &regKey, const wchar_t *path, const FILET
 	return false;
 }
 
+// Ordinary opens with no recent shortcuts need no UserAssist keys, folder
+// resolution or shell items. Recheck the live index every open. Do not carry
+// item pointers across shell calls or block writers during folder discovery.
+bool CItemManager::HasNewCandidate( LONGLONG now, int maxHours, bool includeApps )
+{
+	RWLock lock(this,false,RWLOCK_ITEMS);
+	for (const auto &entry:m_ItemInfos)
+	{
+		const ItemInfo &item=entry.second;
+		if ((item.location!=LOCATION_START_MENU && item.location!=LOCATION_METRO) ||
+			(!includeApps && (item.bMetroLink || item.bMetroApp)) ||
+			(!item.bLink && !item.bMetroApp) || item.bNoNew) continue;
+		LONGLONG stamp=item.createstamp.dwLowDateTime|((LONGLONG)item.createstamp.dwHighDateTime<<32);
+		LONGLONG hours=(now-stamp)/36000000000LL;
+		if (hours>=0 && hours<=maxHours) return true;
+	}
+	return false;
+}
+
 void CItemManager::UpdateNewPrograms( const POINT & )
 {
 	Assert(GetCurrentThreadId()==m_MainThreadId);
@@ -1514,16 +1544,14 @@ void CItemManager::UpdateNewPrograms( const POINT & )
 	if (!GetSettingBool(L"HighlightNew") || !ShortcutsReady())
 		return;
 	bool bNewApps=GetSettingBool(L"HighlightNewApps");
-/*	{
-		// the new programs need the MFU system to be enabled
-		CRegKey regKey;
-		if (regKey.Open(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",KEY_READ)!=ERROR_SUCCESS)
-			return;
-		DWORD val;
-		if (regKey.QueryDWORDValue(L"Start_TrackProgs",val)==ERROR_SUCCESS && !val)
-			return;
-	}
-*/
+	int OLD_PROGRAMS_AGE=GetSettingInt(L"OldProgramsAge");
+	if (OLD_PROGRAMS_AGE<0) OLD_PROGRAMS_AGE=0;
+	if (OLD_PROGRAMS_AGE>48) OLD_PROGRAMS_AGE=48;
+	LONGLONG curTime;
+	GetSystemTimeAsFileTime((FILETIME*)&curTime);
+#ifndef FORCE_ALL_NEW
+	if (!(g_LogCategories&LOG_NEW) && !HasNewCandidate(curTime,OLD_PROGRAMS_AGE,bNewApps)) return;
+#endif
 	LONGLONG installTime=0;
 	{
 		CRegKey regKey;
@@ -1554,14 +1582,12 @@ void CItemManager::UpdateNewPrograms( const POINT & )
 
 	KnownPathGuid knownPaths[_countof(g_KnownPrefixes)+1];
 
-	int OLD_PROGRAMS_AGE=GetSettingInt(L"OldProgramsAge");
-	if (OLD_PROGRAMS_AGE<0) OLD_PROGRAMS_AGE=0;
-	if (OLD_PROGRAMS_AGE>48) OLD_PROGRAMS_AGE=48;
 	const int INSTALL_GRACE_PERIOD=12; // ignore programs installed within 12 hours of system install
 	int knownPathsCount=0;
-	for (int i=0;i<_countof(g_KnownPrefixes);i++)
+	// These strings are used only as prefixes for UserAssist link lookups.
+	for (int i=0;regKeyLink.m_hKey && i<_countof(g_KnownPrefixes);i++)
 	{
-		if (SUCCEEDED(SHGetKnownFolderPath(g_KnownPrefixes[i],0,NULL,&knownPaths[knownPathsCount].path)))
+		if (SUCCEEDED(SHGetKnownFolderPath(g_KnownPrefixes[i],KF_FLAG_DONT_VERIFY,NULL,&knownPaths[knownPathsCount].path)))
 		{
 			StringFromCLSID(g_KnownPrefixes[i],&knownPaths[knownPathsCount].guid);
 			knownPaths[knownPathsCount].path.MakeUpper();
@@ -1571,8 +1597,6 @@ void CItemManager::UpdateNewPrograms( const POINT & )
 	}
 	knownPaths[knownPathsCount++].pathLen=0;
 
-	LONGLONG curTime;
-	GetSystemTimeAsFileTime((FILETIME*)&curTime);
 	LARGE_INTEGER newestProgram={0}, newestApp={0};
 	{
 		RWLock lock(this,true,RWLOCK_ITEMS);
@@ -1638,11 +1662,11 @@ void CItemManager::UpdateNewPrograms( const POINT & )
 					continue;
 				}
 
-				FILE_BASIC_INFO info;
-				hours2=0;
-				if (GetFileInformationByHandleEx(h,FileBasicInfo,&info,sizeof(info)))
-					hours2=(int)((curTime-info.ChangeTime.QuadPart)/36000000000);
+				FILE_BASIC_INFO info={};
+				BOOL readInfo=GetFileInformationByHandleEx(h,FileBasicInfo,&info,sizeof(info));
 				CloseHandle(h);
+				if (!readInfo) continue;
+				hours2=(int)((curTime-info.ChangeTime.QuadPart)/36000000000);
 				if (hours2<0)
 				{
 					LOG_MENU(LOG_NEW,L"Ignoring new: %s target change time too new - %d hours",it->second.path,hours2);
@@ -1712,7 +1736,7 @@ void CItemManager::UpdateNewPrograms( const POINT & )
 	if (newestProgram.QuadPart || newestApp.QuadPart)
 	{
 		CRegKey regKey;
-		ULONGLONG val1, val2;
+		ULONGLONG val1=0, val2=0;
 		if (regKey.Open(HKEY_CURRENT_USER,L"Software\\OpenShell\\StartMenu",KEY_READ)==ERROR_SUCCESS)
 		{
 			if (regKey.QueryQWORDValue(L"LastProgramsTime",val1)!=ERROR_SUCCESS)
@@ -1734,6 +1758,8 @@ void CItemManager::UpdateNewPrograms( const POINT & )
 		}
 	}
 
+	// IsNewProgram returns immediately for an empty result.
+	if (m_NewPrograms.empty()) return;
 	static const KNOWNFOLDERID *newProgramRoots[]={
 		&FOLDERID_StartMenu,
 		&FOLDERID_CommonStartMenu,
@@ -2701,6 +2727,7 @@ void CItemManager::FindInCache( unsigned int hash, int &refreshFlags, const Icon
 void CItemManager::StoreInCache( unsigned int hash, const wchar_t *path, HBITMAP hSmallBitmap, HBITMAP hLargeBitmap, HBITMAP hExtraLargeBitmap, int refreshFlags, const IconInfo *&smallIcon, const IconInfo *&largeIcon, const IconInfo *&extraLargeIcon, bool bTemp, bool bMetro )
 {
 	RWLock lock(this,true,RWLOCK_ICONS);
+	if (bTemp) m_HasTempIcons=true;
 	std::multimap<unsigned int,IconInfo>::iterator it=m_IconInfos.find(hash);
 	for (;it!=m_IconInfos.end() && it->first==hash;++it)
 	{
@@ -3406,7 +3433,57 @@ bool CItemManager::VerifyIdleEviction( void )
 		if (flags || !extraIcon || extraIcon->bitmap!=fresh) return false;
 		const ULONGLONG side=manager.GetIconSize(ICON_SIZE_TYPE_EXTRA_LARGE);
 		manager.TrimIconsLocked(100,side*side*4*3);
-		return side && manager.m_IconInfos.size()==4 && manager.m_IconInfos.count(5)==1;
+		if (!side || manager.m_IconInfos.size()!=4 || !manager.m_IconInfos.count(5)) return false;
+
+		// Never-painted images exceed half the byte budget. Both painted
+		// entries survive and a repeated trim must not evict anything else.
+		for (unsigned key=7;key<=9;++key)
+		{
+			IconInfo *image=add(key,false);
+			if (!image->bitmap) return false;
+			image->lastPaint=0;
+		}
+		manager.TrimIconsLocked(100,side*side*4*5);
+		manager.TrimIconsLocked(100,side*side*4*5);
+		if (manager.m_IconInfos.size()!=6 || !manager.m_IconInfos.count(4) ||
+			!manager.m_IconInfos.count(5)) return false;
+
+		// Two references share the transient image. The last-close pass
+		// detaches both but keeps the item alive for a pending command.
+		HBITMAP tempBitmap=temporary->bitmap;
+		auto &pending=manager.m_ItemInfos.find(1)->second;
+		pending.bTemp=true;
+		for (auto &entry:manager.m_ItemInfos)
+		{
+			entry.second.extraLargeIcon=temporary;
+			entry.second.validFlags|=INFO_EXTRA_LARGE_ICON;
+		}
+		manager.m_HasTempItems=manager.m_HasTempIcons=true;
+		manager.DiscardMenuGraphicsLocked(false,false);
+		if (manager.m_ItemInfos.size()!=2 || manager.m_IconInfos.count(6) ||
+			GetObject(tempBitmap,sizeof(removed),&removed) || manager.m_HasTempIcons) return false;
+		for (const auto &entry:manager.m_ItemInfos)
+			if (entry.second.extraLargeIcon!=fallback || entry.second.validFlags!=INFO_LINK) return false;
+		manager.DiscardMenuGraphicsLocked(false,true);
+		if (manager.m_ItemInfos.count(1) || manager.m_HasTempItems) return false;
+
+		// An empty result must never be cached across opens. A shortcut
+		// appearing afterwards and a newly enabled app both trigger discovery.
+		InitializeSRWLock(&manager.m_RWLocks[RWLOCK_ITEMS]);
+		const LONGLONG hour=36000000000LL, now=hour*10000;
+		if (manager.HasNewCandidate(now,48,true)) return false;
+		auto &link=manager.m_ItemInfos.emplace(42,ItemInfo())->second;
+		link.location=LOCATION_START_MENU;
+		link.bLink=true;
+		link.createstamp={DWORD(now),DWORD(now>>32)};
+		if (!manager.HasNewCandidate(now,0,false) || !manager.HasNewCandidate(now+48*hour,48,false) ||
+			manager.HasNewCandidate(now+49*hour,48,true)) return false;
+		link.bNoNew=true;
+		if (manager.HasNewCandidate(now,48,true)) return false;
+		link.bNoNew=link.bLink=false;
+		link.bMetroApp=true;
+		link.location=LOCATION_METRO;
+		return !manager.HasNewCandidate(now,48,false) && manager.HasNewCandidate(now,48,true);
 	};
 	bool ok=check();
 	for (auto &entry:manager.m_IconInfos)

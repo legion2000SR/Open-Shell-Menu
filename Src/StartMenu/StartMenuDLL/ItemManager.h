@@ -360,6 +360,10 @@ private:
 
 	// bitmaps that were replaced but may still be used by the main thread
 	std::vector<HBITMAP> m_OldBitmaps;
+	// Each hint is set under the same lock as its corresponding map.
+	bool m_HasTempItems=false;
+	bool m_HasTempIcons=false;
+	void DiscardMenuGraphicsLocked( bool resetMetro, bool removeTempItems );
 	void ReleaseRetiredBitmaps( void );
 	std::atomic<unsigned> m_ActiveIconLoads{0};
 	void TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes );
@@ -375,7 +379,8 @@ private:
 
 	std::vector<const ItemInfo*> m_NewPrograms;
 	std::vector<const ItemInfo*> m_NewProgramRoots;
-	unsigned int m_TransientHash;
+	std::atomic<unsigned int> m_TransientHash{1};
+	bool HasNewCandidate( LONGLONG now, int maxHours, bool includeApps );
 	bool m_bHasNewPrograms[2]; // 0 - for real, 1 - filtered
 	bool m_bHasNewApps[2]; // 0 - for real, 1 - filtered
 

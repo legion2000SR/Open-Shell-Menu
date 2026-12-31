@@ -4,6 +4,8 @@
 
 ### Start menu and desktop
 
+- Start skips registry and known-folder lookups for new-program highlighting when the current index has no eligible shortcuts. Each opening checks for additions.
+- Start releases transient and replaced icon images after the last menu closes when the cache is idle. Never-painted icons can use at most half the normal idle bitmap budget. Painted icons retain their existing budget.
 - Start reads the widget switches together and skips shared sensor memory when all tiles are off. Painting skips tiles outside the damaged area. The controller handles periodic release checks independently of opening Start.
 - Idle spare search threads exit after 30 seconds. The first worker remains available for the next query.
 - The Start context menu uses the clicked display for scaling and spacing. Icons, selection and hover states follow the theme. Widget dragging uses a DPI-scaled threshold.
