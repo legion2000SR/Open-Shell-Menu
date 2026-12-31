@@ -16,6 +16,7 @@
 #include "ResourceHelper.h"
 #include "Translations.h"
 #include <shlobj.h>
+#include "AutomaticUpdate.h"
 #include "DesktopToasts/DesktopToasts.h"
 
 
@@ -57,6 +58,7 @@ static CSetting g_Settings[]={
 	{L"Update",CSetting::TYPE_BOOL,0,0,1,CSetting::FLAG_SHARED},
 	{L"Nightly",CSetting::TYPE_BOOL,0,0,1,CSetting::FLAG_SHARED},
 	{L"UpdateCheckHours",CSetting::TYPE_INT,0,0,DEFAULT_UPDATE_CHECK_HOURS,CSetting::FLAG_SHARED},
+	{L"AutoInstall",CSetting::TYPE_BOOL,0,0,0,CSetting::FLAG_SHARED},
 
 	{NULL}
 };
@@ -64,6 +66,7 @@ static CSetting g_Settings[]={
 const int SETTING_UPDATE=2;
 const int SETTING_NIGHTLY=3;
 const int SETTING_UPDATE_HOURS=4;
+const int SETTING_INSTALL=5;
 static const int g_UpdateHours[]={1,6,12,24,48,168};
 static const wchar_t *g_UpdateHourLabels[]={L"Every hour",L"Every 6 hours",L"Every 12 hours",L"Daily",L"Every 2 days",L"Weekly"};
 
@@ -103,6 +106,7 @@ public:
 
 	void Run( bool checkNow=false );
 	void UpdateData( void );
+	bool AutoInstall() const { return AutomaticUpdate::TryStart(m_Data); }
 	DWORD AvailableVersion() const { return m_Data.bValid && m_Data.bNewVersion && !m_Data.bIgnoreVersion ? m_Data.newVersion : 0; }
 
 protected:
@@ -174,6 +178,12 @@ LRESULT CUpdateDlg::OnInitDialog( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL&
 	CheckDlgButton(IDC_CHECKNIGHTLY, nightly ? BST_CHECKED : BST_UNCHECKED);
 	GetDlgItem(IDC_CHECKNIGHTLY).EnableWindow(!(g_Settings[SETTING_NIGHTLY].flags & CSetting::FLAG_LOCKED_MASK) && check);
 
+	// Older translation DLLs may still supply a dialog without this control.
+	if (GetDlgItem(IDC_AUTOINSTALL))
+	{
+		CheckDlgButton(IDC_AUTOINSTALL,GetSettingBool(L"AutoInstall")?BST_CHECKED:BST_UNCHECKED);
+		GetDlgItem(IDC_AUTOINSTALL).EnableWindow(check && !g_Settings[SETTING_INSTALL].IsLocked());
+	}
 	CWindow period=GetDlgItem(IDC_COMBOUPDATEPERIOD);
 	if (period)
 	{
@@ -206,6 +216,13 @@ LRESULT CUpdateDlg::OnSize( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHand
 
 LRESULT CUpdateDlg::OnOK( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled )
 {
+	if (GetDlgItem(IDC_AUTOINSTALL) && !g_Settings[SETTING_INSTALL].IsLocked())
+	{
+		CSettingsLockWrite lock;
+		bool enabled=IsDlgButtonChecked(IDC_AUTOINSTALL)==BST_CHECKED;
+		g_Settings[SETTING_INSTALL].value=CComVariant(enabled?1:0);
+		g_Settings[SETTING_INSTALL].flags&=~CSetting::FLAG_DEFAULT;
+	}
 	SaveSettings();
 	DestroyWindow();
 	return 0;
@@ -237,6 +254,8 @@ LRESULT CUpdateDlg::OnCheckAuto( WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL&
 	g_Settings[SETTING_UPDATE].value=CComVariant(check?1:0);
 	g_Settings[SETTING_UPDATE].flags&=~CSetting::FLAG_DEFAULT;
 	GetDlgItem(IDC_CHECKNIGHTLY).EnableWindow(check && !g_Settings[SETTING_NIGHTLY].IsLocked());
+	if (GetDlgItem(IDC_AUTOINSTALL))
+		GetDlgItem(IDC_AUTOINSTALL).EnableWindow(check && !g_Settings[SETTING_INSTALL].IsLocked());
 	if (GetDlgItem(IDC_COMBOUPDATEPERIOD))
 		GetDlgItem(IDC_COMBOUPDATEPERIOD).EnableWindow(check && !g_Settings[SETTING_UPDATE_HOURS].IsLocked());
 	UpdateUI();
@@ -482,6 +501,9 @@ private:
 
 int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrCmdLine, int nCmdShow )
 {
+	if (_wcsicmp(lpstrCmdLine,L"--verify-auto-update")==0)
+		return AutomaticUpdate::Verify()?0:1;
+	bool setupStarted=false;
 	INITCOMMONCONTROLSEX init={sizeof(init),ICC_STANDARD_CLASSES};
 	InitCommonControlsEx(&init);
 
@@ -550,7 +572,8 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 			title.AppendFormat(L" - v%u.%u.%u",version>>24,(version>>16)&255,version&65535);
 			auto message = LoadStringEx(IDS_NEWVERSION);
 
-			if (toasts && SUCCEEDED(toasts.DisplaySimpleToast(title, message)))
+			setupStarted=GetSettingBool(L"AutoInstall") && g_UpdateDlg.AutoInstall();
+			if (setupStarted || (toasts && SUCCEEDED(toasts.DisplaySimpleToast(title, message))))
 			{
 				notifyKey.SetDWORDValue(L"LastNotifiedVersion",version);
 			}
@@ -616,7 +639,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	}
 
 	// process messages for a while
-	for (int i = 0; i < 100; i++)
+	for (int i = 0; !setupStarted && i < 100; i++)
 	{
 		MSG msg;
 		while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))

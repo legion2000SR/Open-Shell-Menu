@@ -66,97 +66,21 @@ jobs:
             $releaseBaseline = ([int64]$version.Major * 16777216) +
               ([int64]$version.Minor * 65536) + [int64]$version.Build
           }
-          # One explicitly requested first LegionShell release. The tag is
-          # created after CI passes, so embed its target release baseline in
-          # this installer instead of the previous v0.0.4 baseline. Otherwise
-          # the updater would misleadingly offer this same release again.
-          $legionShellReleaseRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.5]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $legionShellReleaseRequest -eq "true") {
-            $releaseBaseline = 5
-            Write-Host "Preparing LegionShell v0.0.5: updater release baseline is 5"
-          }
-          # The requested hotfix must not offer itself as an available update.
-          $hotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.6]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $hotfixRequest -eq "true") {
-            $releaseBaseline = 6
-            Write-Host "Preparing LegionShell v0.0.6 hotfix: updater baseline is 6"
-          }
-          # An explicitly published v0.0.7 hotfix should not advertise itself
-          # as an update after installation.
-          $dllSafetyHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.7]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $dllSafetyHotfixRequest -eq "true") {
-            $releaseBaseline = 7
-            Write-Host "Preparing LegionShell v0.0.7 DLL safety hotfix: updater baseline is 7"
-          }
-          # Explicitly approved Loaris compatibility and DLL safety hotfix.
-          $loarisHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.8]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $loarisHotfixRequest -eq "true") {
-            $releaseBaseline = 8
-            Write-Host "Preparing LegionShell v0.0.8: updater baseline is 8"
-          }
-          # One-time v0.0.9 release combines Classic IE removal and the
-          # Windows 11 System Information first-click fix tested in build #343.
-          $classicIeHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.9]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $classicIeHotfixRequest -eq "true") {
-            $releaseBaseline = 9
-            Write-Host "Preparing LegionShell v0.0.9: updater baseline is 9"
-          }
-          # Maintainer-approved Windows 11-first beta.
-          $betaRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.10]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $betaRequest -eq "true") {
-            $releaseBaseline = 10
-            Write-Host "Preparing LegionShell v0.0.10 beta: updater baseline is 10"
-          }
-          # Maintainer-approved beta hotfix.
-          $betaHotfixRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.11]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $betaHotfixRequest -eq "true") {
-            $releaseBaseline = 11
-            Write-Host "Preparing LegionShell v0.0.11: updater baseline is 11"
-          }
-          # Maintainer-approved feature beta; do not offer the installed release again.
-          $featureBetaRequest = "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.12]') }}"
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              $featureBetaRequest -eq "true") {
-            $releaseBaseline = 12
-            Write-Host "Preparing LegionShell v0.0.12 beta: updater baseline is 12"
-          }
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.15]') }}" -eq "true") {
-            $releaseBaseline = 15
-          }
-          # The explicitly approved v0.0.16 beta must not offer itself as an update.
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.16]') }}" -eq "true") {
-            $releaseBaseline = 16
-          }
-          # Explicit beta release: embed its baseline before the tag is published.
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.17]') }}" -eq "true") {
-            $releaseBaseline = 17
-          }
-          # Explicitly approved portable HAWK beta: avoid offering itself as an update.
-          if ("${{ github.event_name }}" -eq "push" -and
-              "${{ github.ref }}" -eq "refs/heads/master" -and
-              "${{ contains(github.event.head_commit.message, '[publish:legionshell-v0.0.18]') }}" -eq "true") {
-            $releaseBaseline = 18
+          # An approved release build runs before its tag exists. Use the
+          # same publish marker for every version, with bounded numeric fields.
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/master') {
+            $message = (Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json).head_commit.message
+            if ($message -cmatch '\[publish:legionshell-v(\d+)\.(\d+)\.(\d+)\]') {
+              $major = [int]$Matches[1]
+              $minor = [int]$Matches[2]
+              $patch = [int]$Matches[3]
+              if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 65535) {
+                throw "Invalid updater version in release marker"
+              }
+              $target = [int64]$major * 16777216 + [int64]$minor * 65536 + $patch
+              if ($target -lt $releaseBaseline) { throw "Release marker precedes the latest tag" }
+              $releaseBaseline = $target
+            }
           }
           if ($releaseBaseline -lt 0 -or $releaseBaseline -gt [uint32]::MaxValue) {
             throw "Published-release baseline exceeds supported version range"
@@ -278,6 +202,13 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+
+      - name: Check opt-in update validation without downloading or starting setup
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'Src/Setup/Output/Update.exe').Path
+          $check = Start-Process $exe -ArgumentList '--verify-auto-update' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Release identity, SHA-256 or version check failed" }
 
       - name: Publish x64 temperature sensor host into installer payload
         shell: pwsh

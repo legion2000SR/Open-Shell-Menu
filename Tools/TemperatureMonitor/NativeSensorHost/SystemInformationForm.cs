@@ -995,15 +995,16 @@ internal sealed class SystemInformationForm : Form
                 return new() { ProbeUnavailable(index, "Unavailable (could not launch WMI worker)") };
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(ProbeTimeoutSeconds));
+            int deadlineSeconds = index == 14 ? 8 : ProbeTimeoutSeconds;
+            timeout.CancelAfter(TimeSpan.FromSeconds(deadlineSeconds));
             try
             {
                 await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                TemperatureDiagnostics.Log($"System information probe {index} exceeded {ProbeTimeoutSeconds}s; stopping worker.");
-                return new() { ProbeUnavailable(index, $"Timed out after {ProbeTimeoutSeconds}s") };
+                TemperatureDiagnostics.Log($"System information probe {index} exceeded {deadlineSeconds}s; stopping worker.");
+                return new() { ProbeUnavailable(index, $"Timed out after {deadlineSeconds}s") };
             }
 
             token.ThrowIfCancellationRequested();

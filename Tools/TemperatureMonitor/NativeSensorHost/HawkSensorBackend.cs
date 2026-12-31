@@ -7,7 +7,7 @@ using LibreHardwareMonitor.KernelDriver;
 // All hardware sessions, including the service and legacy diagnostic modes,
 // select HAWK explicitly. Computer.Close releases the upstream driver on
 // the last local session; its default lifecycle stops/deletes the driver
-// when no clients remain. No driver is opened for inventory or RAM/network.
+// when no clients remain. Basic inventory and RAM/network utilisation need no driver.
 internal static class HawkSensorBackend
 {
     internal static void Open(Computer computer)

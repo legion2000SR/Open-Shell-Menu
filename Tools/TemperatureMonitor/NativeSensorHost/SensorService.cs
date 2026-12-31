@@ -16,6 +16,8 @@ internal sealed class SensorService : ServiceBase
     private SensorSnapshot? cached;
     private int cachedMask;
     private long cachedAt;
+    private byte[]? inventory;
+    private long inventoryAt;
     private Task? listener;
 
     public SensorService()
@@ -112,8 +114,28 @@ internal sealed class SensorService : ServiceBase
                     // The slowest tray refresh is 30 seconds. A disconnected
                     // tray ends the read immediately, even on process death.
                     deadline.CancelAfter(45000);
-                    if (await pipe.ReadAsync(request, deadline.Token) != 1 || !Indicator.ValidRequest(request[0]))
+                    if (await pipe.ReadAsync(request, deadline.Token) != 1) return;
+                    if (request[0] == HardwareReadings.Request)
+                    {
+                        byte[] data;
+                        lock (hardware)
+                        {
+                            stop.ThrowIfCancellationRequested();
+                            // This command cannot start a session. Share one bounded
+                            // snapshot for repeated requests and restore the original groups.
+                            if (computer == null) return;
+                            if (inventory == null || Environment.TickCount64 - inventoryAt >= 15000)
+                            {
+                                inventory = HardwareReadings.Encode(HardwareReadings.Read(computer));
+                                inventoryAt = Environment.TickCount64;
+                            }
+                            data = inventory;
+                        }
+                        await pipe.WriteAsync(BitConverter.GetBytes(data.Length), deadline.Token);
+                        await pipe.WriteAsync(data, deadline.Token);
                         return;
+                    }
+                    if (!Indicator.ValidRequest(request[0])) return;
                     SensorSnapshot sample;
                     lock (hardware)
                     {
@@ -166,6 +188,7 @@ internal sealed class SensorService : ServiceBase
         try { computer?.Close(); } catch { }
         computer = null;
         activeGroups = 0;
+        inventory = null;
         cached = null;
         cachedMask = 0;
         cachedAt = 0;

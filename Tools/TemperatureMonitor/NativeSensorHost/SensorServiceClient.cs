@@ -20,7 +20,7 @@ internal sealed class SensorServiceClient : IDisposable
     private static extern SafePipeHandle CreateFile(string path, PipeAccessRights access,
         int share, IntPtr security, int disposition, int flags, IntPtr template);
 
-    private static NamedPipeClientStream Connect(CancellationToken stop)
+    private static NamedPipeClientStream Connect(CancellationToken stop, bool start = true)
     {
         using var service = new ServiceController(SensorServiceSetup.Name);
         int lastError = 0;
@@ -31,6 +31,7 @@ internal sealed class SensorServiceClient : IDisposable
             service.Refresh();
             if (service.Status == ServiceControllerStatus.Stopped)
             {
+                if (!start) throw new IOException("No active hardware session.");
                 try { service.Start(); }
                 catch (InvalidOperationException) when (AlreadyStarting(service)) { }
             }
@@ -62,6 +63,20 @@ internal sealed class SensorServiceClient : IDisposable
     {
         service.Refresh();
         return service.Status is ServiceControllerStatus.StartPending or ServiceControllerStatus.Running;
+    }
+
+    internal static List<SystemInformationForm.Entry> ReadInventory()
+    {
+        using var timeout = new CancellationTokenSource(6500);
+        using var channel = Connect(timeout.Token, start: false);
+        channel.WriteByte(HardwareReadings.Request);
+        var length = new byte[4];
+        channel.ReadExactlyAsync(length, timeout.Token).AsTask().GetAwaiter().GetResult();
+        int size = BitConverter.ToInt32(length);
+        if (size is < 2 or > HardwareReadings.MaxBytes) throw new InvalidDataException();
+        var data = new byte[size];
+        channel.ReadExactlyAsync(data, timeout.Token).AsTask().GetAwaiter().GetResult();
+        return HardwareReadings.Decode(data);
     }
 
     internal bool TryRead(int mask, CancellationToken stop, out SensorSnapshot sample)

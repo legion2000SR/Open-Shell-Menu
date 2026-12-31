@@ -808,7 +808,15 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	}
 
 	wchar_t cmdLine[2048];
-	if (wcsstr(lpCmdLine,L"%MSI%") || wcsstr(lpCmdLine,L"%msi%"))
+	// The updater passes exactly one private switch. Keep interactive shell
+	// recovery, Windows elevation and cancellation available. Never request a reboot.
+	if (_wcsicmp(lpCmdLine,L"--auto-update")==0)
+	{
+		if (!IsLegionShellAlreadyInstalled() || !IsExplorerShellRunning())
+			return ERROR_INSTALL_USEREXIT;
+		Sprintf(cmdLine,_countof(cmdLine),L"msiexec.exe /i \"%s\" /passive /norestart",msiName);
+	}
+	else if (wcsstr(lpCmdLine,L"%MSI%") || wcsstr(lpCmdLine,L"%msi%"))
 	{
 		suppressMenuRecovery=true; // custom msiexec commands can remove or extract
 		SetEnvironmentVariable(L"MSI",msiName);

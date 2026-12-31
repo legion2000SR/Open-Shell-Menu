@@ -1,6 +1,7 @@
 using Microsoft.Win32;
-using System.IO.MemoryMappedFiles;
-using System.Text;
+using LibreHardwareMonitor.Hardware;
+using System.Security.Principal;
+using System.Text.Json;
 using Entry = SystemInformationForm.Entry;
 
 // On-demand inventory only. No service setup, hardware writes or extra tray polling.
@@ -40,124 +41,156 @@ internal static class HardwareReadings
         3 => "Ready", _ => "Unknown"
     };
 
+    // One read-only command, separate from the existing fixed-size temperature packets.
+    internal const byte Request = 64;
+    internal const int MaxBytes = 65536;
+
     internal static List<Entry> Snapshot()
     {
         var rows = new List<Entry>();
-        try
+        string reason = "Hardware Monitor is disabled or not installed.";
+        if (SensorServiceSetup.MonitorInstalled && MonitorOptions.Load().Enabled)
         {
-            using var map = MemoryMappedFile.OpenExisting(@"Global\HWiNFO_SENS_SM2", MemoryMappedFileRights.Read);
-            using var view = map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
-            if (view.Capacity is >= 44 and <= 32 * 1024 * 1024)
+            reason = "No reading available from the current HAWK session.";
+            try
             {
-                var copy = new byte[(int)view.Capacity];
-                long before = view.ReadInt64(12);
-                if (view.ReadArray(0, copy, 0, copy.Length) == copy.Length &&
-                    before == BitConverter.ToInt64(copy, 12) && before == view.ReadInt64(12) &&
-                    view.ReadUInt32(0) == BitConverter.ToUInt32(copy, 0))
-                    Parse(copy, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), rows);
+                using var identity = WindowsIdentity.GetCurrent();
+                if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                {
+                    // Already elevated tray. Run inside the existing time-limited inventory
+                    // worker and always close the temporary session. Never request elevation.
+                    var machine = new Computer();
+                    try
+                    {
+                        HawkSensorBackend.Open(machine);
+                        rows = Read(machine);
+                    }
+                    finally { machine.Close(); }
+                }
+                else if (SensorServiceSetup.Installed)
+                    rows = SensorServiceClient.ReadInventory();
+                else reason = "Requires the sensor service or the elevated Hardware Monitor.";
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("Hardware inventory unavailable: " + error.GetType().Name);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or
-            System.Security.SecurityException or ArgumentException) { }
-        if (!rows.Any(x => x.Category == "Memory"))
-            rows.Add(new("Memory", "Memory timings", "Not reported. Requires an active HWiNFO shared sensor feed with timings."));
+        if (!rows.Any(x => x.Category == "Memory" && x.Property.StartsWith("SPD ")))
+            rows.Add(new("Memory", "SPD timings", reason));
         if (!rows.Any(x => x.Category == "Motherboard"))
-            rows.Add(new("Motherboard", "Board sensors", "No supported motherboard readings in HWiNFO shared memory."));
+            rows.Add(new("Motherboard", "Board sensors", reason));
         return rows;
     }
 
-    // HWiNFO shared memory v2 (hwisenssm2.h). Honour published strides, including
-    // extensions, and read original sensor names rather than user aliases.
-    internal static void Parse(byte[] data, long now, List<Entry> result)
+    internal static List<Entry> Read(Computer computer)
     {
-        int Word(int at) => BitConverter.ToInt32(data, at);
-        if (data.Length < 44 || Word(0) is not (0x48576953 or 0x53695748) || Word(4) != 1) return;
-        long time = BitConverter.ToInt64(data, 12);
-        if (time > now + 5 || time < now - 60) return;
-        int sensors = Word(20), sensorSize = Word(24), sensorCount = Word(28);
-        int readings = Word(32), readingSize = Word(36), count = Word(40);
-        if (sensors < 44 || sensorSize < 264 || sensorCount is < 1 or > 4096 ||
-            sensors + (long)sensorCount * sensorSize > readings || readingSize < 316 ||
-            count is < 1 or > 65536 || readings + (long)readingSize * count > data.Length) return;
-        string Label(int offset, int size = 128)
+        var rows = new List<Entry>();
+        // Read one extra group at a time. Restore the exact temperature service
+        // configuration even if this board does not support one of the groups.
+        foreach (bool memory in new[] { true, false })
         {
-            var block = data.AsSpan(offset, size);
-            int end = block.IndexOf((byte)0);
-            var value = Encoding.Latin1.GetString(end < 0 ? block : block[..end]).Trim();
-            return value.Any(char.IsControl) ? "" : value;
-        }
-        var groups = new string[sensorCount];
-        for (int i = 0; i < sensorCount; ++i) groups[i] = Label(sensors + i * sensorSize + 8);
-        int timings = 0, board = 0;
-        for (int i = 0; i < count; ++i)
-        {
-            int start = readings + i * readingSize;
-            int owner = Word(start + 4);
-            if ((uint)owner >= (uint)sensorCount) continue;
-            string group = groups[owner];
-            double value = BitConverter.ToDouble(data, start + 284);
-            if (!double.IsFinite(value)) continue;
-            bool memory = group.Contains("Memory Timings", StringComparison.OrdinalIgnoreCase);
-            if (!memory && !BoardGroup(group)) continue;
-            string name = Label(start + 12), unit = Label(start + 268, 16);
-            if (name.Length == 0) continue;
-            if (memory)
+            bool enabled = memory ? computer.IsMemoryEnabled : computer.IsMotherboardEnabled;
+            try
             {
-                if (timings >= 24 || value <= 0 || value > 50000) continue;
-                if (unit.Length == 0 && name.StartsWith("t", StringComparison.Ordinal)) unit = "cycles";
-                result.Add(new("Memory", name + " (HWiNFO)", $"{value:0.##} {unit}".TrimEnd()));
-                ++timings;
-            }
-            else
-            {
-                if (board >= 64) continue;
-                string? units = Word(start) switch
+                if (memory) computer.IsMemoryEnabled = true;
+                else computer.IsMotherboardEnabled = true;
+                int module = 0;
+                foreach (var device in computer.Hardware)
                 {
-                    1 when value is >= -100 and <= 250 && unit.EndsWith("C") => "°C",
-                    1 when value is >= -148 and <= 482 && unit.EndsWith("F") => "°F",
-                    2 when value is >= -30 and <= 60 && unit == "V" => "V",
-                    3 when value is >= 0 and <= 100000 && unit == "RPM" => "RPM",
-                    5 when value is >= 0 and <= 5000 && unit == "W" => "W",
-                    _ => null
-                };
-                if (units == null) continue;
-                result.Add(new("Motherboard", name, $"{value:0.###} {units} · {group}"));
-                ++board;
+                    if (memory)
+                    {
+                        if (device.HardwareType != HardwareType.Memory) continue;
+                        if (device.Sensors.Any(sensor => sensor.SensorType == SensorType.Timing)) module++;
+                    }
+                    else if (device.HardwareType is not (HardwareType.Motherboard or HardwareType.SuperIO or
+                        HardwareType.EmbeddedController)) continue;
+                    Collect(device, memory, module, rows, 0);
+                }
+            }
+            catch (Exception error)
+            {
+                TemperatureDiagnostics.Log("HAWK group unavailable: " + error.GetType().Name);
+            }
+            finally
+            {
+                if (memory) computer.IsMemoryEnabled = enabled;
+                else computer.IsMotherboardEnabled = enabled;
             }
         }
+        return rows;
     }
 
-    private static bool BoardGroup(string name) =>
-        name.Contains("Motherboard", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("Nuvoton NCT", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("ITE IT", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("ASUS EC", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("GIGABYTE EC", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("Super I/O", StringComparison.OrdinalIgnoreCase);
+    private static void Collect(IHardware hardware, bool memory, int module, List<Entry> rows, int depth)
+    {
+        if (depth > 4 || rows.Count >= 128) return;
+        // DIMM SPD timings are static. Avoid an extra dynamic sensor refresh.
+        if (!memory)
+            try { hardware.Update(); } catch { return; }
+        foreach (var sensor in hardware.Sensors)
+        {
+            if (rows.Count >= (memory ? 64 : 128)) break;
+            if (sensor.Value is not float value || !float.IsFinite(value)) continue;
+            var entry = Format(memory, module, sensor.SensorType, sensor.Name, sensor.Index, value);
+            if (entry != null) rows.Add(entry);
+        }
+        foreach (var child in hardware.SubHardware) Collect(child, memory, module, rows, depth + 1);
+    }
+
+    private static Entry? Format(bool memory, int module, SensorType type, string name, int index, float value)
+    {
+        if (name.Length is 0 or > 96 || name.Any(char.IsControl) || !float.IsFinite(value)) return null;
+        if (memory)
+        {
+            // The library exposes time in ns from the DIMM's SPD. Never infer live
+            // controller cycle counts or the active XMP/EXPO profile from those values.
+            if (type != SensorType.Timing || value <= 0 || module <= 0) return null;
+            string label = index switch
+            {
+                20 => "tCK min", 21 => "tCK max", 22 => "tAA min (CAS)", 23 => "tRCD min",
+                24 => "tRP min", 25 => "tRAS min", 26 => "tRC min", 27 => "tRFC1 min",
+                28 => "tRFC2 min", 29 => "tRFC4 min", 30 => "tFAW min", _ => name
+            };
+            return new("Memory", "SPD " + label, $"Module {module} · {value:0.####} ns");
+        }
+        string? unit = type switch
+        {
+            SensorType.Temperature when value is >= -100 and <= 250 => "°C",
+            SensorType.Voltage when value is >= -30 and <= 60 => "V",
+            SensorType.Fan when value is >= 0 and <= 100000 => "RPM",
+            SensorType.Power when value is >= 0 and <= 5000 => "W",
+            SensorType.Current when value is >= 0 and <= 2000 => "A",
+            _ => null
+        };
+        return unit == null ? null : new("Motherboard", name, $"{value:0.###} {unit}");
+    }
+
+    internal static byte[] Encode(List<Entry> rows)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(rows);
+        return bytes.Length <= MaxBytes ? bytes : "[]"u8.ToArray();
+    }
+
+    internal static List<Entry> Decode(byte[] bytes)
+    {
+        if (bytes.Length is < 2 or > MaxBytes) throw new InvalidDataException();
+        var entries = JsonSerializer.Deserialize<List<Entry>>(bytes) ?? throw new InvalidDataException();
+        if (entries.Count > 128 || entries.Any(e => e.Category is not ("Memory" or "Motherboard") ||
+            string.IsNullOrEmpty(e.Property) || string.IsNullOrEmpty(e.Value))) throw new InvalidDataException();
+        return entries;
+    }
 
     internal static bool Verify()
     {
-        const int first = 48 + 2 * 264, stride = 328;
-        var data = new byte[first + 2 * stride];
-        void Put(int offset, int value) => BitConverter.TryWriteBytes(data.AsSpan(offset), value);
-        Put(0, 0x48576953); Put(4, 1); Put(12, 100);
-        Put(20, 48); Put(24, 264); Put(28, 2); Put(32, first); Put(36, stride); Put(40, 2);
-        Encoding.ASCII.GetBytes("Memory Timings").CopyTo(data, 56);
-        Encoding.ASCII.GetBytes("Board (Nuvoton NCT)").CopyTo(data, 56 + 264);
-        Encoding.ASCII.GetBytes("tCL").CopyTo(data, first + 12);
-        BitConverter.TryWriteBytes(data.AsSpan(first + 284), 34d);
-        Put(first + stride, 3); Put(first + stride + 4, 1);
-        Encoding.ASCII.GetBytes("Fan").CopyTo(data, first + stride + 12);
-        Encoding.ASCII.GetBytes("RPM").CopyTo(data, first + stride + 268);
-        BitConverter.TryWriteBytes(data.AsSpan(first + stride + 284), 720d);
-        var rows = new List<Entry>();
-        Parse(data, 100, rows);
-        if (rows.Count != 2 || rows[0].Value != "34 cycles" || !rows[1].Value.StartsWith("720 RPM")) return false;
-        rows.Clear();
-        Parse(data, 200, rows);
-        Parse(data[..^1], 100, rows);
-        Put(36, int.MaxValue);
-        Parse(data, 100, rows);
-        return rows.Count == 0 && Tray(1) == "Unresponsive" && Tray(2) != Tray(3);
+        var rows = Decode(Encode(new()
+        {
+            Format(true, 1, SensorType.Timing, "CAS", 22, 14)!,
+            Format(false, 0, SensorType.Fan, "Chassis fan", 0, 730)!
+        }));
+        return rows.Count == 2 && rows[0].Property == "SPD tAA min (CAS)" &&
+            rows[0].Value.EndsWith("14 ns") && rows[1].Value == "730 RPM" &&
+            Format(true, 1, SensorType.Clock, "RAM", 22, 3000) == null &&
+            Format(false, 0, SensorType.Temperature, "System", 0, float.NaN) == null &&
+            Tray(1) == "Unresponsive" && Tray(2) != Tray(3);
     }
 }
