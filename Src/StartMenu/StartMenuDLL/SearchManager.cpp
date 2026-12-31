@@ -71,10 +71,19 @@ bool CSearchManager::EnsureSearchWorker( void )
 	if (!m_SearchEvent) m_SearchEvent=CreateEvent(NULL,FALSE,FALSE,NULL);
 	if (!m_ExitEvent) m_ExitEvent=CreateEvent(NULL,TRUE,FALSE,NULL);
 	if (!m_SearchEvent || !m_ExitEvent) return false;
+	// Only this owner thread manages the handles. Slot zero always
+	// waits indefinitely, so an expiring spare cannot strand a request.
+	for (unsigned i=1;i<m_WorkerCount;)
+	{
+		if (WaitForSingleObject(m_SearchThreads[i],0)!=WAIT_OBJECT_0) { ++i; continue; }
+		CloseHandle(m_SearchThreads[i]);
+		m_SearchThreads[i]=m_SearchThreads[--m_WorkerCount];
+		m_SearchThreads[m_WorkerCount]=NULL;
+	}
 	if (m_WorkerCount<_countof(m_SearchThreads) &&
 		InterlockedCompareExchange(&m_SearchThreadCount,0,0)>=(LONG)m_WorkerCount)
 	{
-		HANDLE worker=CreateThread(NULL,0,StaticSearchThread,this,0,NULL);
+		HANDLE worker=CreateThread(NULL,0,m_WorkerCount?SpareSearchThread:StaticSearchThread,this,0,NULL);
 		if (worker) m_SearchThreads[m_WorkerCount++]=worker;
 	}
 	return m_WorkerCount!=0;
@@ -614,7 +623,7 @@ bool CSearchManager::SearchScope::ParseSearchConnector( const wchar_t *fname )
 	return false;
 }
 
-void CSearchManager::SearchThread( void )
+void CSearchManager::SearchThread( bool spare )
 {
 	HANDLE events[2]={m_ExitEvent,m_SearchEvent};
 	SearchRequest searchRequest;
@@ -633,7 +642,7 @@ void CSearchManager::SearchThread( void )
 		}
 		InterlockedDecrement(&m_SearchThreadCount);
 		// Exit has priority over queued work during Explorer teardown.
-		if (WaitForMultipleObjects(2,events,FALSE,INFINITE)!=WAIT_OBJECT_0+1)
+		if (WaitForMultipleObjects(2,events,FALSE,spare?m_SpareIdleMs:INFINITE)!=WAIT_OBJECT_0+1)
 			break;
 		InterlockedIncrement(&m_SearchThreadCount);
 		{
@@ -1440,7 +1449,15 @@ DWORD CALLBACK CSearchManager::StaticSearchThread( void *param )
 {
 //	SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_IDLE);
 	HRESULT init=OleInitialize(NULL);
-	((CSearchManager*)param)->SearchThread();
+	((CSearchManager*)param)->SearchThread(false);
+	if (SUCCEEDED(init)) OleUninitialize();
+	return 0;
+}
+
+DWORD CALLBACK CSearchManager::SpareSearchThread( void *param )
+{
+	HRESULT init=OleInitialize(NULL);
+	((CSearchManager*)param)->SearchThread(true);
 	if (SUCCEEDED(init)) OleUninitialize();
 	return 0;
 }
@@ -1512,7 +1529,18 @@ bool CSearchManager::VerifyWorkerLifetime( void )
 		if (manager.m_bRanksLoaded || !manager.m_ItemRanks.empty()) return false;
 		manager.BeginSearch(CString());
 		if (manager.m_bRanksLoaded || manager.m_WorkerCount || manager.m_SearchEvent || manager.m_ExitEvent) return false;
+		// Only the local fixture uses a shortened idle deadline.
+		manager.m_SpareIdleMs=40;
 		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1) return false;
+		// Simulate a busy primary so the normal allocator creates a spare.
+		InterlockedIncrement(&manager.m_SearchThreadCount);
+		bool added=manager.EnsureSearchWorker();
+		InterlockedDecrement(&manager.m_SearchThreadCount);
+		if (!added || manager.m_WorkerCount!=2 ||
+			WaitForSingleObject(manager.m_SearchThreads[1],5000)!=WAIT_OBJECT_0 ||
+			WaitForSingleObject(manager.m_SearchThreads[0],0)!=WAIT_TIMEOUT) return false;
+		// Reap the expired handle, then make sure the primary still wakes up.
+		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1 || manager.m_SearchThreads[1]) return false;
 		// An empty test request completes without filesystem access.
 		int id;
 		{

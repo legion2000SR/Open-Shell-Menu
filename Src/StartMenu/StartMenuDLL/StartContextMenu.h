@@ -113,10 +113,19 @@ namespace StartContext
 		bool Prepare( HMENU source, HWND owner, POINT point )
 		{
 			MONITORINFO monitor={sizeof(monitor)};
-			if (!GetMonitorInfo(MonitorFromPoint(point,MONITOR_DEFAULTTONEAREST),&monitor)) return false;
+			HMONITOR target=MonitorFromPoint(point,MONITOR_DEFAULTTONEAREST);
+			if (!GetMonitorInfo(target,&monitor)) return false;
 			int count=GetMenuItemCount(source);
 			if (count<=0) return false;
 			dpi=ScaleForDpi(owner,96);
+			// Explorer can dispatch the secondary click through a primary owner.
+			if (HMODULE shcore=GetModuleHandle(L"shcore.dll"))
+			{
+				using DpiQuery=HRESULT (WINAPI *)(HMONITOR,UINT,UINT*,UINT*);
+				auto query=reinterpret_cast<DpiQuery>(GetProcAddress(shcore,"GetDpiForMonitor"));
+				UINT x=0,y=0;
+				if (query && SUCCEEDED(query(target,0,&x,&y)) && y>=72 && y<=768) dpi=(int)y;
+			}
 			if (dpi<=0) return false;
 			menu=CreatePopupMenu();
 			light=LightMode();
@@ -131,7 +140,7 @@ namespace StartContext
 			AddTrackedObject(background);
 			text=CreateFont(-Px(13),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
 			heading=CreateFont(-Px(13),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-			icons=CreateFont(-Px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe MDL2 Assets");
+			icons=CreateFont(-Px(16),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe MDL2 Assets");
 			if (!menu || !background || !text || !heading || !icons) return false;
 			MENUINFO info={sizeof(info)};
 			info.fMask=MIM_BACKGROUND|MIM_STYLE;
@@ -179,9 +188,9 @@ namespace StartContext
 			}
 
 			int available=monitor.rcWork.bottom-monitor.rcWork.top-Px(24);
-			gap=Px(6);
+			gap=Px(9);
 			if (count==dividers) return false;
-			line=(std::min)(Px(25),(available-dividers*gap)/(count-dividers));
+			line=(std::min)(Px(31),(available-dividers*gap)/(count-dividers));
 			if (line<Px(23)) return false;
 			HDC dc=GetDC(owner);
 			if (!dc) return false;
@@ -193,7 +202,7 @@ namespace StartContext
 				SelectObject(dc,row.command?text:heading);
 				RECT rc={};
 				DrawText(dc,row.label,-1,&rc,DT_CALCRECT|DT_SINGLELINE);
-				width=(std::max)(width,int(rc.right)+Px(48));
+				width=(std::max)(width,int(rc.right)+Px(60));
 			}
 			SelectObject(dc,old);
 			ReleaseDC(owner,dc);
@@ -233,8 +242,8 @@ namespace StartContext
 			SetBkMode(dc,TRANSPARENT);
 			bool right=rtl && !(GetLayout(dc)&LAYOUT_RTL);
 			RECT icon=rc;
-			if (right) icon.left=rc.right-Px(33);
-			else icon.right=rc.left+Px(33);
+			if (right) icon.left=rc.right-Px(40);
+			else icon.right=rc.left+Px(40);
 			if (hot || !row.command)
 			{
 				RECT mark=icon;
@@ -248,11 +257,20 @@ namespace StartContext
 			{
 				bool checked=(item.itemState&ODS_CHECKED)!=0;
 				wchar_t glyph=checked?0xE73E:Glyph(row.command);
+				if (!disabled && (hot || checked))
+				{
+					int cx=(icon.left+icon.right)/2,cy=(icon.top+icon.bottom)/2;
+					int radius=(std::min)(Px(12),int(rc.bottom-rc.top)/2-Px(1));
+					SelectObject(dc,GetStockObject(NULL_PEN));
+					SelectObject(dc,GetStockObject(DC_BRUSH));
+					SetDCBrushColor(dc,Tint(light?RGB(255,255,255):RGB(34,34,38),light?20:28));
+					RoundRect(dc,cx-radius,cy-radius,cx+radius,cy+radius,Px(8),Px(8));
+				}
 				SelectObject(dc,icons);
-				SetTextColor(dc,disabled?muted:(checked || hot?highlightInk:ink));
+				SetTextColor(dc,disabled?muted:(checked || hot?highlightInk:accent));
 				DrawText(dc,&glyph,1,&icon,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
 			}
-			int lead=Px(row.command?33:15);
+			int lead=Px(row.command?41:15);
 			rc.left+=right?Px(10):lead;
 			rc.right-=right?lead:Px(10);
 			SelectObject(dc,row.command?text:heading);

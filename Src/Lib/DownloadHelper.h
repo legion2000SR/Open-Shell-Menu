@@ -40,6 +40,8 @@ struct VersionData
 	DWORD newVersion = 0;
 	CString downloadUrl;
 	CString downloadSigner;
+	CString assetDigest;
+	DWORD assetBytes = 0;
 	CString news;
 	CString updateLink;
 	bool bNewVersion = false;
@@ -58,9 +60,14 @@ struct VersionData
 	};
 
 	TLoadResult Load(bool official);
+	static bool VerifyReleaseMetadata();
 private:
+	TLoadResult ParseReleases(const std::vector<char> &buf, bool official);
 	void operator=( const VersionData& );
 };
+
+// Shared downloader keeps the metadata and setup transport policy identical.
+std::vector<char> DownloadUrl(const wchar_t *url, DWORD limit = 16*1024*1024);
 
 typedef void (*tNewVersionCallback)( VersionData &data );
 

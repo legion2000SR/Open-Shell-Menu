@@ -16,7 +16,8 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
         new("Fan", "GPU fan speed", "RPM", 0xffffff, 0, 2),
         new("Drive", "Hottest drive", "°C", 0x55ddff, 70, 4),
     };
-    internal bool Active => Enabled || Widget;
+    internal bool Live { get; init; }
+    internal bool Active => Enabled || Widget || Live;
     internal bool Warn(float? value) => Enabled && Limit > 0 && value is float v &&
         (Key == "Fan" ? v <= Limit : v >= Limit);
     internal int Period(int normal) => (Seconds == 0 ? normal : Seconds) * 1000;

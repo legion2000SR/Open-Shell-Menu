@@ -86,12 +86,12 @@ inline int Count( DWORD mask )
 	return count;
 }
 
-enum TileSize { Standard, Compact, Wide };
+enum TileSize { Standard, Compact, Wide, Large };
 
 inline TileSize SizeOf(DWORD sizes,int id)
 {
 	unsigned int size=(sizes>>(2*id))&3;
-	return size<=Wide?(TileSize)size:Standard;
+	return static_cast<TileSize>(size);
 }
 
 // A publication can change only its timestamp or hidden readings. Retain
@@ -156,11 +156,11 @@ struct Layout
 		for (int slot=0;slot<count;)
 		{
 			TileSize size=SizeOf(sizes,ids[slot]);
-			bool pair=size!=Wide && slot+1<count && SizeOf(sizes,ids[slot+1])!=Wide;
+			bool pair=size<Wide && slot+1<count && SizeOf(sizes,ids[slot+1])<Wide;
 			bool compact=size==Compact && (!pair || SizeOf(sizes,ids[slot+1])==Compact);
 			row[slot++]=rows;
 			if (pair) row[slot++]=rows;
-			units[rows+1]=units[rows]+(compact?36:52);
+			units[rows+1]=units[rows]+(size==Large?80:compact?36:52);
 			rows++;
 		}
 	}
@@ -223,6 +223,20 @@ inline bool Verify()
 	if (wcscmp(value,L"2143560789AB")!=0 || !order.Move(0x75,4,0)) return false;
 	order.Encode(value);
 	if (wcscmp(value,L"0123456789AB")!=0) return false;
+	// Stacked and left-hand displays use negative desktop coordinates.
+	// Verify tile centres and gaps at mixed scaling with every size present.
+	for (int dpi : {96,120,144,168,192,240})
+	{
+		Layout mixedSizes(15,order,Compact|(Wide<<4)|(Large<<6));
+		RECT stacked={-610,-1350,-210,-1350+mixedSizes.Height(dpi,1800)};
+		for (int slot=0;slot<mixedSizes.count;slot++)
+		{
+			RECT tile=mixedSizes.Tile(stacked,slot,dpi);
+			POINT centre={(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
+			if (mixedSizes.Hit(stacked,dpi,centre)!=slot ||
+				mixedSizes.Hit(stacked,dpi,POINT{centre.x,tile.bottom})!=-1) return false;
+		}
+	}
 	RECT area={10,10,222,166};
 	Layout normal(31,order,0), single(1,order,0);
 	if (normal.Hit(area,96,POINT{120,12})!=1 || normal.Hit(area,96,POINT{118,12})!=-1 ||
@@ -237,6 +251,9 @@ inline bool Verify()
 			right.Tile(pair,0,dpi).bottom!=tall || right.Tile(pair,1,dpi).bottom!=compactBottom ||
 			left.Hit(pair,dpi,POINT{20,compactBottom})!=-1 || right.Hit(pair,dpi,POINT{20,compactBottom})!=0) return false;
 	}
+	Layout hero(7,order,Large);
+	if (hero.rows!=2 || hero.Height(96,900)!=132 || hero.Tile(area,0,96).right!=area.right ||
+		hero.Hit(area,96,POINT{170,30})!=0) return false;
 	Layout mixed(15,order,Compact|(Compact<<2)|(Wide<<4));
 	if (mixed.rows!=3 || mixed.Height(96,900)!=140 || mixed.Tile(area,2,96).right!=222) return false;
 	Frame current={};

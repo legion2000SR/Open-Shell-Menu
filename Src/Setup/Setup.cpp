@@ -179,6 +179,52 @@ static bool WaitForController(DWORD previousPid, bool requireReplacement, DWORD 
 
 enum class TrayState { Missing, Unresponsive, Pending, Ready };
 
+// Persisted numbers are read by HardwareReadings.Recovery. Keep them stable.
+enum class RecoveryStep : DWORD
+{
+    Healthy=0, NoController=1, NoDesktop=2, UnknownProcess=3, Asking=4,
+    Declined=5, Replaced=6, Recovered=7, Pending=8, SessionFailed=9,
+    RegistrationFailed=10, RestartRequested=11, NoShellAtLaunch=12,
+    InstallerFailed=13, RebootInitiated=14
+};
+
+static RecoveryStep ChooseRecovery(TrayState state, bool controller, bool desktop, bool identified)
+{
+    if (state==TrayState::Ready) return RecoveryStep::Healthy;
+    if (state==TrayState::Pending && !controller) return RecoveryStep::NoController;
+    if (!desktop) return RecoveryStep::NoDesktop;
+    if (!identified) return RecoveryStep::UnknownProcess;
+    return RecoveryStep::Asking;
+}
+
+// Bounded per-user diagnostics. Never store command lines, user names or paths.
+static void RecordUpgrade(const wchar_t *field,DWORD value)
+{
+    HKEY key=NULL;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\OpenShell\\LegionShell\\Recovery",0,NULL,
+        REG_OPTION_NON_VOLATILE,KEY_SET_VALUE,NULL,&key,NULL)!=ERROR_SUCCESS) return;
+    RegSetValueExW(key,field,0,REG_DWORD,(const BYTE*)&value,sizeof(value));
+    RegCloseKey(key);
+}
+
+static void RecordRecovery(RecoveryStep step)
+{
+    RecordUpgrade(L"RecoveryStep",static_cast<DWORD>(step));
+}
+
+static void BeginUpgradeTrace()
+{
+    FILETIME stamp;
+    GetSystemTimeAsFileTime(&stamp);
+    ULARGE_INTEGER utc;
+    utc.LowPart=stamp.dwLowDateTime;
+    utc.HighPart=stamp.dwHighDateTime;
+    RecordUpgrade(L"StartedUtc",(DWORD)(utc.QuadPart/10000000ULL-11644473600ULL));
+    const wchar_t *fields[]={L"LaunchError",L"MsiResult",L"Controller",L"InitialTray",L"RestartConsent",
+        L"ShutdownResult",L"RestartResult",L"FinalTray",L"WaitMs",L"RecoveryStep",L"RecoveryError"};
+    for (auto field:fields) RecordUpgrade(field,MAXDWORD);
+}
+
 static TrayState ClassifyTray(bool present, bool responsive, bool attached)
 {
     if (!present) return TrayState::Missing;
@@ -228,58 +274,89 @@ static TrayState WaitForTray()
 // original shell after the prompt so a replacement Explorer is left alone.
 static void RestartFailedTray(HWND original, DWORD pid, FILETIME created, bool pendingApproved)
 {
-    if (!original || original!=GetShellWindow() || !IsExplorerShellRunning()) return;
     DWORD current=0;
-    if (!GetWindowThreadProcessId(original,&current) || current!=pid) return;
+    if (!original || original!=GetShellWindow() || !IsExplorerShellRunning() ||
+        !GetWindowThreadProcessId(original,&current) || current!=pid)
+        return RecordRecovery(RecoveryStep::Replaced);
     TrayState state=ProbeTray();
-    if (state==TrayState::Ready || (state==TrayState::Pending && !pendingApproved)) return;
+    if (state==TrayState::Ready) return RecordRecovery(RecoveryStep::Recovered);
+    if (state==TrayState::Pending && !pendingApproved) return RecordRecovery(RecoveryStep::Pending);
     RM_UNIQUE_PROCESS shell={};
     shell.dwProcessId=pid;
     shell.ProcessStartTime=created;
     WCHAR key[CCH_RM_SESSION_KEY+1]={};
     DWORD session=0;
-    if (RmStartSession(&session,0,key)!=ERROR_SUCCESS) return;
-    if (RmRegisterResources(session,0,NULL,1,&shell,0,NULL)==ERROR_SUCCESS)
+    DWORD error=RmStartSession(&session,0,key);
+    if (error!=ERROR_SUCCESS)
     {
+        RecordUpgrade(L"RecoveryError",error);
+        return RecordRecovery(RecoveryStep::SessionFailed);
+    }
+    error=RmRegisterResources(session,0,NULL,1,&shell,0,NULL);
+    if (error!=ERROR_SUCCESS)
+    {
+        RecordUpgrade(L"RecoveryError",error);
+        RecordRecovery(RecoveryStep::RegistrationFailed);
+    }
+    else
+    {
+        RecordRecovery(RecoveryStep::RestartRequested);
         // Never force shutdown. Resume even after a partial shutdown.
-        RmShutdown(session,0,NULL);
-        RmRestart(session,0,NULL);
+        RecordUpgrade(L"ShutdownResult",RmShutdown(session,0,NULL));
+        RecordUpgrade(L"RestartResult",RmRestart(session,0,NULL));
     }
     RmEndSession(session);
 }
 
 static void CheckExplorerAttachment(bool rebootRequired)
 {
+    ULONGLONG started=GetTickCount64();
     TrayState state=WaitForTray();
-    if (state==TrayState::Ready) return;
-    // A live controller that never attached can leave the native taskbar
-    // answering WM_NULL even though the replacement menu does not work.
+    RecordUpgrade(L"WaitMs",(DWORD)(GetTickCount64()-started));
+    RecordUpgrade(L"InitialTray",(DWORD)state);
+    RecordUpgrade(L"FinalTray",(DWORD)state);
+    if (state==TrayState::Ready) return RecordRecovery(RecoveryStep::Healthy);
+    // A working Windows taskbar with a missing controller needs a controller
+    // launch, not an Explorer restart. A stalled tray is a separate failure.
     const bool pending=state==TrayState::Pending;
-    if (!pending || ControllerReady(0,true))
+    const bool controller=!pending || ControllerReady(0,true);
+    HWND desktop=GetShellWindow();
+    DWORD pid=0;
+    const bool shell=controller && desktop && GetWindowThreadProcessId(desktop,&pid) && IsExplorerShellRunning();
+    FILETIME created={},exited={},kernel={},user={};
+    bool known=false;
+    if (shell)
     {
-        HWND desktop=GetShellWindow();
-        DWORD pid=0;
-        if (desktop && GetWindowThreadProcessId(desktop,&pid) && IsExplorerShellRunning())
+        HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+        known=process && GetProcessTimes(process,&created,&exited,&kernel,&user);
+        if (!known) RecordUpgrade(L"RecoveryError",GetLastError());
+        if (process) CloseHandle(process);
+    }
+    const RecoveryStep action=ChooseRecovery(state,controller,shell,known);
+    RecordRecovery(action);
+    if (action==RecoveryStep::Asking)
+    {
+        wchar_t message[640]={};
+        Sprintf(message,_countof(message),L"%s\n\n%sAsk Windows to restart Explorer?\n\n"
+            L"Save any work in File Explorer first. Folder windows may close and the desktop may briefly disappear.",
+            pending?L"The taskbar responds but LegionShell has not connected.":L"The Windows taskbar is missing or not responding.",
+            rebootRequired?L"Windows still requires a reboot to finish this upgrade. ":L"");
+        const int consent=MessageBox(NULL,message,
+            L"LegionShell taskbar recovery",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND);
+        RecordUpgrade(L"RestartConsent",consent==IDYES?1:0);
+        if (consent!=IDYES)
         {
-            HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
-            FILETIME created={},exited={},kernel={},user={};
-            bool known=process && GetProcessTimes(process,&created,&exited,&kernel,&user);
-            if (process) CloseHandle(process);
-            if (known)
-            {
-                wchar_t message[640]={};
-                Sprintf(message,_countof(message),L"%s\n\n%sAsk Windows to restart Explorer?\n\n"
-                    L"Save any work in File Explorer first. Folder windows may close and the desktop may briefly disappear.",
-                    pending?L"The taskbar responds but LegionShell has not connected.":L"The Windows taskbar is missing or not responding.",
-                    rebootRequired?L"Windows still requires a reboot to finish this upgrade. ":L"");
-                if (MessageBox(NULL,message,
-                    L"LegionShell taskbar recovery",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND)!=IDYES)
-                    return;
-                RestartFailedTray(desktop,pid,created,pending);
-            }
+            RecordRecovery(RecoveryStep::Declined);
+            RecordUpgrade(L"FinalTray",(DWORD)ProbeTray());
+            return;
         }
+        RestartFailedTray(desktop,pid,created,pending);
+    }
+    if (action!=RecoveryStep::NoController)
+    {
         RestoreExplorerShellIfNeeded(true);
         state=WaitForTray();
+        RecordUpgrade(L"FinalTray",(DWORD)state);
     }
     if (state==TrayState::Ready) return;
     MessageBox(NULL,state==TrayState::Pending?
@@ -769,6 +846,13 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 			 ClassifyTray(true,false,true)==TrayState::Unresponsive &&
 			 ClassifyTray(true,true,false)==TrayState::Pending &&
 			 ClassifyTray(true,true,true)==TrayState::Ready &&
+			 ChooseRecovery(TrayState::Ready,true,true,true)==RecoveryStep::Healthy &&
+			 ChooseRecovery(TrayState::Missing,false,true,true)==RecoveryStep::Asking &&
+			 ChooseRecovery(TrayState::Unresponsive,false,true,true)==RecoveryStep::Asking &&
+			 ChooseRecovery(TrayState::Missing,true,false,false)==RecoveryStep::NoDesktop &&
+			 ChooseRecovery(TrayState::Unresponsive,true,true,false)==RecoveryStep::UnknownProcess &&
+			 ChooseRecovery(TrayState::Pending,true,true,true)==RecoveryStep::Asking &&
+			 ChooseRecovery(TrayState::Pending,false,true,true)==RecoveryStep::NoController &&
 			 AllowMenuRecovery(ERROR_SUCCESS,true,false) &&
 			 AllowMenuRecovery(ERROR_SUCCESS_REBOOT_REQUIRED,true,false) &&
 			 !AllowMenuRecovery(ERROR_INSTALL_USEREXIT,true,false) &&
@@ -778,7 +862,18 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	}
 
 	wchar_t cmdLine[2048];
-	if (wcsstr(lpCmdLine,L"%MSI%") || wcsstr(lpCmdLine,L"%msi%"))
+	// The updater passes exactly one private switch. Keep interactive shell
+	// recovery, Windows elevation and cancellation available. Never request a reboot.
+	if (_wcsicmp(lpCmdLine,L"--auto-update")==0)
+	{
+		if (!IsLegionShellAlreadyInstalled() || !IsExplorerShellRunning())
+		{
+			DeleteFileW(msiName);
+			return ERROR_INSTALL_USEREXIT;
+		}
+		Sprintf(cmdLine,_countof(cmdLine),L"msiexec.exe /i \"%s\" /passive /norestart",msiName);
+	}
+	else if (wcsstr(lpCmdLine,L"%MSI%") || wcsstr(lpCmdLine,L"%msi%"))
 	{
 		suppressMenuRecovery=true; // custom msiexec commands can remove or extract
 		SetEnvironmentVariable(L"MSI",msiName);
@@ -800,18 +895,30 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	// back, restore only the shell that was present before setup started.
 	const bool explorerWasRunning=IsExplorerShellRunning();
 	const DWORD controllerBefore=explorerWasRunning && !bQuiet?CurrentControllerPid():0;
-	const bool interactiveUpgrade=explorerWasRunning && !bQuiet &&
+	const bool traceUpgrade=!bQuiet && !suppressMenuRecovery &&
 		(controllerBefore!=0 || IsLegionShellAlreadyInstalled());
+	const bool interactiveUpgrade=explorerWasRunning && traceUpgrade;
+	if (traceUpgrade)
+	{
+		BeginUpgradeTrace();
+		if (!explorerWasRunning) RecordRecovery(RecoveryStep::NoShellAtLaunch);
+	}
 	// No Explorer shutdown before installation.
 	// start the installer
 	STARTUPINFO startupInfo={sizeof(startupInfo)};
 	PROCESS_INFORMATION processInfo;
 	memset(&processInfo,0,sizeof(processInfo));
 	BOOL ret=CreateProcess(NULL,cmdLine,NULL,NULL,TRUE,0,NULL,NULL,&startupInfo,&processInfo);
+	const DWORD launchError=ret?ERROR_SUCCESS:GetLastError();
 	if (extractType == ARM64)
 		Wow64RevertWow64FsRedirection(wow64FsRedirVal);
 	if (!ret)
 	{
+		if (traceUpgrade)
+		{
+			RecordUpgrade(L"LaunchError",launchError);
+			RecordRecovery(RecoveryStep::InstallerFailed);
+		}
 		DeleteFile(msiName);
 		// Even when msiexec fails to start, do not strand a previously
 		// running interactive Explorer desktop.
@@ -833,6 +940,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		WaitForSingleObject(processInfo.hProcess,INFINITE);
 		DWORD code;
 		GetExitCodeProcess(processInfo.hProcess,&code);
+		if (traceUpgrade) RecordUpgrade(L"MsiResult",code);
 		CloseHandle(processInfo.hProcess);
 		DeleteFile(msiName);
 
@@ -846,11 +954,15 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 		const bool successful=AllowMenuRecovery(code,interactiveUpgrade,suppressMenuRecovery);
 		const bool rolledBack=interactiveUpgrade && !suppressMenuRecovery && controllerBefore &&
 			code!=ERROR_SUCCESS && code!=ERROR_SUCCESS_REBOOT_REQUIRED && code!=ERROR_SUCCESS_REBOOT_INITIATED;
+		if (interactiveUpgrade && !successful)
+			RecordRecovery(code==ERROR_SUCCESS_REBOOT_INITIATED?RecoveryStep::RebootInitiated:RecoveryStep::InstallerFailed);
 		if (successful || rolledBack)
 		{
 			// A reboot-required result may legitimately leave the old controller
 			// running. On rollback, restore the old installation, not a new one.
-			if (!RestoreStartMenuAfterExplorerUpgrade(controllerBefore,successful && code==ERROR_SUCCESS))
+			const bool restored=RestoreStartMenuAfterExplorerUpgrade(controllerBefore,successful && code==ERROR_SUCCESS);
+			RecordUpgrade(L"Controller",restored?1:0);
+			if (!restored)
 				OutputDebugStringW(L"LegionShell setup: no responsive Start menu after bounded recovery; use StartMenu.exe or restart Windows.\n");
 			if (successful) CheckExplorerAttachment(code==ERROR_SUCCESS_REBOOT_REQUIRED);
 		}

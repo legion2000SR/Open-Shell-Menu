@@ -26,6 +26,16 @@ internal sealed class MonitorOptions
 
     internal bool Notify { get; private set; }
     internal Indicator[] Indicators { get; private set; } = Indicator.Defaults;
+    // Temporary worker demand. Keep the user's tray, history and widget choices intact.
+    internal MonitorOptions ForDashboard()
+    {
+        var copy = (MonitorOptions)MemberwiseClone();
+        copy.Indicators = (Indicator[])Indicators.Clone();
+        foreach (int i in new[] { 2, 3, 4, 8, 9 })
+            copy.Indicators[i] = Indicators[i] with { Live = true, Seconds = 1 };
+        return copy;
+    }
+
     public static MonitorOptions Load()
     {
         var result = new MonitorOptions();

@@ -164,7 +164,7 @@ enum TDownloadResult
 
 // Downloads a file
 // filename - returns the name of the downloaded file
-static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf, CString *pFilename, bool bAcceptCached, CProgressDlg *pProgress, TSettingsComponent component )
+static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf, CString *pFilename, bool bAcceptCached, CProgressDlg *pProgress, TSettingsComponent component, DWORD limit=256*1024*1024 )
 {
 	const wchar_t *compName=L"Open-Shell";
 	switch (component)
@@ -228,6 +228,11 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 						DWORD index=0;
 						if (!inet.queryInfo(hRequest,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&fileSize,&len,&index))
 							fileSize=0;
+						DWORD status=0;
+						len=sizeof(status);
+						index=0;
+						if (fileSize>limit || !inet.queryInfo(hRequest,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&status,&len,&index) || status!=200)
+							res=DOWNLOAD_FAIL;
 					}
 					else
 						res=DOWNLOAD_START;
@@ -277,9 +282,10 @@ static TDownloadResult DownloadFile( const wchar_t *url, std::vector<char> &buf,
 						}
 						if (dwSize==0)
 							break;
+						if (dwSize>limit-size) { res=DOWNLOAD_FAIL; break; }
 						size+=dwSize;
 						if (pProgress && fileSize)
-							pProgress->SetProgress(size*100/fileSize);
+							pProgress->SetProgress((int)((ULONGLONG)size*100/fileSize));
 					}
 					buf.resize(size);
 				}
@@ -702,6 +708,8 @@ void VersionData::Clear( void )
 	newVersion=0;
 	downloadUrl.Empty();
 	downloadSigner.Empty();
+	assetDigest.Empty();
+	assetBytes=0;
 	news.Empty();
 	updateLink="https://github.com/legion2000SR/Open-Shell-Menu/releases";
 	bNewVersion=bIgnoreVersion=false;
@@ -713,20 +721,22 @@ void VersionData::Swap( VersionData &data )
 	std::swap(newVersion,data.newVersion);
 	std::swap(downloadUrl,data.downloadUrl);
 	std::swap(downloadSigner,data.downloadSigner);
+	std::swap(assetDigest,data.assetDigest);
+	std::swap(assetBytes,data.assetBytes);
 	std::swap(news,data.news);
 	std::swap(updateLink,data.updateLink);
 	std::swap(bNewVersion,data.bNewVersion);
 	std::swap(bIgnoreVersion,data.bIgnoreVersion);
 }
 
-std::vector<char> DownloadUrl(const wchar_t* url)
+std::vector<char> DownloadUrl(const wchar_t* url, DWORD limit)
 {
 #ifdef UPDATE_LOG
 	LogToFile(UPDATE_LOG, L"URL: %s", url);
 #endif
 
 	std::vector<char> buffer;
-	TDownloadResult download = DownloadFile(url, buffer, nullptr, false, nullptr, COMPONENT_UPDATE);
+	TDownloadResult download = DownloadFile(url, buffer, nullptr, false, nullptr, COMPONENT_UPDATE,limit);
 
 #ifdef UPDATE_LOG
 	LogToFile(UPDATE_LOG, L"Download result: %d", download);
@@ -742,12 +752,15 @@ using namespace nlohmann;
 
 VersionData::TLoadResult VersionData::Load(bool official)
 {
-	Clear();
-
 	// Only releases deliberately published to the L2K fork are eligible.
 	// GitHub Actions artifacts and branches are never advertised as updates.
 	const wchar_t* feed=L"https://api.github.com/repos/legion2000SR/Open-Shell-Menu/releases";
-	auto buf=DownloadUrl(feed);
+	return ParseReleases(DownloadUrl(feed),official);
+}
+
+VersionData::TLoadResult VersionData::ParseReleases(const std::vector<char> &buf, bool official)
+{
+	Clear();
 	if (buf.empty())
 		return LOAD_ERROR;
 
@@ -758,7 +771,8 @@ VersionData::TLoadResult VersionData::Load(bool official)
 			return LOAD_BAD_FILE;
 
 		DWORD bestVersion=0;
-		std::string bestPublishedAt, bestUrl, bestTitle, bestBody, bestPage;
+		std::string bestPublishedAt, bestUrl, bestTitle, bestBody, bestPage, bestDigest;
+		DWORD bestBytes=0;
 		for (const auto& release : releases)
 		{
 			if (!release.is_object() || release.value("draft",false) ||
@@ -803,7 +817,8 @@ VersionData::TLoadResult VersionData::Load(bool official)
 			if (!release.contains("assets") || !release["assets"].is_array())
 				continue;
 
-			std::string assetUrl;
+			std::string assetUrl, digest;
+			DWORD bytes=0;
 			const std::string trustedPrefix=
 				"https://github.com/legion2000SR/Open-Shell-Menu/releases/download/";
 			for (const auto& asset : release["assets"])
@@ -820,7 +835,26 @@ VersionData::TLoadResult VersionData::Load(bool official)
 				if ((legionSetup || forkSetup || regularSetup) &&
 					url.rfind(trustedPrefix,0)==0)
 				{
+					if (!legionSetup)
+					{
+						if (assetUrl.empty()) assetUrl=url; // legacy manual download only
+						continue;
+					}
+					if (url!=trustedPrefix+canonical+"/"+name) continue;
 					assetUrl=url;
+					if (asset.contains("digest") && asset["digest"].is_string() &&
+						asset.contains("size") && asset["size"].is_number_unsigned())
+					{
+						const auto length=asset["size"].get<unsigned long long>();
+						const auto value=asset["digest"].get<std::string>();
+						if (length>0 && length<=256ULL*1024*1024 && value.size()==71 &&
+							value.compare(0,7,"sha256:")==0 &&
+							value.find_first_not_of("0123456789abcdefABCDEF",7)==std::string::npos)
+						{
+							digest=value.substr(7);
+							bytes=(DWORD)length;
+						}
+					}
 					break;
 				}
 			}
@@ -830,8 +864,12 @@ VersionData::TLoadResult VersionData::Load(bool official)
 			bestVersion=candidate;
 			bestPublishedAt=publishedAt;
 			bestUrl=assetUrl;
-			bestTitle=release.value("name",std::string());
-			bestBody=release.value("body",std::string());
+			bestDigest=digest;
+			bestBytes=bytes;
+			// A release with no title or notes can have null for either field.
+			// Neither is used to choose, validate or start a package.
+			bestTitle=release.contains("name") && release["name"].is_string() ? release["name"].get<std::string>() : std::string();
+			bestBody=release.contains("body") && release["body"].is_string() ? release["body"].get<std::string>() : std::string();
 			bestPage=release.value("html_url",std::string());
 		}
 
@@ -842,6 +880,8 @@ VersionData::TLoadResult VersionData::Load(bool official)
 
 		newVersion=bestVersion;
 		downloadUrl.Append(CA2T(bestUrl.c_str()));
+		assetDigest=CA2T(bestDigest.c_str());
+		assetBytes=bestBytes;
 		const std::string trustedPagePrefix=
 			"https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/";
 		if (bestPage.rfind(trustedPagePrefix,0)==0)
@@ -863,6 +903,48 @@ VersionData::TLoadResult VersionData::Load(bool official)
 	{
 		return LOAD_BAD_FILE;
 	}
+}
+
+bool VersionData::VerifyReleaseMetadata()
+{
+	// Exercise the production feed parser and callback handoff without network
+	// access. An ineligible newer asset must never inherit an older checksum.
+	auto release=[](int patch)
+	{
+		const auto tag="v0.0."+std::to_string(patch);
+		const auto name="LegionShell-"+tag+"-Windows-x64.exe";
+		const auto url="https://github.com/legion2000SR/Open-Shell-Menu/releases/download/"+tag+"/"+name;
+		json asset={{"name",name},{"browser_download_url",url},{"size",3},
+			{"digest","sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}};
+		return json{{"tag_name",tag},{"name",nullptr},{"body",nullptr},
+			{"published_at","2026-12-30T01:00:00Z"},{"assets",json::array({asset})}};
+	};
+	VersionData parsed, delivered;
+	auto parse=[&](const json &feed,bool stableOnly=false)
+	{
+		auto body=feed.dump();
+		if (parsed.ParseReleases(std::vector<char>(body.begin(),body.end()),stableOnly)!=LOAD_OK) return false;
+		delivered.Swap(parsed);
+		return true;
+	};
+	auto stable=release(20), beta=release(21), draft=release(22);
+	beta["prerelease"]=true;
+	draft["draft"]=true;
+	json feed=json::array({draft,stable,beta});
+	if (!parse(feed) || delivered.newVersion!=21 || delivered.assetBytes!=3 ||
+		delivered.assetDigest.GetLength()!=64 || !parse(feed,true) || delivered.newVersion!=20) return false;
+	auto &asset=feed[2]["assets"][0];
+	asset["size"]=268435457;
+	if (!parse(feed) || delivered.newVersion!=21 || delivered.assetBytes || !delivered.assetDigest.IsEmpty()) return false;
+	asset["size"]=3;
+	asset["digest"]=nullptr;
+	if (!parse(feed) || delivered.newVersion!=21 || delivered.assetBytes || !delivered.assetDigest.IsEmpty()) return false;
+	asset["digest"]="sha256:"+std::string(64,'z');
+	if (!parse(feed) || delivered.assetBytes || !delivered.assetDigest.IsEmpty()) return false;
+	asset["browser_download_url"]=stable["assets"][0]["browser_download_url"];
+	if (!parse(feed) || delivered.newVersion!=20) return false;
+	return parse(json::array()) && !delivered.newVersion && delivered.downloadUrl.IsEmpty() &&
+		delivered.assetDigest.IsEmpty() && !delivered.assetBytes;
 }
 
 struct DownloadFileParams

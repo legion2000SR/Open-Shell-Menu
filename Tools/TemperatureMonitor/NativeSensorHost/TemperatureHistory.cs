@@ -115,6 +115,7 @@ internal sealed class TemperatureHistory
 
     internal static bool Verify()
     {
+        if (!PerformanceDashboard.Verify()) return false;
         var live = new TemperatureHistory(true, 61);
         for (int i = 0; i < 80; ++i) live.Record(i * 1000, 0.015f, 2, 1000);
         if (live.Snapshot(79000, 60000).Length != 61 ||

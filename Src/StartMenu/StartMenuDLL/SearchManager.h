@@ -220,13 +220,15 @@ private:
 	// The menu thread owns the handles. Grow only for overlapping searches.
 	HANDLE m_SearchThreads[4];
 	unsigned m_WorkerCount=0;
+	DWORD m_SpareIdleMs=30000;
 	bool EnsureSearchWorker( void );
 	static bool VerifyWorkerLifetime( void );
 	volatile long m_SearchThreadCount;
 	DWORD m_MainThreadId;
 
 	void LoadItemRanks( void );
-	void SearchThread( void );
+	void SearchThread( bool spare );
+	static DWORD CALLBACK SpareSearchThread( void *param );
 	static DWORD CALLBACK StaticSearchThread( void *param );
 
 	static bool CmpRankTime( const CSearchManager::ItemRank &rank1, const CSearchManager::ItemRank &rank2 );

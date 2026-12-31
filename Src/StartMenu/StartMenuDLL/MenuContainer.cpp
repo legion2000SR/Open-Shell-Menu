@@ -3163,7 +3163,7 @@ void CMenuContainer::InitWindowInternal( bool bDontShrink, const POINT &corner, 
 		// On a short display keep controls reachable if wide rows would hide the panel.
 		if (!m_WidgetHeight && m_WidgetSizes)
 		{
-			m_WidgetSizes&=0x555555u; // Drop Wide bits only, keeping Compact readings.
+			m_WidgetSizes&=0x555555u; // Collapse wide rows to standard and large rows to compact.
 			m_WidgetHeight=HardwareWidgets::Layout(m_Widgets->mask,m_WidgetOrder,m_WidgetSizes).Height(s_Skin.Dpi,available);
 		}
 		menuPadding[0].top+=m_WidgetHeight;
@@ -6616,8 +6616,14 @@ LRESULT CMenuContainer::OnMouseMove( UINT uMsg, WPARAM wParam, LPARAM lParam, BO
 			return 0;
 		}
 		POINT pt={(short)LOWORD(lParam),(short)HIWORD(lParam)};
-		if (!m_WidgetDragging && abs(pt.x-m_WidgetStart.x)<GetSystemMetrics(SM_CXDRAG) &&
-			abs(pt.y-m_WidgetStart.y)<GetSystemMetrics(SM_CYDRAG)) return 0;
+		if (!m_WidgetDragging)
+		{
+			using MetricsForDpi=int (WINAPI *)(int,UINT);
+			static auto metrics=reinterpret_cast<MetricsForDpi>(GetProcAddress(GetModuleHandle(L"user32.dll"),"GetSystemMetricsForDpi"));
+			auto threshold=[&](int index) { return metrics?metrics(index,s_Skin.Dpi):GetSystemMetrics(index); };
+			if (abs(pt.x-m_WidgetStart.x)<threshold(SM_CXDRAG) &&
+				abs(pt.y-m_WidgetStart.y)<threshold(SM_CYDRAG)) return 0;
+		}
 		m_WidgetDragging=true;
 		if (HardwareWidgets::Count(m_Widgets->mask)<2 || IsSettingLocked(L"WidgetOrder") || IsSettingForcedDefault(L"WidgetOrder"))
 		{
@@ -6982,14 +6988,19 @@ void CMenuContainer::ShowWidgetMenu(int id,POINT pt)
 	auto locked=[](const wchar_t *name) { return IsSettingLocked(name) || IsSettingForcedDefault(name); };
 	HMENU popup=CreatePopupMenu();
 	if (!popup) return;
-	enum { Graph=1, Colour, Remove, SizeBase=10 };
+	enum { Graph=1, Colour, Remove, SizeBase=10, Grid=20, Dense, Focus };
 	AppendMenu(popup,MF_STRING,Graph,L"View &history");
 	AppendMenu(popup,MF_SEPARATOR,0,NULL);
 	UINT sizeFlags=MF_STRING|(locked(L"WidgetSizes")?MF_GRAYED:0);
 	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Compact,L"&Compact");
 	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Standard,L"&Standard");
 	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Wide,L"&Full width");
-	CheckMenuRadioItem(popup,SizeBase,SizeBase+2,SizeBase+HardwareWidgets::SizeOf(m_WidgetSizes,id),MF_BYCOMMAND);
+	AppendMenu(popup,sizeFlags,SizeBase+HardwareWidgets::Large,L"&Large graph");
+	AppendMenu(popup,MF_SEPARATOR,0,NULL);
+	AppendMenu(popup,sizeFlags,Grid,L"Layout: two columns");
+	AppendMenu(popup,sizeFlags,Dense,L"Layout: compact grid");
+	AppendMenu(popup,sizeFlags,Focus,L"Layout: spotlight this widget");
+	CheckMenuRadioItem(popup,SizeBase,SizeBase+3,SizeBase+HardwareWidgets::SizeOf(m_WidgetSizes,id),MF_BYCOMMAND);
 	AppendMenu(popup,MF_SEPARATOR,0,NULL);
 	AppendMenu(popup,MF_STRING|(locked(colorKey)?MF_GRAYED:0),Colour,L"Change c&olour...");
 	AppendMenu(popup,MF_STRING|(locked(key)?MF_GRAYED:0),Remove,L"&Remove widget");
@@ -7025,7 +7036,21 @@ void CMenuContainer::ShowWidgetMenu(int id,POINT pt)
 		if (!SaveWidgetValue(key,0)) { MessageBeep(MB_ICONWARNING); return; }
 		m_Widgets->mask&=~(1u<<id);
 	}
-	else if (cmd>=SizeBase && cmd<=SizeBase+2)
+	else if (cmd>=Grid && cmd<=Focus)
+	{
+		// Apply only to visible widgets and retain disabled tile preferences.
+		DWORD sizes=(DWORD)GetSettingInt(L"WidgetSizes");
+		for (int i=0;i<12;i++)
+			if (m_Widgets->mask&(1u<<i))
+			{
+				DWORD size=cmd==Grid?HardwareWidgets::Standard:
+					(cmd==Focus && i==id)?HardwareWidgets::Large:HardwareWidgets::Compact;
+				sizes=(sizes&~(3u<<(2*i)))|(size<<(2*i));
+			}
+		if (!SaveWidgetValue(L"WidgetSizes",sizes)) { MessageBeep(MB_ICONWARNING); return; }
+		m_WidgetSizes=sizes;
+	}
+	else if (cmd>=SizeBase && cmd<=SizeBase+3)
 	{
 		DWORD sizes=((DWORD)GetSettingInt(L"WidgetSizes")&~(3u<<(2*id)))|((DWORD)(cmd-SizeBase)<<(2*id));
 		if (!SaveWidgetValue(L"WidgetSizes",sizes)) { MessageBeep(MB_ICONWARNING); return; }
@@ -8043,6 +8068,8 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 	GetTaskbarPosition(s_TaskBar,NULL,&initialMonitor,NULL);
 
 	int dpi=CItemManager::GetDPI(true);
+	if (bAllPrograms && g_ProgramsButton && ::IsWindow(g_ProgramsButton))
+		initialMonitor=MonitorFromWindow(g_ProgramsButton,MONITOR_DEFAULTTONEAREST);
 	if (!CItemManager::GetDPIOverride() && GetWinVersion()>=WIN_VER_WIN81)
 	{
 		HMODULE shModule=GetModuleHandle(L"Shcore.dll");
@@ -8053,7 +8080,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 			if (GetDpiForMonitor)
 			{
 				UINT dpiX, dpiY;
-				if (SUCCEEDED(GetDpiForMonitor(initialMonitor,0,&dpiX,&dpiY)))
+				if (SUCCEEDED(GetDpiForMonitor(initialMonitor,0,&dpiX,&dpiY)) && dpiY>=72 && dpiY<=768)
 					dpi=dpiY;
 			}
 		}
@@ -8959,13 +8986,13 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 	if (!bAllPrograms)
 	{
 		HardwareWidgets::Frame frame;
-		if (HardwareWidgets::Read(frame))
+		// Avoid opening the shared section when all widgets are off.
+		const DWORD enabledWidgets=EnabledWidgetMask();
+		if (enabledWidgets && HardwareWidgets::Read(frame))
 		{
 			pStartMenu->m_WidgetOrder.Parse(GetSettingString(L"WidgetOrder"));
 			pStartMenu->m_WidgetSizes=GetSettingInt(L"WidgetSizes");
-			for (int id=0;id<12;id++)
-				if ((frame.mask&(1u<<id)) && !GetSettingBool(HardwareWidgets::Key(id)))
-					frame.mask&=~(1u<<id);
+			frame.mask&=enabledWidgets;
 			if (frame.mask)
 				pStartMenu->m_Widgets.reset(new HardwareWidgets::Frame(frame));
 		}
@@ -9065,8 +9092,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 		s_TooltipBalloon.SendMessage(TTM_TRACKACTIVATE,TRUE,(LPARAM)&tool);
 		pStartMenu->SetTimer(TIMER_BALLOON_HIDE,10000);
 	}
-	DllCheckForNewVersion();
-
+	// The controller watchdog owns scheduled checks, outside the menu paint path.
 	return pStartMenu->m_hWnd;
 }
 

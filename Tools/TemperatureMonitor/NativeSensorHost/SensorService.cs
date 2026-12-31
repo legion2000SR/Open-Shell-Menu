@@ -3,9 +3,10 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
 using LibreHardwareMonitor.Hardware;
+using Entry = SystemInformationForm.Entry;
 
 // Session 0 has no UI and never reads the SYSTEM profile's tray settings.
-// Connected trays supply demand. Only a one-byte sensor mask is accepted.
+// Connected trays supply demand. Each request is a sensor mask or a fixed inventory command.
 internal sealed class SensorService : ServiceBase
 {
     private readonly CancellationTokenSource lifetime = new();
@@ -16,6 +17,7 @@ internal sealed class SensorService : ServiceBase
     private SensorSnapshot? cached;
     private int cachedMask;
     private long cachedAt;
+    private (List<Entry>? Rows, long At) memoryCache, boardCache;
     private Task? listener;
 
     public SensorService()
@@ -112,8 +114,17 @@ internal sealed class SensorService : ServiceBase
                     // The slowest tray refresh is 30 seconds. A disconnected
                     // tray ends the read immediately, even on process death.
                     deadline.CancelAfter(45000);
-                    if (await pipe.ReadAsync(request, deadline.Token) != 1 || !Indicator.ValidRequest(request[0]))
+                    if (await pipe.ReadAsync(request, deadline.Token) != 1) return;
+                    if (request[0] is HardwareReadings.Request or HardwareReadings.SplitRequest)
+                    {
+                        bool split = request[0] == HardwareReadings.SplitRequest;
+                        var memory = Inventory(true, stop);
+                        if (split) await SendInventory(pipe, memory, deadline.Token);
+                        var board = Inventory(false, stop);
+                        await SendInventory(pipe, split ? board : memory.Concat(board).Take(128).ToList(), deadline.Token);
                         return;
+                    }
+                    if (!Indicator.ValidRequest(request[0])) return;
                     SensorSnapshot sample;
                     lock (hardware)
                     {
@@ -127,6 +138,27 @@ internal sealed class SensorService : ServiceBase
             }
             catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
         }
+    }
+
+    // The live tray owns the session. Release its lock before any pipe I/O.
+    private List<Entry> Inventory(bool memory, CancellationToken stop)
+    {
+        lock (hardware)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (computer == null) throw new IOException("No active hardware session.");
+            ref var cache = ref (memory ? ref memoryCache : ref boardCache);
+            if (cache.Rows == null || Environment.TickCount64 - cache.At >= 15000)
+                cache = (HardwareReadings.Read(computer, memory), Environment.TickCount64);
+            return cache.Rows;
+        }
+    }
+
+    private static async Task SendInventory(NamedPipeServerStream pipe, List<Entry> rows, CancellationToken token)
+    {
+        byte[] data = HardwareReadings.Encode(rows);
+        await pipe.WriteAsync(BitConverter.GetBytes(data.Length), token);
+        await pipe.WriteAsync(data, token);
     }
 
     private SensorSnapshot Sample(int mask)
@@ -166,6 +198,7 @@ internal sealed class SensorService : ServiceBase
         try { computer?.Close(); } catch { }
         computer = null;
         activeGroups = 0;
+        memoryCache = boardCache = default;
         cached = null;
         cachedMask = 0;
         cachedAt = 0;

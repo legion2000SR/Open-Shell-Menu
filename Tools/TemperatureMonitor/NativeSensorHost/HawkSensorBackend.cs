@@ -1,5 +1,7 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Reflection.PortableExecutable;
+using BlackSharp.Hardware.Memory.Access;
 using BlackSharp.Driver.Devices;
 using LibreHardwareMonitor.Hardware;
 using LibreHardwareMonitor.KernelDriver;
@@ -7,13 +9,28 @@ using LibreHardwareMonitor.KernelDriver;
 // All hardware sessions, including the service and legacy diagnostic modes,
 // select HAWK explicitly. Computer.Close releases the upstream driver on
 // the last local session; its default lifecycle stops/deletes the driver
-// when no clients remain. No driver is opened for inventory or RAM/network.
+// when no clients remain. Basic inventory and RAM/network utilisation need no driver.
 internal static class HawkSensorBackend
 {
     internal static void Open(Computer computer)
     {
         HardwareDriver.Kind = HardwareDriverKind.Hawk;
         computer.Open();
+    }
+
+    // The pinned LHM package keeps the session factory internal. Bind its
+    // existing memory transport only. Never open a second driver or switch
+    // providers if the factory is absent or the session has closed.
+    private static readonly PropertyInfo? Session = typeof(HardwareDriver).GetProperty(
+        "Instance", BindingFlags.Static | BindingFlags.NonPublic);
+    private static readonly MethodInfo? MemoryFactory = Session?.PropertyType.GetMethod("CreateMemory", Type.EmptyTypes);
+    internal static bool MemoryBindingAvailable => MemoryFactory?.ReturnType == typeof(IMemoryHardwareAccess);
+
+    internal static IMemorySMBusTransport? MemoryBus(Computer computer)
+    {
+        if (!computer.IsOpen || !computer.IsMemoryEnabled || HardwareDriver.Kind != HardwareDriverKind.Hawk ||
+            !MemoryBindingAvailable || Session?.GetValue(null) is not { } driver) return null;
+        return (MemoryFactory!.Invoke(driver, null) as IMemoryHardwareAccess)?.SMBus;
     }
 
     // Exercise the published host's actual session path without requiring

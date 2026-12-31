@@ -156,7 +156,7 @@ internal sealed class SystemInformationForm : Form
     private static readonly string[] ProbeCategories =
     {
         "Windows", "Processor", "Graphics", "Motherboard", "Motherboard",
-        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics", "Graphics"
+        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics", "Graphics", "Memory", "Memory"
     };
 
     internal SystemInformationForm()
@@ -505,6 +505,7 @@ internal sealed class SystemInformationForm : Form
 
         // Show useful information instantly, without waiting for WMI.
         var entries = CollectBaseline();
+        entries.AddRange(HardwareReadings.Upgrade());
         RenderEntries(entries);
         status.Text = "System overview ready. Reading hardware details...";
         try
@@ -515,7 +516,7 @@ internal sealed class SystemInformationForm : Form
             // Native CPU and DXGI inventory is usually quick. Prioritise
             // detailed processor/graphics information while other isolated
             // providers complete independently.
-            var remaining = new[] { 10, 11, 1, 2, 12, 9, 13, 3, 4, 5, 0, 6, 7, 8 }
+            var remaining = new[] { 10, 11, 1, 2, 12, 9, 13, 3, 4, 5, 15, 14, 0, 6, 7, 8 }
                 .Select(index => ProbeWithLimitAsync(index, concurrency, token))
                 .ToList();
 
@@ -705,6 +706,67 @@ internal sealed class SystemInformationForm : Form
         return output;
     }
 
+    private static void AddFirmwareMemory(List<Entry> rows)
+    {
+        int index = 0;
+        foreach (var device in new LibreHardwareMonitor.Hardware.SMBios().MemoryDevices ?? [])
+        {
+            if (index == 256) break;
+            if (device.Size == 0) continue;
+            ++index;
+            string suffix = index == 1 ? "" : $" ({index})";
+            void Add(string label, string? value)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                    rows.Add(new("Memory", label + suffix, value.Trim(), "DMI:" + index));
+            }
+            Add("Slot", device.DeviceLocator);
+            Add("Bank", device.BankLocator);
+            Add("Manufacturer", device.ManufacturerName);
+            Add("Module", device.PartNumber);
+            // LibreHardwareMonitor has already expanded Type 17's extended
+            // size. A modern 32 GiB module is reported as 32768 MiB.
+            Add("Capacity", device.Size == 0xffff ? "Unknown" : FormatBytes((ulong)device.Size << 20));
+            Add("Memory technology", MemoryType((uint)device.Type));
+            Add("Rated speed (MT/s, reported)", Positive(device.Speed));
+            Add("Configured speed (MT/s, reported)", Positive(device.ConfiguredSpeed));
+            Add("Configured voltage", Voltage(device.ConfiguredVoltage));
+        }
+    }
+
+    // Keep one complete list. Slot labels, repeated part numbers and bus
+    // discovery order cannot reliably pair records across different providers.
+    private static void ChooseMemoryInventory(List<Entry> rows)
+    {
+        int Count(string prefix) => rows.Where(e => e.Category == "Memory" &&
+            e.DeviceGroup?.StartsWith(prefix, StringComparison.Ordinal) == true)
+            .Select(e => e.DeviceGroup).Distinct().Count();
+        int windows = Count("RAM:"), firmware = Count("DMI:");
+        if (windows + firmware == 0) return;
+        bool useFirmware = firmware > windows;
+        string hide = useFirmware ? "RAM:" : "DMI:";
+        rows.RemoveAll(e => e.Category == "Memory" && e.DeviceGroup?.StartsWith(hide, StringComparison.Ordinal) == true);
+        rows.Insert(rows.FindIndex(e => e.Category == "Memory"), new("Memory", "Installed modules",
+            useFirmware ? $"{firmware} (firmware)" : $"{windows} (Windows)"));
+    }
+
+    private static bool VerifyMemoryInventory()
+    {
+        var rows = new List<Entry>
+        {
+            new("Memory", "Module", "Same model", "RAM:1"),
+            new("Memory", "Module", "Same model", "DMI:1"),
+            new("Memory", "Module (2)", "Same model", "DMI:2"),
+            new("Memory", "SPD timings", "Unavailable")
+        };
+        var fallback = BuildDisplayedEntries(rows);
+        rows.Add(new("Memory", "Module (2)", "Same model", "RAM:2"));
+        var complete = BuildDisplayedEntries(rows);
+        return fallback.Count == 4 && fallback[0].Value == "2 (firmware)" &&
+            complete.Count == 4 && complete[0].Value == "2 (Windows)" &&
+            complete.Any(e => e.Property == "SPD timings") && !complete.Any(e => e.DeviceGroup == "DMI:1");
+    }
+
     private static void FormatProcessorEntries(List<Entry> rows)
     {
         bool hasModel = rows.Any(e => e.Category == "Processor" && e.Property == "Model" &&
@@ -742,6 +804,7 @@ internal sealed class SystemInformationForm : Form
     {
         var displayed = MergeGraphicsEntries(entries);
         FormatProcessorEntries(displayed);
+        ChooseMemoryInventory(displayed);
         foreach (var mapping in new[]
         {
             ("Processor", "Model", "Processor"),
@@ -791,7 +854,7 @@ internal sealed class SystemInformationForm : Form
             overview.Count(e => e.Property == "Motherboard") == 1 &&
             !overview.Any(e => e.Property == "Driver version") &&
             BuildDisplayedEntries(sample).Count == sample.Count + 5 &&
-            VerifyProcessorDisplay() && VerifyDetailedGraphics() && HardwareInformationNative.Verify();
+            HardwareReadings.Verify() && VerifyMemoryInventory() && VerifyProcessorDisplay() && VerifyDetailedGraphics() && HardwareInformationNative.Verify();
     }
 
     private static bool VerifyProcessorDisplay()
@@ -994,15 +1057,16 @@ internal sealed class SystemInformationForm : Form
                 return new() { ProbeUnavailable(index, "Unavailable (could not launch WMI worker)") };
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(ProbeTimeoutSeconds));
+            int deadlineSeconds = index == 14 ? 8 : ProbeTimeoutSeconds;
+            timeout.CancelAfter(TimeSpan.FromSeconds(deadlineSeconds));
             try
             {
                 await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                TemperatureDiagnostics.Log($"System information probe {index} exceeded {ProbeTimeoutSeconds}s; stopping worker.");
-                return new() { ProbeUnavailable(index, $"Timed out after {ProbeTimeoutSeconds}s") };
+                TemperatureDiagnostics.Log($"System information probe {index} exceeded {deadlineSeconds}s; stopping worker.");
+                return new() { ProbeUnavailable(index, $"Timed out after {deadlineSeconds}s") };
             }
 
             token.ThrowIfCancellationRequested();
@@ -1011,8 +1075,8 @@ internal sealed class SystemInformationForm : Form
 
             string json = await File.ReadAllTextAsync(outputPath, token).ConfigureAwait(false);
             var parsed = JsonSerializer.Deserialize<List<Entry>>(json);
-            // NVIDIA is optional; no matching driver/card is not an inventory error.
-            return parsed is { Count: > 0 } || ((index is 12 or 13) && parsed != null)
+            // NVIDIA and the firmware slot inventory are optional.
+            return parsed is { Count: > 0 } || ((index is 12 or 13 or 15) && parsed != null)
                 ? parsed!
                 : new() { ProbeUnavailable(index, "Unavailable (no hardware data reported)") };
         }
@@ -1101,6 +1165,11 @@ internal sealed class SystemInformationForm : Form
         var vendor = await ProbeChildAsync(12, CancellationToken.None);
         if (vendor.Count != 0 && !vendor.All(e => e.Property == "Physical framebuffer (NVAPI)" &&
             e.DeviceGroup?.StartsWith("NVAPI:", StringComparison.Ordinal) == true)) return false;
+        // A VM may have no populated Type 17 records. A worker error, a
+        // timeout or rows escaping the firmware group must still fail CI.
+        var firmware = await ProbeChildAsync(15, CancellationToken.None);
+        if (!firmware.All(e => e.Category == "Memory" &&
+            e.DeviceGroup?.StartsWith("DMI:", StringComparison.Ordinal) == true)) return false;
         // Separate detailed worker must also survive a missing driver.
         var details = await ProbeChildAsync(13, CancellationToken.None);
         return details.Count == 0 || details.All(e => e.DeviceGroup?.StartsWith("NVDETAIL:", StringComparison.Ordinal) == true);
@@ -1259,6 +1328,13 @@ internal sealed class SystemInformationForm : Form
             case 12:
                 rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory());
                 break;
+            case 15:
+                // Independent of WMI, the optional sensor service and the SPD bus.
+                AddFirmwareMemory(rows);
+                break;
+            case 14:
+                rows.AddRange(HardwareReadings.Snapshot());
+                break;
             case 13:
                 rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory(detailed: true));
                 break;
@@ -1341,8 +1417,8 @@ internal sealed class SystemInformationForm : Form
             {
                 using (item)
                 {
-                    if (++device > 32) break;
-                    string? group = graphics ? "WMI:" + device : null;
+                    if (++device > (category == "Memory" ? 256 : 32)) break;
+                    string? group = graphics ? "WMI:" + device : category == "Memory" ? "RAM:" + device : null;
                     string? instance = graphics ? Convert.ToString(ReadProperty(item, "PNPDeviceID"), CultureInfo.InvariantCulture) : null;
                     string? key = graphics ? HardwareInformationNative.PciKey(instance) : null;
                     string suffix = !graphics && device > 1 ? " (" + device + ")" : "";
