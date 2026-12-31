@@ -60,7 +60,9 @@ struct VersionData
 	};
 
 	TLoadResult Load(bool official);
+	static bool VerifyReleaseMetadata();
 private:
+	TLoadResult ParseReleases(const std::vector<char> &buf, bool official);
 	void operator=( const VersionData& );
 };
 

@@ -257,7 +257,7 @@ jobs:
             }
             throw "Packaged sensor host did not open System Information on the first click (exit code $($menuCheck.ExitCode))"
           }
-          Write-Host "TRAY MENU VERIFIED: both icons expose System Information and clicking opens the viewer"
+          Write-Host "TRAY MENU VERIFIED: System Information click and live dashboard open, minimise, restore and close"
           # Verify the System Information Overview includes every GPU, not
           # just the first one returned by Win32_VideoController.
           $gpuOverview = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-gpus' -Wait -PassThru
@@ -613,7 +613,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: menu-comparison
-          path: ${{ runner.temp }}/menu-comparison.csv
+          path: |
+            ${{ runner.temp }}/menu-comparison.csv
+            ${{ runner.temp }}/editor-comparison.csv
           if-no-files-found: error
 
       - name: Verify final setup bootstrapper extracts x64 MSI
@@ -664,7 +666,7 @@ jobs:
           # and must never be exercised on shared CI runners.
           $restartCheck = Start-Process -FilePath $setup[0].Path -ArgumentList @('--verify-explorer-preflight', '/qn') -Wait -PassThru
           if ($restartCheck.ExitCode -ne 0) { throw "LegionShell installer Restart Manager preflight is unavailable" }
-          Write-Host "EXPLORER PREFLIGHT VERIFIED: safe Restart Manager session opens and closes without stopping Explorer"
+          Write-Host "EXPLORER PREFLIGHT AND RECOVERY DECISIONS VERIFIED WITHOUT STOPPING EXPLORER"
 
       # Use the exact test installer from master build 349, independent of public releases.
       - name: Restore legacy upgrade fixture
@@ -880,7 +882,7 @@ jobs:
           Write-Host "EXPLORER RECOVERY IDENTITY VERIFIED"
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
-          Write-Host "NATIVE SEARCH MATCHING AND WORKER LIFETIME VERIFIED"
+          Write-Host "NATIVE SEARCH, SPARE WORKER EXPIRY AND PRIMARY WAKEUP VERIFIED"
           $iconCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-icon-optimisation' -Wait -PassThru
           if ($iconCheck.ExitCode -ne 0) { throw "Native icon cache/queue regression failed" }
           Write-Host "NATIVE ICON CACHE, RETIRED BITMAP CLEANUP AND QUEUE VERIFIED"
@@ -893,7 +895,7 @@ jobs:
           Write-Host "ADAPTIVE TASKBAR RENDER POLICY VERIFIED"
           $renderCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-menu-rendering' -Wait -PassThru
           if ($renderCheck.ExitCode -ne 0) { throw "Menu paint range regression failed" }
-          Write-Host "MENU PAINT RANGE VERIFIED"
+          Write-Host "MENU PAINT RANGE AND WIDGET SETTINGS BINDINGS VERIFIED"
 
           # Invoke the *installed* program, not the staging-area copy. This
           # exercises Show Window + System Information clicks on an STA thread
@@ -920,7 +922,7 @@ jobs:
           $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(12))
           $svc.Dispose()
           Invoke-SensorCommand '--verify-sensor-service'
-          Write-Host 'LIVE SENSOR RECONNECTION AND DRIVER RETRY POLICY VERIFIED'
+          Write-Host 'HAWK INVENTORY CHANNEL, SERVICE RECONNECTION AND DRIVER RETRY VERIFIED'
           Invoke-SensorCommand '--uninstall-sensor-service'
           Write-Host 'SENSOR SERVICE INSTALL, DEMAND START, IDLE STOP, RESTART AND REMOVAL VERIFIED'
 

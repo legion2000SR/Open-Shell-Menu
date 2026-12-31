@@ -156,12 +156,17 @@ internal sealed class PerformanceDashboard : Form
             live.Indicators.Skip(2).Any(d => d.Widget || d.Enabled) ||
             live.Indicators.Count(d => d.Live) != 5) return false;
         var upper = new Rectangle(-300, -1080, 1920, 1040);
-        if (!upper.Contains(Fit(upper, new Size(800, 600)))) return false;
+        var left = new Rectangle(-1920, 25, 1920, 1030);
+        if (Fit(upper, new Size(800, 600)) != new Rectangle(260, -860, 800, 600) ||
+            Fit(left, new Size(4000, 2000)) != left ||
+            !left.Contains(Fit(left, new Size(1200, 850)))) return false;
         using var view = new PerformanceDashboard();
         var values = new float?[Indicator.Defaults.Length];
         values[2] = 37; values[4] = 58; values[8] = 3; values[9] = 0;
         for (int n = 0; n <= 310; n++)
             view.Record(n * 1000L, SensorSnapshot.Unavailable with { Metrics = values });
+        // The same display callback can run more than once for a single sample.
+        view.Record(310000, view.previous!);
         using var bitmap = new Bitmap(view.Width, view.Height);
         view.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
         return view.samples.Count == 301 && view.last.Gpu == null && view.last.Up == 0;

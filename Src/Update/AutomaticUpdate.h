@@ -120,6 +120,7 @@ namespace AutomaticUpdate
 	// Offline regression. No download, launch, settings change or elevation.
 	static bool Verify()
 	{
+		if (!VersionData::VerifyReleaseMetadata()) return false;
 		VersionData data;
 		data.bValid=data.bNewVersion=true;
 		data.newVersion=21;

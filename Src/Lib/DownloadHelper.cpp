@@ -752,12 +752,15 @@ using namespace nlohmann;
 
 VersionData::TLoadResult VersionData::Load(bool official)
 {
-	Clear();
-
 	// Only releases deliberately published to the L2K fork are eligible.
 	// GitHub Actions artifacts and branches are never advertised as updates.
 	const wchar_t* feed=L"https://api.github.com/repos/legion2000SR/Open-Shell-Menu/releases";
-	auto buf=DownloadUrl(feed);
+	return ParseReleases(DownloadUrl(feed),official);
+}
+
+VersionData::TLoadResult VersionData::ParseReleases(const std::vector<char> &buf, bool official)
+{
+	Clear();
 	if (buf.empty())
 		return LOAD_ERROR;
 
@@ -863,8 +866,10 @@ VersionData::TLoadResult VersionData::Load(bool official)
 			bestUrl=assetUrl;
 			bestDigest=digest;
 			bestBytes=bytes;
-			bestTitle=release.value("name",std::string());
-			bestBody=release.value("body",std::string());
+			// A release with no title or notes can have null for either field.
+			// Neither is used to choose, validate or start a package.
+			bestTitle=release.contains("name") && release["name"].is_string() ? release["name"].get<std::string>() : std::string();
+			bestBody=release.contains("body") && release["body"].is_string() ? release["body"].get<std::string>() : std::string();
 			bestPage=release.value("html_url",std::string());
 		}
 
@@ -898,6 +903,48 @@ VersionData::TLoadResult VersionData::Load(bool official)
 	{
 		return LOAD_BAD_FILE;
 	}
+}
+
+bool VersionData::VerifyReleaseMetadata()
+{
+	// Exercise the production feed parser and callback handoff without network
+	// access. An ineligible newer asset must never inherit an older checksum.
+	auto release=[](int patch)
+	{
+		const auto tag="v0.0."+std::to_string(patch);
+		const auto name="LegionShell-"+tag+"-Windows-x64.exe";
+		const auto url="https://github.com/legion2000SR/Open-Shell-Menu/releases/download/"+tag+"/"+name;
+		json asset={{"name",name},{"browser_download_url",url},{"size",3},
+			{"digest","sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}};
+		return json{{"tag_name",tag},{"name",nullptr},{"body",nullptr},
+			{"published_at","2026-12-30T01:00:00Z"},{"assets",json::array({asset})}};
+	};
+	VersionData parsed, delivered;
+	auto parse=[&](const json &feed,bool stableOnly=false)
+	{
+		auto body=feed.dump();
+		if (parsed.ParseReleases(std::vector<char>(body.begin(),body.end()),stableOnly)!=LOAD_OK) return false;
+		delivered.Swap(parsed);
+		return true;
+	};
+	auto stable=release(20), beta=release(21), draft=release(22);
+	beta["prerelease"]=true;
+	draft["draft"]=true;
+	json feed=json::array({draft,stable,beta});
+	if (!parse(feed) || delivered.newVersion!=21 || delivered.assetBytes!=3 ||
+		delivered.assetDigest.GetLength()!=64 || !parse(feed,true) || delivered.newVersion!=20) return false;
+	auto &asset=feed[2]["assets"][0];
+	asset["size"]=268435457;
+	if (!parse(feed) || delivered.newVersion!=21 || delivered.assetBytes || !delivered.assetDigest.IsEmpty()) return false;
+	asset["size"]=3;
+	asset["digest"]=nullptr;
+	if (!parse(feed) || delivered.newVersion!=21 || delivered.assetBytes || !delivered.assetDigest.IsEmpty()) return false;
+	asset["digest"]="sha256:"+std::string(64,'z');
+	if (!parse(feed) || delivered.assetBytes || !delivered.assetDigest.IsEmpty()) return false;
+	asset["browser_download_url"]=stable["assets"][0]["browser_download_url"];
+	if (!parse(feed) || delivered.newVersion!=20) return false;
+	return parse(json::array()) && !delivered.newVersion && delivered.downloadUrl.IsEmpty() &&
+		delivered.assetDigest.IsEmpty() && !delivered.assetBytes;
 }
 
 struct DownloadFileParams

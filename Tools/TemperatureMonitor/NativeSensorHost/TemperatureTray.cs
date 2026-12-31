@@ -992,6 +992,33 @@ internal sealed partial class TemperatureTray : ApplicationContext
         menu.Close();
         Application.DoEvents();
 
+        // The fixture owns no sensor thread. Invoke the real command and check
+        // the worker demand signal, including single-instance restore and release.
+        var openDashboard = MenuCommands.Single(item => item.Text == "Live dashboard...");
+        var original = settings;
+        try
+        {
+            settings = new MonitorOptions();
+            openDashboard.PerformClick();
+            Application.DoEvents();
+            if (!dashboardActive || dashboard is not { Visible: true } live ||
+                !Screen.FromPoint(Cursor.Position).WorkingArea.Contains(live.Bounds)) return false;
+            live.WindowState = FormWindowState.Minimized;
+            Application.DoEvents();
+            if (dashboardActive) return false;
+            openDashboard.PerformClick();
+            Application.DoEvents();
+            if (!dashboardActive || dashboard != live || live.WindowState != FormWindowState.Normal) return false;
+            live.Close();
+            Application.DoEvents();
+            if (dashboardActive || dashboard != null || !live.IsDisposed) return false;
+        }
+        finally
+        {
+            dashboard?.Close();
+            settings = original;
+        }
+
         var history = MenuCommands.Single(item => item.Text == "Temperature History...");
         if (CenterHistoryBounds(new Rectangle(0, 0, 3440, 1400), new Size(776, 479)) !=
             new Rectangle(1332, 460, 776, 479)) return false;

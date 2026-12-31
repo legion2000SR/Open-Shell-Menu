@@ -69,22 +69,44 @@ foreach ($label in $names) {
     Write-Host ('BENCH {0} exportMedianMs={1:F2} exportMaxMs={2:F2} medianCpuMs={3:F2}' -f $label,$data[7].ExportMs,$data[-1].ExportMs,$cpu[7])
 }
 $rows | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\menu-comparison.csv"
-foreach ($label in $names) {
-    $exe = $targets[$label]
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    $proc = Start-Process $exe.FullName -ArgumentList '-testsettings' -WorkingDirectory $exe.DirectoryName -PassThru
-    try {
-        do { Start-Sleep -Milliseconds 10; $proc.Refresh() } until ($proc.HasExited -or $proc.MainWindowHandle -ne 0 -or $timer.ElapsedMilliseconds -gt 12000)
-        if ($proc.HasExited -or $proc.MainWindowHandle -eq 0) { Write-Warning "No settings window for $label"; continue }
-        $timer.Stop()
-        Start-Sleep -Seconds 3
-        $proc.Refresh()
-        $start = $proc.TotalProcessorTime
-        Start-Sleep -Seconds 5
-        $proc.Refresh()
-        Write-Host ('EDITOR {0} visibleMs={1} privateMiB={2:F2} workingMiB={3:F2} threads={4} cpu5sMs={5:F2}' -f $label,$timer.ElapsedMilliseconds,($proc.PrivateMemorySize64/1MB),($proc.WorkingSet64/1MB),$proc.Threads.Count,($proc.TotalProcessorTime-$start).TotalMilliseconds)
-    } finally {
-        if (!$proc.HasExited) { $null=$proc.CloseMainWindow(); if (!$proc.WaitForExit(3000)) { $proc.Kill() } }
-        $proc.Dispose()
+# Upstream v4.4.198 compiles out -testsettings in BUILD_SETUP. Passing it
+# there would follow normal shell startup. Restrict this isolated editor
+# measurement to versions that implement the switch in the shipped binary.
+$editors = @('Beta20','Candidate')
+$editorRows = foreach ($round in 0..3) {
+    foreach ($n in 0..1) {
+        $label = $editors[($n+$round)%2]
+        $exe = $targets[$label]
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $proc = Start-Process $exe.FullName -ArgumentList '-testsettings' -WorkingDirectory $exe.DirectoryName -PassThru
+        try {
+            do { Start-Sleep -Milliseconds 10; $proc.Refresh() } until ($proc.HasExited -or $proc.MainWindowHandle -ne 0 -or $timer.ElapsedMilliseconds -gt 12000)
+            if ($proc.HasExited -or $proc.MainWindowHandle -eq 0) { throw "No settings window for $label" }
+            $timer.Stop()
+            if ($round -eq 0) { continue } # warm both editors before sampling either
+            Start-Sleep -Seconds 3
+            $proc.Refresh()
+            $start = $proc.TotalProcessorTime
+            Start-Sleep -Seconds 5
+            $proc.Refresh()
+            if ($proc.HasExited -or $proc.MainWindowHandle -eq 0) { throw "Settings window closed during sampling for $label" }
+            [pscustomobject]@{
+                Build=$label; Round=$round; VisibleMs=$timer.Elapsed.TotalMilliseconds
+                PrivateMiB=$proc.PrivateMemorySize64/1MB; WorkingMiB=$proc.WorkingSet64/1MB
+                Threads=$proc.Threads.Count; Cpu5sMs=($proc.TotalProcessorTime-$start).TotalMilliseconds
+            }
+        } finally {
+            if (!$proc.HasExited) { $null=$proc.CloseMainWindow(); if (!$proc.WaitForExit(3000)) { $proc.Kill(); $proc.WaitForExit() } }
+            $proc.Dispose()
+        }
     }
+}
+$editorRows | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\editor-comparison.csv"
+foreach ($label in $editors) {
+    $data = @($editorRows | Where-Object Build -eq $label)
+    if ($data.Count -ne 3) { throw "Incomplete editor measurements for $label" }
+    $median = foreach ($field in @('VisibleMs','PrivateMiB','WorkingMiB','Threads','Cpu5sMs')) {
+        ($data.$field | Sort-Object)[1]
+    }
+    Write-Host ('EDITOR {0} n=3 medianVisibleMs={1:F2} privateMiB={2:F2} workingMiB={3:F2} threads={4} cpu5sMs={5:F2}' -f $label,$median[0],$median[1],$median[2],$median[3],$median[4])
 }

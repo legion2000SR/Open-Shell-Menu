@@ -69,7 +69,7 @@ internal sealed class SensorServiceClient : IDisposable
     {
         using var timeout = new CancellationTokenSource(6500);
         using var channel = Connect(timeout.Token, start: false);
-        channel.WriteByte(HardwareReadings.Request);
+        channel.WriteAsync(new byte[] { HardwareReadings.Request }, timeout.Token).AsTask().GetAwaiter().GetResult();
         var length = new byte[4];
         channel.ReadExactlyAsync(length, timeout.Token).AsTask().GetAwaiter().GetResult();
         int size = BitConverter.ToInt32(length);
@@ -136,10 +136,21 @@ internal sealed class SensorServiceClient : IDisposable
             client.TryRead(0, default, out _)) return false;
         using var service = new ServiceController(SensorServiceSetup.Name);
         if (service.Status != ServiceControllerStatus.Stopped) return false;
+        // Inventory must not start the service by itself, even on an elevated runner.
+        try { ReadInventory(); return false; }
+        catch (IOException) { }
+        service.Refresh();
+        if (service.Status != ServiceControllerStatus.Stopped) return false;
         // Break a live connection and keep the same client through fallback
         // and demand restart. This command runs on an isolated Windows runner.
         if (!client.TryRead(1, default, out _) || !client.TryRead(129, default, out var expanded) ||
             expanded.Metrics?.Length != Indicator.Defaults.Length) return false;
+        // Allow an empty snapshot on virtual machines. The verified service
+        // must respond on its second pipe and keep the first channel usable.
+        var snapshot = ReadInventory();
+        var cached = ReadInventory();
+        if (!cached.SequenceEqual(snapshot) || !client.TryRead(129, default, out var resumed) ||
+            resumed.Metrics?.Length != Indicator.Defaults.Length) return false;
         service.Refresh();
         service.Stop();
         service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));

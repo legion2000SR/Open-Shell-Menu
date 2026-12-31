@@ -642,7 +642,7 @@ void CSearchManager::SearchThread( bool spare )
 		}
 		InterlockedDecrement(&m_SearchThreadCount);
 		// Exit has priority over queued work during Explorer teardown.
-		if (WaitForMultipleObjects(2,events,FALSE,spare?30000:INFINITE)!=WAIT_OBJECT_0+1)
+		if (WaitForMultipleObjects(2,events,FALSE,spare?m_SpareIdleMs:INFINITE)!=WAIT_OBJECT_0+1)
 			break;
 		InterlockedIncrement(&m_SearchThreadCount);
 		{
@@ -1529,7 +1529,18 @@ bool CSearchManager::VerifyWorkerLifetime( void )
 		if (manager.m_bRanksLoaded || !manager.m_ItemRanks.empty()) return false;
 		manager.BeginSearch(CString());
 		if (manager.m_bRanksLoaded || manager.m_WorkerCount || manager.m_SearchEvent || manager.m_ExitEvent) return false;
+		// Only the local fixture uses a shortened idle deadline.
+		manager.m_SpareIdleMs=40;
 		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1) return false;
+		// Simulate a busy primary so the normal allocator creates a spare.
+		InterlockedIncrement(&manager.m_SearchThreadCount);
+		bool added=manager.EnsureSearchWorker();
+		InterlockedDecrement(&manager.m_SearchThreadCount);
+		if (!added || manager.m_WorkerCount!=2 ||
+			WaitForSingleObject(manager.m_SearchThreads[1],5000)!=WAIT_OBJECT_0 ||
+			WaitForSingleObject(manager.m_SearchThreads[0],0)!=WAIT_TIMEOUT) return false;
+		// Reap the expired handle, then make sure the primary still wakes up.
+		if (!manager.EnsureSearchWorker() || manager.m_WorkerCount!=1 || manager.m_SearchThreads[1]) return false;
 		// An empty test request completes without filesystem access.
 		int id;
 		{

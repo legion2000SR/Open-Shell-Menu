@@ -26,6 +26,8 @@ internal static class HardwareReadings
             Add("Controller", "Start menu controller", n => n == 1 ? "Ready" : "Not ready");
             Add("InitialTray", "Taskbar after setup", Tray);
             Add("WaitMs", "Initial taskbar wait", n => $"{n:N0} ms");
+            Add("RecoveryStep", "Taskbar recovery", Recovery);
+            Add("RecoveryError", "Recovery error");
             Add("RestartConsent", "Explorer restart", n => n == 1 ? "Accepted" : "Declined");
             Add("ShutdownResult", "Explorer shutdown result");
             Add("RestartResult", "Explorer restart result");
@@ -34,6 +36,18 @@ internal static class HardwareReadings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         return rows;
     }
+
+    private static string Recovery(int step) => step switch
+    {
+        0 => "Ready without a restart", 1 => "Controller unavailable while the taskbar responded",
+        2 => "No Explorer desktop could be verified", 3 => "Could not verify Explorer start time",
+        4 => "Awaiting confirmation", 5 => "Restart declined", 6 => "Explorer changed during confirmation",
+        7 => "Taskbar recovered during confirmation", 8 => "Taskbar responding again, menu pending",
+        9 => "Could not start Restart Manager", 10 => "Restart Manager could not register Explorer",
+        11 => "Requested a graceful Explorer restart", 12 => "No verified Explorer shell at setup launch",
+        13 => "Installation failed or was cancelled", 14 => "Windows initiated a reboot",
+        _ => "Unknown recovery step"
+    };
 
     private static string Tray(int state) => state switch
     {
@@ -175,13 +189,19 @@ internal static class HardwareReadings
     {
         if (bytes.Length is < 2 or > MaxBytes) throw new InvalidDataException();
         var entries = JsonSerializer.Deserialize<List<Entry>>(bytes) ?? throw new InvalidDataException();
-        if (entries.Count > 128 || entries.Any(e => e.Category is not ("Memory" or "Motherboard") ||
+        if (entries.Count > 128 || entries.Any(e => e == null || e.Category is not ("Memory" or "Motherboard") ||
             string.IsNullOrEmpty(e.Property) || string.IsNullOrEmpty(e.Value))) throw new InvalidDataException();
         return entries;
     }
 
     internal static bool Verify()
     {
+        foreach (var invalid in new byte[][] { "[null]"u8.ToArray(), new byte[MaxBytes + 1],
+            Encode(new() { new("Windows", "Unexpected", "value") }) })
+        {
+            try { Decode(invalid); return false; }
+            catch (InvalidDataException) { }
+        }
         var rows = Decode(Encode(new()
         {
             Format(true, 1, SensorType.Timing, "CAS", 22, 14)!,
@@ -191,6 +211,8 @@ internal static class HardwareReadings
             rows[0].Value.EndsWith("14 ns") && rows[1].Value == "730 RPM" &&
             Format(true, 1, SensorType.Clock, "RAM", 22, 3000) == null &&
             Format(false, 0, SensorType.Temperature, "System", 0, float.NaN) == null &&
-            Tray(1) == "Unresponsive" && Tray(2) != Tray(3);
+            Tray(1) == "Unresponsive" && Tray(2) != Tray(3) &&
+            Enumerable.Range(0, 15).Select(Recovery).Distinct().Count() == 15 &&
+            Recovery(1).Contains("Controller") && Recovery(11).Contains("graceful");
     }
 }

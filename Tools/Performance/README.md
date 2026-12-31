@@ -26,7 +26,13 @@ The tool emits a JSON summary and CSV process samples. The JSON includes median/
 4. Compare private-memory growth across repeated opens and extended idle periods.
 5. Reject or revise any change with regressions in correctness, memory or p95 latency; a single impressive microbenchmark is insufficient.
 
-CI only parses the PowerShell benchmark script and builds the Windows software. It does not simulate an interactive Explorer desktop or publish an invented latency score.
+## Windows runner comparison
+
+On the desktop performance PR, [Compare-DesktopBuilds.ps1](Compare-DesktopBuilds.ps1) verifies and extracts upstream Open-Shell 4.4.198, LegionShell beta 0.0.20 and the candidate on one disposable Windows runner. Each build gets a warm-up followed by 15 interleaved runs of the settings export command. The workflow records elapsed and process CPU times in the menu comparison CSV.
+
+The packaged upstream executable omits the isolated settings editor command. Only the two LegionShell builds run this second test. Each gets a warm-up and three launches in alternating order. The editor comparison CSV contains time until a window appears, private memory, working set, threads and CPU time over five seconds after three seconds of settling. The workflow reports the median of each column.
+
+Both CSVs are available in the **menu-comparison** artifact. Compare builds within the same run. Neither test measures the click-to-visible Start delay, desktop-wide idle resource use or a physical multi-monitor configuration. Use the interactive procedure above for those checks.
 
 
 ## Upstream comparison protocol

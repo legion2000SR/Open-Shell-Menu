@@ -8987,9 +8987,7 @@ HWND CMenuContainer::ToggleStartMenu( int taskbarId, bool bKeyboard, bool bAllPr
 	{
 		HardwareWidgets::Frame frame;
 		// Avoid opening the shared section when all widgets are off.
-		DWORD enabledWidgets=0;
-		for (int id=0;id<12;++id)
-			if (GetSettingBool(HardwareWidgets::Key(id))) enabledWidgets|=1u<<id;
+		const DWORD enabledWidgets=EnabledWidgetMask();
 		if (enabledWidgets && HardwareWidgets::Read(frame))
 		{
 			pStartMenu->m_WidgetOrder.Parse(GetSettingString(L"WidgetOrder"));

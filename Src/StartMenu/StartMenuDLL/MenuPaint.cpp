@@ -3221,7 +3221,7 @@ public:
 
 STARTMENUAPI bool DllVerifyMenuRendering( void )
 {
-	if (!MenuPaintRange::Verify() || !HardwareWidgets::Verify()) return false;
+	if (!MenuPaintRange::Verify() || !HardwareWidgets::Verify() || !VerifyWidgetBindings()) return false;
 	HardwareWidgets::Frame frame={};
 	frame.mask=0xfff;
 	frame.sequence=2;

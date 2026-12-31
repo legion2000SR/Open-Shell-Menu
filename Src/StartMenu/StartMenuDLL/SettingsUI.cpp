@@ -5059,6 +5059,67 @@ CSetting g_Settings[]={
 {NULL}
 };
 
+namespace
+{
+	// g_Settings has static storage. Keep pointers to its entries, never their
+	// values, so Apply, policy reloads and the widget menu take effect immediately.
+	struct WidgetBindings
+	{
+		const CSetting *items[12]={};
+		const CSetting *monitor=NULL;
+
+		explicit WidgetBindings(const CSetting *table)
+		{
+			for (const CSetting *p=table;p->name;++p)
+			{
+				if (p->type!=CSetting::TYPE_BOOL) continue;
+				if (wcscmp(p->name,L"EnableTemperatureMonitor")==0) monitor=p;
+				if (wcsncmp(p->name,L"Widget",6)!=0) continue;
+				for (int i=0;i<12;++i)
+					if (wcscmp(p->name,HardwareWidgets::Key(i))==0) { items[i]=p; break; }
+			}
+		}
+
+		DWORD Mask() const
+		{
+			if (!monitor || !GetSettingBool(*monitor)) return 0;
+			DWORD result=0;
+			for (int i=0;i<12;++i)
+				if (items[i] && GetSettingBool(*items[i])) result|=1u<<i;
+			return result;
+		}
+	};
+}
+
+DWORD EnabledWidgetMask()
+{
+	CSettingsLockRead lock;
+	static const WidgetBindings bindings(g_Settings);
+	return bindings.Mask();
+}
+
+bool VerifyWidgetBindings()
+{
+	WidgetBindings actual(g_Settings);
+	if (!actual.monitor) return false;
+	for (auto entry:actual.items) if (!entry) return false;
+	// Interleaved colours and reordered entries must not affect the bit positions.
+	CSetting example[]={
+		{L"WidgetDrive",CSetting::TYPE_BOOL},
+		{L"WidgetCpuColor",CSetting::TYPE_COLOR},
+		{L"EnableTemperatureMonitor",CSetting::TYPE_BOOL},
+		{L"WidgetCpu",CSetting::TYPE_BOOL},
+		{NULL}
+	};
+	WidgetBindings bindings(example);
+	for (int i=0;i<4;++i) example[i].value=CComVariant(1);
+	if (bindings.Mask()!=0x801) return false;
+	example[0].value=CComVariant(0);
+	if (bindings.Mask()!=1) return false;
+	example[2].value=CComVariant(0);
+	return !bindings.Mask();
+}
+
 void UpgradeSettings( bool bShared )
 {
 	if (bShared) return;
