@@ -762,7 +762,12 @@ internal sealed class SystemInformationForm : Form
         var fallback = BuildDisplayedEntries(rows);
         rows.Add(new("Memory", "Module (2)", "Same model", "RAM:2"));
         var complete = BuildDisplayedEntries(rows);
-        return fallback.Count == 4 && fallback[0].Value == "2 (firmware)" &&
+        rows.Add(new("Memory", "Active CL", "32 cycles", ActiveMemoryTimings.Group));
+        var withTimings = BuildDisplayedEntries(rows);
+        return ActiveMemoryTimings.Verify() && withTimings.Count == 5 &&
+            withTimings[0].Property == "Active CL" && withTimings[1].Property == "Installed modules" &&
+            withTimings.Any(e => e.Property == "SPD timings") &&
+            fallback.Count == 4 && fallback[0].Value == "2 (firmware)" &&
             complete.Count == 4 && complete[0].Value == "2 (Windows)" &&
             complete.Any(e => e.Property == "SPD timings") && !complete.Any(e => e.DeviceGroup == "DMI:1");
     }
@@ -805,6 +810,15 @@ internal sealed class SystemInformationForm : Form
         var displayed = MergeGraphicsEntries(entries);
         FormatProcessorEntries(displayed);
         ChooseMemoryInventory(displayed);
+        // Probes finish in arbitrary order. Keep the live cycle values above
+        // the module list and SPD specifications on every refresh.
+        var active = displayed.FindAll(e => e.Category == "Memory" && e.DeviceGroup == ActiveMemoryTimings.Group);
+        if (active.Count != 0)
+        {
+            int first = displayed.FindIndex(e => e.Category == "Memory");
+            displayed.RemoveAll(e => e.Category == "Memory" && e.DeviceGroup == ActiveMemoryTimings.Group);
+            displayed.InsertRange(first, active);
+        }
         foreach (var mapping in new[]
         {
             ("Processor", "Model", "Processor"),
@@ -1075,8 +1089,8 @@ internal sealed class SystemInformationForm : Form
 
             string json = await File.ReadAllTextAsync(outputPath, token).ConfigureAwait(false);
             var parsed = JsonSerializer.Deserialize<List<Entry>>(json);
-            // NVIDIA and the firmware slot inventory are optional.
-            return parsed is { Count: > 0 } || ((index is 12 or 13 or 15) && parsed != null)
+            // NVIDIA is optional. The memory worker always reports availability.
+            return parsed is { Count: > 0 } || ((index is 12 or 13) && parsed != null)
                 ? parsed!
                 : new() { ProbeUnavailable(index, "Unavailable (no hardware data reported)") };
         }
@@ -1165,11 +1179,12 @@ internal sealed class SystemInformationForm : Form
         var vendor = await ProbeChildAsync(12, CancellationToken.None);
         if (vendor.Count != 0 && !vendor.All(e => e.Property == "Physical framebuffer (NVAPI)" &&
             e.DeviceGroup?.StartsWith("NVAPI:", StringComparison.Ordinal) == true)) return false;
-        // A VM may have no populated Type 17 records. A worker error, a
-        // timeout or rows escaping the firmware group must still fail CI.
+        // A VM may have no Type 17 records or live timing source, but the
+        // worker must still return an explicit availability row.
         var firmware = await ProbeChildAsync(15, CancellationToken.None);
-        if (!firmware.All(e => e.Category == "Memory" &&
-            e.DeviceGroup?.StartsWith("DMI:", StringComparison.Ordinal) == true)) return false;
+        if (!firmware.Any(e => e.DeviceGroup == ActiveMemoryTimings.Group && e.Property == "Active timings") ||
+            !firmware.All(e => e.Category == "Memory" && (e.DeviceGroup == ActiveMemoryTimings.Group ||
+                e.DeviceGroup?.StartsWith("DMI:", StringComparison.Ordinal) == true))) return false;
         // Separate detailed worker must also survive a missing driver.
         var details = await ProbeChildAsync(13, CancellationToken.None);
         return details.Count == 0 || details.All(e => e.DeviceGroup?.StartsWith("NVDETAIL:", StringComparison.Ordinal) == true);
@@ -1331,6 +1346,7 @@ internal sealed class SystemInformationForm : Form
             case 15:
                 // Independent of WMI, the optional sensor service and the SPD bus.
                 AddFirmwareMemory(rows);
+                rows.AddRange(ActiveMemoryTimings.Snapshot());
                 break;
             case 14:
                 rows.AddRange(HardwareReadings.Snapshot());
