@@ -226,7 +226,8 @@ private:
 	DWORD m_MainThreadId;
 
 	void LoadItemRanks( void );
-	void SearchThread( void );
+	void SearchThread( bool spare );
+	static DWORD CALLBACK SpareSearchThread( void *param );
 	static DWORD CALLBACK StaticSearchThread( void *param );
 
 	static bool CmpRankTime( const CSearchManager::ItemRank &rank1, const CSearchManager::ItemRank &rank2 );

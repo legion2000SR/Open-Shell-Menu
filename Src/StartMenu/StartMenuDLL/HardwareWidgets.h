@@ -86,12 +86,12 @@ inline int Count( DWORD mask )
 	return count;
 }
 
-enum TileSize { Standard, Compact, Wide };
+enum TileSize { Standard, Compact, Wide, Large };
 
 inline TileSize SizeOf(DWORD sizes,int id)
 {
 	unsigned int size=(sizes>>(2*id))&3;
-	return size<=Wide?(TileSize)size:Standard;
+	return static_cast<TileSize>(size);
 }
 
 // A publication can change only its timestamp or hidden readings. Retain
@@ -156,11 +156,11 @@ struct Layout
 		for (int slot=0;slot<count;)
 		{
 			TileSize size=SizeOf(sizes,ids[slot]);
-			bool pair=size!=Wide && slot+1<count && SizeOf(sizes,ids[slot+1])!=Wide;
+			bool pair=size<Wide && slot+1<count && SizeOf(sizes,ids[slot+1])<Wide;
 			bool compact=size==Compact && (!pair || SizeOf(sizes,ids[slot+1])==Compact);
 			row[slot++]=rows;
 			if (pair) row[slot++]=rows;
-			units[rows+1]=units[rows]+(compact?36:52);
+			units[rows+1]=units[rows]+(size==Large?80:compact?36:52);
 			rows++;
 		}
 	}
@@ -237,6 +237,9 @@ inline bool Verify()
 			right.Tile(pair,0,dpi).bottom!=tall || right.Tile(pair,1,dpi).bottom!=compactBottom ||
 			left.Hit(pair,dpi,POINT{20,compactBottom})!=-1 || right.Hit(pair,dpi,POINT{20,compactBottom})!=0) return false;
 	}
+	Layout hero(7,order,Large);
+	if (hero.rows!=2 || hero.Height(96,900)!=132 || hero.Tile(area,0,96).right!=area.right ||
+		hero.Hit(area,96,POINT{170,30})!=0) return false;
 	Layout mixed(15,order,Compact|(Compact<<2)|(Wide<<4));
 	if (mixed.rows!=3 || mixed.Height(96,900)!=140 || mixed.Tile(area,2,96).right!=222) return false;
 	Frame current={};

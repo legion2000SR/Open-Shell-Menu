@@ -670,6 +670,21 @@ jobs:
             Src/Setup/Final/LegionShellSetup*.exe
           archive: false
 
+      - name: Compare desktop builds
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/desktop-performance-021'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          ./Tools/Performance/Compare-DesktopBuilds.ps1 -Candidate 'Src/Setup/Final/LegionShellSetup*.exe'
+
+      - name: Upload comparison samples
+        if: github.event_name == 'pull_request' && github.head_ref == 'feature/desktop-performance-021'
+        uses: actions/upload-artifact@v7
+        with:
+          name: menu-comparison
+          path: ${{ runner.temp }}/menu-comparison.csv
+          if-no-files-found: error
+
       - name: Verify final setup bootstrapper extracts x64 MSI
         shell: pwsh
         run: |

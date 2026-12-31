@@ -4310,6 +4310,7 @@ private:
 		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Standard");
 		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Compact");
 		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Full width");
+		SendDlgItemMessage(IDC_WIDGET_SIZE,CB_ADDSTRING,0,(LPARAM)L"Large graph");
 		return TRUE;
 	}
 	LRESULT OnDestroy(UINT,WPARAM,LPARAM,BOOL& handled)
@@ -4397,7 +4398,7 @@ private:
 	LRESULT OnTileSize(WORD,WORD,HWND,BOOL&)
 	{
 		int id=SelectedId(), size=(int)SendDlgItemMessage(IDC_WIDGET_SIZE,CB_GETCURSEL);
-		if (id<0 || size<0 || size>2) return 0;
+		if (id<0 || size<0 || size>3) return 0;
 		int sizes=GetSettingInt(L"WidgetSizes");
 		Stage(L"WidgetSizes",CComVariant((sizes&~(3<<(2*id)))|(size<<(2*id))));
 		return 0;

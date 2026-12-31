@@ -2547,7 +2547,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
 	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
 	int count=HardwareWidgets::Count(frame.mask);
-	if (!count || area.right<=area.left || area.bottom<=area.top) return;
+	if (!count || area.right<=area.left || area.bottom<=area.top || !RectVisible(dc,&area)) return;
 	int saved=SaveDC(dc);
 	if (!saved) return;
 	IntersectClipRect(dc,area.left,area.top,area.right,area.bottom);
@@ -2557,10 +2557,11 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	if (!order) { initial.Parse(L""); order=&initial; }
 	HardwareWidgets::Layout layout(frame.mask,fixedOrder?*fixedOrder:*order,sizes);
 	int pad=MulDiv(4,dpi,96);
+	RECT tiles[12];
 	int height=area.bottom-area.top;
 	for (int n=0;n<count;n++)
 	{
-		RECT bounds=layout.Tile(area,n,dpi);
+		RECT bounds=tiles[n]=layout.Tile(area,n,dpi);
 		if (bounds.bottom-bounds.top+pad<height) height=bounds.bottom-bounds.top+pad;
 	}
 	int fontSize=MulDiv(12,dpi,96);
@@ -2576,7 +2577,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	{
 		int i=order?order->ids[pos]:pos;
 		if (!(frame.mask&(1u<<i))) continue;
-		RECT tile=layout.Tile(area,slot,dpi);
+		RECT tile=tiles[slot];
 		int top=tile.top;
 		bool dropping=slot++==dropSlot;
 		// A widget-only repaint must not format or draw unrelated tiles.
