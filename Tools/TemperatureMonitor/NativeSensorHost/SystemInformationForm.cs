@@ -156,7 +156,7 @@ internal sealed class SystemInformationForm : Form
     private static readonly string[] ProbeCategories =
     {
         "Windows", "Processor", "Graphics", "Motherboard", "Motherboard",
-        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics", "Graphics"
+        "Memory", "Storage", "Storage", "Network", "Overview", "Processor", "Graphics", "Graphics", "Graphics", "Memory"
     };
 
     internal SystemInformationForm()
@@ -505,6 +505,7 @@ internal sealed class SystemInformationForm : Form
 
         // Show useful information instantly, without waiting for WMI.
         var entries = CollectBaseline();
+        entries.AddRange(HardwareReadings.Upgrade());
         RenderEntries(entries);
         status.Text = "System overview ready. Reading hardware details...";
         try
@@ -515,7 +516,7 @@ internal sealed class SystemInformationForm : Form
             // Native CPU and DXGI inventory is usually quick. Prioritise
             // detailed processor/graphics information while other isolated
             // providers complete independently.
-            var remaining = new[] { 10, 11, 1, 2, 12, 9, 13, 3, 4, 5, 0, 6, 7, 8 }
+            var remaining = new[] { 10, 11, 1, 2, 12, 9, 13, 3, 4, 5, 14, 0, 6, 7, 8 }
                 .Select(index => ProbeWithLimitAsync(index, concurrency, token))
                 .ToList();
 
@@ -791,7 +792,7 @@ internal sealed class SystemInformationForm : Form
             overview.Count(e => e.Property == "Motherboard") == 1 &&
             !overview.Any(e => e.Property == "Driver version") &&
             BuildDisplayedEntries(sample).Count == sample.Count + 5 &&
-            VerifyProcessorDisplay() && VerifyDetailedGraphics() && HardwareInformationNative.Verify();
+            HardwareReadings.Verify() && VerifyProcessorDisplay() && VerifyDetailedGraphics() && HardwareInformationNative.Verify();
     }
 
     private static bool VerifyProcessorDisplay()
@@ -1258,6 +1259,9 @@ internal sealed class SystemInformationForm : Form
                 break;
             case 12:
                 rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory());
+                break;
+            case 14:
+                rows.AddRange(HardwareReadings.Snapshot());
                 break;
             case 13:
                 rows.AddRange(HardwareInformationNative.CollectNvidiaGraphicsMemory(detailed: true));

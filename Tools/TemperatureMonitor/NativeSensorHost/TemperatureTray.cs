@@ -42,6 +42,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private EventWaitHandle? systemInfoShowEvent;
     private RegisteredWaitHandle? systemInfoShowWait;
     private TemperatureHistoryForm? historyWindow;
+    private PerformanceDashboard? dashboard;
+    private volatile bool dashboardActive;
     private readonly List<(EventWaitHandle Signal, RegisteredWaitHandle Wait)> widgetRequests = new();
 
     private void RegisterWidgetHistory()
@@ -328,6 +330,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             new ToolStripMenuItem("LegionShell Settings", null, (_, _) => OpenSettings()),
             new ToolStripMenuItem("System Information...", null, (_, _) => ShowHardwareWindow()),
             new ToolStripMenuItem("Temperature History...", null, (_, _) => ShowTemperatureHistory()),
+            new ToolStripMenuItem("Live dashboard...", null, (_, _) => ShowDashboard()),
             new ToolStripMenuItem("Performance History...", null, (_, _) => ShowTemperatureHistory(1)),
             new ToolStripMenuItem("Network activity...", null, (_, _) => ShowTemperatureHistory(4)),
             CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
@@ -802,6 +805,32 @@ internal sealed partial class TemperatureTray : ApplicationContext
         if (active == historyPollingDemand) return;
         historyPollingDemand = active;
         settingsChanged.Set(); // interrupt even the longest adaptive wait
+    }
+
+    private void ShowDashboard()
+    {
+        if (exiting || !settings.Enabled) return;
+        if (dashboard == null || dashboard.IsDisposed)
+        {
+            dashboard = new PerformanceDashboard();
+            void DemandChanged(object? sender, EventArgs e)
+            {
+                if (exiting) return;
+                bool active = dashboard is { IsDisposed: false, Visible: true } view &&
+                    view.WindowState != FormWindowState.Minimized;
+                if (dashboardActive == active) return;
+                dashboardActive = active;
+                settingsChanged.Set();
+            }
+            dashboard.VisibleChanged += DemandChanged;
+            dashboard.Resize += DemandChanged;
+            dashboard.FormClosed += (_, _) =>
+            {
+                dashboard = null;
+                DemandChanged(null, EventArgs.Empty);
+            };
+        }
+        dashboard.PresentAt(Cursor.Position);
     }
 
     private void ShowTemperatureHistory(int group = 0)
@@ -1478,6 +1507,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         var polling = new AdaptiveTemperaturePolling();
         var sampler = new IndicatorSampler();
         bool previousGaming = false;
+        MonitorOptions? overlay = null, overlaySource = null;
         using var widgets = new WidgetFeed();
         WaitHandle[] waits = { stop.Token.WaitHandle, settingsChanged };
 
@@ -1500,6 +1530,17 @@ internal sealed partial class TemperatureTray : ApplicationContext
             while (!stop.IsCancellationRequested)
             {
                 var options = settings;
+                bool live = dashboardActive && options.Enabled;
+                if (live)
+                {
+                    if (!ReferenceEquals(overlaySource, options))
+                    {
+                        overlaySource = options;
+                        overlay = options.ForDashboard();
+                    }
+                    options = overlay!;
+                }
+                else overlay = overlaySource = null;
                 if (Interlocked.Exchange(ref resetBackendRequested, 0) != 0)
                 {
                     service.Reset();
@@ -1515,7 +1556,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     sampler.Reset();
                 }
 
-                bool historyDemand = historyPollingDemand;
+                bool historyDemand = historyPollingDemand || live;
                 bool gaming = options.GamingLowResource && !options.Notify && !historyDemand &&
                     IndicatorSampler.HasGamingMetrics(options.Indicators) && FullscreenActivity.IsActive();
                 if (gaming != previousGaming) { sampler.Reset(); previousGaming = gaming; }
@@ -1854,8 +1895,10 @@ internal sealed partial class TemperatureTray : ApplicationContext
         elevateReaderItem.Visible = !isElevated;
         elevateReaderItem.Enabled = !elevationPromptOpen;
 
+        if (!settings.Enabled) dashboard?.Close();
         historyWindow?.UpdateOptions(settings);
         var reading = Volatile.Read(ref latest);
+        if (dashboardActive) dashboard?.Record(Environment.TickCount64, reading);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
         int pixelSize = settings.Indicators.Any(x => x.Enabled) ? GetSmallIconSize() : 16;
@@ -2038,6 +2081,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
             systemInfoDispatcher.Dispose();
             historyActivation.Stop();
             historyActivation.Dispose();
+            dashboard?.Dispose();
+            dashboard = null;
             historyWindow?.Dispose();
             historyWindow = null;
             SystemInformationForm.CloseWithTray();
