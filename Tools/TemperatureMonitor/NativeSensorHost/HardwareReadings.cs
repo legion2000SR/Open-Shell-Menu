@@ -6,7 +6,7 @@ using System.Text.Json;
 using Entry = SystemInformationForm.Entry;
 
 // On-demand inventory only. No service setup, hardware writes or extra tray polling.
-internal static class HardwareReadings
+internal static partial class HardwareReadings
 {
     internal static IEnumerable<Entry> Upgrade()
     {
@@ -118,20 +118,21 @@ internal static class HardwareReadings
     {
         var rows = new List<Entry>();
         bool enabled = memory ? computer.IsMemoryEnabled : computer.IsMotherboardEnabled;
-        int module = 0;
         try
         {
-            if (memory) computer.IsMemoryEnabled = true;
-            else computer.IsMotherboardEnabled = true;
-            foreach (var device in computer.Hardware)
+            if (memory)
             {
-                if (memory ? device.HardwareType != HardwareType.Memory :
-                    device.HardwareType is not (HardwareType.Motherboard or HardwareType.SuperIO or
-                        HardwareType.EmbeddedController)) continue;
-                Collect(device, memory, ref module, rows, 0);
+                long deadline = Environment.TickCount64 + 5000;
+                computer.IsMemoryEnabled = true;
+                ReadModules(computer, rows, deadline);
             }
-            if (memory && module == 0)
-                rows.Add(new("Memory", "SPD timings", "HAWK found no readable DIMMs on the memory bus. Retry HAWK sensor access, then refresh."));
+            else
+            {
+                computer.IsMotherboardEnabled = true;
+                foreach (var device in computer.Hardware)
+                    if (device.HardwareType is HardwareType.Motherboard or HardwareType.SuperIO or HardwareType.EmbeddedController)
+                        CollectBoard(device, rows, 0);
+            }
         }
         catch (Exception error)
         {
@@ -147,36 +148,18 @@ internal static class HardwareReadings
         return rows;
     }
 
-    private static void Collect(IHardware hardware, bool memory, ref int module, List<Entry> rows, int depth)
+    private static void CollectBoard(IHardware hardware, List<Entry> rows, int depth)
     {
-        int limit = memory ? 64 : 128;
-        if (depth > 4 || rows.Count >= limit) return;
-        // Memory also includes virtual and total RAM. Identify each physical DIMM
-        // before filtering its values, including a DDR5 hub with only telemetry.
-        if (!memory)
-            try { hardware.Update(); } catch { return; }
-        var sensors = hardware.Sensors;
-        bool dimm = memory && (hardware.Identifier.ToString().StartsWith("/memory/dimm/", StringComparison.Ordinal) ||
-            sensors.Any(sensor => sensor.SensorType == SensorType.Timing));
-        if (dimm) module++;
-        int before = rows.Count;
-        foreach (var sensor in sensors)
+        if (depth > 4 || rows.Count >= 128) return;
+        try { hardware.Update(); } catch { return; }
+        foreach (var sensor in hardware.Sensors)
         {
-            if (rows.Count >= limit) break;
+            if (rows.Count >= 128) break;
             if (sensor.Value is not float value || !float.IsFinite(value)) continue;
-            var entry = Format(memory, module, sensor.SensorType, sensor.Name, sensor.Index, value);
+            var entry = Format(false, 0, sensor.SensorType, sensor.Name, sensor.Index, value);
             if (entry != null) rows.Add(entry);
         }
-        if (dimm && rows.Count == before)
-        {
-            // DimmMemory.GetReport formats this same snapshot. Do not rescan
-            // the bus, send the report over the pipe or log its identifiers.
-            try { AddReportedTimings(hardware.GetReport(), module, rows); }
-            catch (Exception error) { TemperatureDiagnostics.Log("DIMM report unavailable: " + error.GetType().Name); }
-            if (rows.Count == before)
-                rows.Add(new("Memory", "SPD timings", $"Module {module} detected. HAWK returned no SPD timing data."));
-        }
-        foreach (var child in hardware.SubHardware) Collect(child, memory, ref module, rows, depth + 1);
+        foreach (var child in hardware.SubHardware) CollectBoard(child, rows, depth + 1);
     }
 
     // Accept only base timing fields from the bundled BlackSharp report.
@@ -267,6 +250,7 @@ internal static class HardwareReadings
 
     internal static bool Verify()
     {
+        if (!HawkSensorBackend.MemoryBindingAvailable || !VerifySpd()) return false;
         // Simulate a DIMM with report-only timings. Exclude profiles, serials,
         // null values and duplicate fields even when profiles look like timings.
         var timings = new List<Entry>();

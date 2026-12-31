@@ -1,5 +1,7 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Reflection.PortableExecutable;
+using BlackSharp.Hardware.Memory.Access;
 using BlackSharp.Driver.Devices;
 using LibreHardwareMonitor.Hardware;
 using LibreHardwareMonitor.KernelDriver;
@@ -14,6 +16,21 @@ internal static class HawkSensorBackend
     {
         HardwareDriver.Kind = HardwareDriverKind.Hawk;
         computer.Open();
+    }
+
+    // The pinned LHM package keeps the session factory internal. Bind its
+    // existing memory transport only. Never open a second driver or switch
+    // providers if the factory is absent or the session has closed.
+    private static readonly PropertyInfo? Session = typeof(HardwareDriver).GetProperty(
+        "Instance", BindingFlags.Static | BindingFlags.NonPublic);
+    private static readonly MethodInfo? MemoryFactory = Session?.PropertyType.GetMethod("CreateMemory", Type.EmptyTypes);
+    internal static bool MemoryBindingAvailable => MemoryFactory?.ReturnType == typeof(IMemoryHardwareAccess);
+
+    internal static IMemorySMBusTransport? MemoryBus(Computer computer)
+    {
+        if (!computer.IsOpen || !computer.IsMemoryEnabled || HardwareDriver.Kind != HardwareDriverKind.Hawk ||
+            !MemoryBindingAvailable || Session?.GetValue(null) is not { } driver) return null;
+        return (MemoryFactory!.Invoke(driver, null) as IMemoryHardwareAccess)?.SMBus;
     }
 
     // Exercise the published host's actual session path without requiring
