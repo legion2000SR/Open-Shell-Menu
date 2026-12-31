@@ -1,5 +1,36 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.21 beta — Happy New Year 2027!](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.21) — 1 January 2027
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.21/LegionShell-v0.0.21-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.21/SHA256SUMS.txt)
+
+**Happy New Year 2027!** Thank you for testing LegionShell and sharing screenshots and bug reports. Your feedback helped us find missing memory readings and make it easier to diagnose a taskbar that fails to return after setup.
+
+### Start menu and idle memory
+
+- Start checks the shortcut index before looking up folders and registry entries for new-program highlighting. It checks again each time you open the menu so new shortcuts can still appear.
+- If the icon cache is idle when the last menu closes, LegionShell releases temporary and replaced icon images. Icons that have never been displayed can use up to half the idle bitmap budget.
+- Spare search workers exit after 30 seconds of inactivity. One worker stays ready for the next search.
+- The Start context menu scales to the display you clicked, including when monitors use different scaling settings.
+
+### Widgets and hardware monitoring
+
+- Compact temperature widgets now say **CPU** and **GPU** to give the readings more room. Other sizes keep their full labels.
+- Choose a compact grid, two columns or a spotlight layout, or give a widget a larger graph. Right-click a Hardware Monitor icon and choose **Live dashboard** to see CPU, GPU, RAM and network activity together.
+- **System Information → Memory** compares Windows and firmware inventories, lists the more complete set of modules and reports how many expose SPD timings. HAWK can recover additional DDR3, DDR4 and DDR5 specifications on supported controllers. These are the modules’ rated timings in nanoseconds. Active controller timings in cycles remain unavailable.
+- **System Information → Motherboard** shows supported temperatures, voltages, fan speeds, current and power. HAWK remains the hardware monitoring backend.
+
+### Setup and updates
+
+- If the taskbar fails to return after setup, open **System Information → Windows** and choose **Copy tab**. The tab records the last interactive upgrade and the Explorer recovery decision.
+- **Install updates automatically** is off by default. When enabled, scheduled checks verify the release URL, file size, SHA-256 digest and installer build number. Windows attachment policy still applies, and Windows may ask for approval.
+
+### Before installing
+
+The Windows x64 installer is unsigned. Compare its SHA-256 hash with the attached `SHA256SUMS.txt` before running it. Start opening time and total idle memory use vary by desktop. The automated checks do not measure those changes on a physical multi-monitor PC.
+
+[Changes since v0.0.20](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.20...v0.0.21)
+
 ## [LegionShell v0.0.20 beta — Idle resource use and taskbar recovery](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.20) — 30 December 2026
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.20/LegionShell-v0.0.20-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.20/SHA256SUMS.txt)

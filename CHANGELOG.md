@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.0.21 beta — Happy New Year 2027! (1 January 2027)
+
+[Release notes](docs/releases/v0.0.21.md) · [Changes since v0.0.20](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.20...v0.0.21)
+
 ### Start menu and desktop
 
 - Start skips registry and known-folder lookups for new-program highlighting when the current index has no eligible shortcuts. Each opening checks for additions.
@@ -9,6 +13,7 @@
 - Start reads the widget switches together and skips shared sensor memory when all tiles are off. Painting skips tiles outside the damaged area. The controller handles periodic release checks independently of opening Start.
 - Idle spare search threads exit after 30 seconds. The first worker remains available for the next query.
 - The Start context menu uses the clicked display for scaling and spacing. Icons, selection and hover states follow the theme. Widget dragging uses a DPI-scaled threshold.
+- Compact CPU and GPU temperature widgets use the shorter labels **CPU** and **GPU**. Other widget sizes retain the full labels.
 - Start widgets gain a large graph size and presets for two columns, a compact grid or a spotlight reading. Dragging still sets the order.
 
 ### Setup and monitoring
