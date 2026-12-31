@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.ServiceProcess;
 using Microsoft.Win32.SafeHandles;
+using Entry = SystemInformationForm.Entry;
 
 internal sealed class SensorServiceClient : IDisposable
 {
@@ -65,18 +66,53 @@ internal sealed class SensorServiceClient : IDisposable
         return service.Status is ServiceControllerStatus.StartPending or ServiceControllerStatus.Running;
     }
 
-    internal static List<SystemInformationForm.Entry> ReadInventory()
+    internal static List<Entry> ReadInventory()
     {
         using var timeout = new CancellationTokenSource(6500);
-        using var channel = Connect(timeout.Token, start: false);
-        channel.WriteAsync(new byte[] { HardwareReadings.Request }, timeout.Token).AsTask().GetAwaiter().GetResult();
-        var length = new byte[4];
-        channel.ReadExactlyAsync(length, timeout.Token).AsTask().GetAwaiter().GetResult();
-        int size = BitConverter.ToInt32(length);
-        if (size is < 2 or > HardwareReadings.MaxBytes) throw new InvalidDataException();
-        var data = new byte[size];
-        channel.ReadExactlyAsync(data, timeout.Token).AsTask().GetAwaiter().GetResult();
-        return HardwareReadings.Decode(data);
+        try { return RequestInventory(HardwareReadings.SplitRequest, timeout.Token); }
+        catch (EndOfStreamException)
+        {
+            // A pre-upgrade service closes the pipe on an unknown request.
+            // Use its combined packet within the original deadline.
+            return RequestInventory(HardwareReadings.Request, timeout.Token);
+        }
+    }
+
+    private static List<Entry> RequestInventory(byte command, CancellationToken token)
+    {
+        using var channel = Connect(token, start: false);
+        channel.WriteAsync(new byte[] { command }, token).AsTask().GetAwaiter().GetResult();
+        return ReadPackets(channel, command == HardwareReadings.SplitRequest, token);
+    }
+
+    private static List<Entry> ReadPackets(Stream channel, bool split, CancellationToken token)
+    {
+        List<Entry> Packet()
+        {
+            var length = new byte[4];
+            channel.ReadExactlyAsync(length, token).AsTask().GetAwaiter().GetResult();
+            int size = BitConverter.ToInt32(length);
+            if (size is < 2 or > HardwareReadings.MaxBytes) throw new InvalidDataException();
+            var data = new byte[size];
+            channel.ReadExactlyAsync(data, token).AsTask().GetAwaiter().GetResult();
+            return HardwareReadings.Decode(data);
+        }
+
+        var rows = Packet();
+        if (!split) return rows;
+        if (rows.Count > 64 || rows.Any(e => e.Category != "Memory")) throw new InvalidDataException();
+        try
+        {
+            var board = Packet();
+            if (board.Any(e => e.Category != "Motherboard")) throw new InvalidDataException();
+            rows.AddRange(board.Take(128 - rows.Count));
+        }
+        catch (Exception error) when (error is IOException or OperationCanceledException or
+            InvalidDataException or System.Text.Json.JsonException)
+        {
+            rows.Add(new("Motherboard", "Board sensors", HardwareReadings.Failure(error)));
+        }
+        return rows;
     }
 
     internal bool TryRead(int mask, CancellationToken stop, out SensorSnapshot sample)
@@ -129,8 +165,25 @@ internal sealed class SensorServiceClient : IDisposable
         pipe = null;
     }
 
+    private static bool VerifyInventoryPackets()
+    {
+        // Reproduce an interrupted board scan after memory already arrived.
+        using var stream = new MemoryStream();
+        var memory = new Entry("Memory", "SPD tCK min", "Module 1 · 1 ns");
+        byte[] data = HardwareReadings.Encode(new() { memory });
+        stream.Write(BitConverter.GetBytes(data.Length));
+        stream.Write(data);
+        stream.Position = 0;
+        var partial = ReadPackets(stream, true, default);
+        if (partial.Count != 2 || partial[0] != memory || partial[1].Category != "Motherboard") return false;
+        stream.Position = 0;
+        var legacy = ReadPackets(stream, false, default);
+        return legacy.Count == 1 && legacy[0] == memory;
+    }
+
     internal static bool Verify()
     {
+        if (!VerifyInventoryPackets()) return false;
         using var client = new SensorServiceClient();
         if (!SensorRetry.Verify() || !SensorRecovery.Verify() || !SensorSourcePolicy.Verify() ||
             client.TryRead(0, default, out _)) return false;
@@ -145,11 +198,15 @@ internal sealed class SensorServiceClient : IDisposable
         // and demand restart. This command runs on an isolated Windows runner.
         if (!client.TryRead(1, default, out _) || !client.TryRead(129, default, out var expanded) ||
             expanded.Metrics?.Length != Indicator.Defaults.Length) return false;
-        // Allow an empty snapshot on virtual machines. The verified service
-        // must respond on its second pipe and keep the first channel usable.
-        var snapshot = ReadInventory();
+        // A VM without SPD must still get a specific diagnostic. Check the
+        // split reply, combined legacy reply and the original live tray channel.
+        using var timeout = new CancellationTokenSource(6500);
+        var snapshot = RequestInventory(HardwareReadings.SplitRequest, timeout.Token);
         var cached = ReadInventory();
-        if (!cached.SequenceEqual(snapshot) || !client.TryRead(129, default, out var resumed) ||
+        var legacy = RequestInventory(HardwareReadings.Request, timeout.Token);
+        if (!snapshot.Any(e => e.Category == "Memory" && e.Property.StartsWith("SPD ")) ||
+            !cached.SequenceEqual(snapshot) || !legacy.SequenceEqual(snapshot) ||
+            !client.TryRead(129, default, out var resumed) ||
             resumed.Metrics?.Length != Indicator.Defaults.Length) return false;
         service.Refresh();
         service.Stop();

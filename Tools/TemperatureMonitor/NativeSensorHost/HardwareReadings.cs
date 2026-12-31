@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 using System.Security.Principal;
@@ -55,8 +56,10 @@ internal static class HardwareReadings
         3 => "Ready", _ => "Unknown"
     };
 
-    // One read-only command, separate from the existing fixed-size temperature packets.
+    // Older viewers read a combined packet. New ones can retain the first
+    // packet (memory) even if the board scan takes the rest of their deadline.
     internal const byte Request = 64;
+    internal const byte SplitRequest = 65;
     internal const int MaxBytes = 65536;
 
     internal static List<Entry> Snapshot()
@@ -65,7 +68,7 @@ internal static class HardwareReadings
         string reason = "Hardware Monitor is disabled or not installed.";
         if (SensorServiceSetup.MonitorInstalled && MonitorOptions.Load().Enabled)
         {
-            reason = "No reading available from the current HAWK session.";
+            reason = "HAWK returned no supported sensors for this group.";
             try
             {
                 using var identity = WindowsIdentity.GetCurrent();
@@ -77,7 +80,8 @@ internal static class HardwareReadings
                     try
                     {
                         HawkSensorBackend.Open(machine);
-                        rows = Read(machine);
+                        rows = Read(machine, memory: true);
+                        rows.AddRange(Read(machine, memory: false));
                     }
                     finally { machine.Close(); }
                 }
@@ -87,68 +91,135 @@ internal static class HardwareReadings
             }
             catch (Exception error)
             {
-                TemperatureDiagnostics.Log("Hardware inventory unavailable: " + error.GetType().Name);
+                reason = Failure(error);
             }
         }
-        if (!rows.Any(x => x.Category == "Memory" && x.Property.StartsWith("SPD ")))
+        if (!rows.Any(x => x.Category == "Memory"))
             rows.Add(new("Memory", "SPD timings", reason));
         if (!rows.Any(x => x.Category == "Motherboard"))
             rows.Add(new("Motherboard", "Board sensors", reason));
         return rows;
     }
 
-    internal static List<Entry> Read(Computer computer)
+    internal static string Failure(Exception error)
+    {
+        TemperatureDiagnostics.Log("Hardware inventory unavailable: " + error.GetType().Name);
+        return error switch
+        {
+            OperationCanceledException or TimeoutException => "HAWK timed out. Refresh to retry.",
+            UnauthorizedAccessException => "Access to the HAWK sensor session was denied.",
+            InvalidDataException or JsonException => "Invalid response from the sensor service.",
+            IOException => "Sensor connection unavailable. Choose Retry HAWK sensor access, then refresh.",
+            _ => "HAWK inventory failed. Check TemperatureMonitor.log."
+        };
+    }
+
+    internal static List<Entry> Read(Computer computer, bool memory)
     {
         var rows = new List<Entry>();
-        // Read one extra group at a time. Restore the exact temperature service
-        // configuration even if this board does not support one of the groups.
-        foreach (bool memory in new[] { true, false })
+        bool enabled = memory ? computer.IsMemoryEnabled : computer.IsMotherboardEnabled;
+        int module = 0;
+        try
         {
-            bool enabled = memory ? computer.IsMemoryEnabled : computer.IsMotherboardEnabled;
-            try
+            if (memory) computer.IsMemoryEnabled = true;
+            else computer.IsMotherboardEnabled = true;
+            foreach (var device in computer.Hardware)
             {
-                if (memory) computer.IsMemoryEnabled = true;
-                else computer.IsMotherboardEnabled = true;
-                int module = 0;
-                foreach (var device in computer.Hardware)
-                {
-                    if (memory)
-                    {
-                        if (device.HardwareType != HardwareType.Memory) continue;
-                        if (device.Sensors.Any(sensor => sensor.SensorType == SensorType.Timing)) module++;
-                    }
-                    else if (device.HardwareType is not (HardwareType.Motherboard or HardwareType.SuperIO or
+                if (memory ? device.HardwareType != HardwareType.Memory :
+                    device.HardwareType is not (HardwareType.Motherboard or HardwareType.SuperIO or
                         HardwareType.EmbeddedController)) continue;
-                    Collect(device, memory, module, rows, 0);
-                }
+                Collect(device, memory, ref module, rows, 0);
             }
-            catch (Exception error)
-            {
-                TemperatureDiagnostics.Log("HAWK group unavailable: " + error.GetType().Name);
-            }
-            finally
-            {
-                if (memory) computer.IsMemoryEnabled = enabled;
-                else computer.IsMotherboardEnabled = enabled;
-            }
+            if (memory && module == 0)
+                rows.Add(new("Memory", "SPD timings", "HAWK found no readable DIMMs on the memory bus. Retry HAWK sensor access, then refresh."));
+        }
+        catch (Exception error)
+        {
+            string reason = Failure(error);
+            if (rows.Count < (memory ? 64 : 128))
+                rows.Add(memory ? new("Memory", "SPD timings", reason) : new("Motherboard", "Board sensors", reason));
+        }
+        finally
+        {
+            if (memory) computer.IsMemoryEnabled = enabled;
+            else computer.IsMotherboardEnabled = enabled;
         }
         return rows;
     }
 
-    private static void Collect(IHardware hardware, bool memory, int module, List<Entry> rows, int depth)
+    private static void Collect(IHardware hardware, bool memory, ref int module, List<Entry> rows, int depth)
     {
-        if (depth > 4 || rows.Count >= 128) return;
-        // DIMM SPD timings are static. Avoid an extra dynamic sensor refresh.
+        int limit = memory ? 64 : 128;
+        if (depth > 4 || rows.Count >= limit) return;
+        // Memory also includes virtual and total RAM. Identify each physical DIMM
+        // before filtering its values, including a DDR5 hub with only telemetry.
         if (!memory)
             try { hardware.Update(); } catch { return; }
-        foreach (var sensor in hardware.Sensors)
+        var sensors = hardware.Sensors;
+        bool dimm = memory && (hardware.Identifier.ToString().StartsWith("/memory/dimm/", StringComparison.Ordinal) ||
+            sensors.Any(sensor => sensor.SensorType == SensorType.Timing));
+        if (dimm) module++;
+        int before = rows.Count;
+        foreach (var sensor in sensors)
         {
-            if (rows.Count >= (memory ? 64 : 128)) break;
+            if (rows.Count >= limit) break;
             if (sensor.Value is not float value || !float.IsFinite(value)) continue;
             var entry = Format(memory, module, sensor.SensorType, sensor.Name, sensor.Index, value);
             if (entry != null) rows.Add(entry);
         }
-        foreach (var child in hardware.SubHardware) Collect(child, memory, module, rows, depth + 1);
+        if (dimm && rows.Count == before)
+        {
+            // DimmMemory.GetReport formats this same snapshot. Do not rescan
+            // the bus, send the report over the pipe or log its identifiers.
+            try { AddReportedTimings(hardware.GetReport(), module, rows); }
+            catch (Exception error) { TemperatureDiagnostics.Log("DIMM report unavailable: " + error.GetType().Name); }
+            if (rows.Count == before)
+                rows.Add(new("Memory", "SPD timings", $"Module {module} detected. HAWK returned no SPD timing data."));
+        }
+        foreach (var child in hardware.SubHardware) Collect(child, memory, ref module, rows, depth + 1);
+    }
+
+    // Accept only base timing fields from the bundled BlackSharp report.
+    // Profile settings, raw bytes and serial numbers must never become rows.
+    private static void AddReportedTimings(string? report, int module, List<Entry> rows)
+    {
+        if (string.IsNullOrEmpty(report) || report.Length > 262144) return;
+        using var reader = new StringReader(report);
+        bool timings = false;
+        uint seen = 0;
+        while (rows.Count < 64 && reader.ReadLine() is { } line)
+        {
+            string field = line.Trim();
+            if (!timings)
+            {
+                if (field is "VolatileData" or "ExtensionProfiles" or "SPDFields" or "SPDDump") break;
+                if (field == "SDRAMTimings") timings = true;
+                continue;
+            }
+            int colon = field.IndexOf(':');
+            if (colon < 1) break;
+            int index = field[..colon] switch
+            {
+                "MinimumCycleTimeNanoseconds" => 20,
+                "MaximumCycleTimeNanoseconds" => 21,
+                "MinimumCASLatencyTimeNanoseconds" => 22,
+                "MinimumRASToCASDelayTimeNanoseconds" => 23,
+                "MinimumRowPrechargeDelayTimeNanoseconds" => 24,
+                "MinimumActiveToPrechargeDelayTimeNanoseconds" => 25,
+                "MinimumActiveToActiveRefreshDelayTimeNanoseconds" => 26,
+                "MinimumRefreshRecoveryDelayTime1Nanoseconds" => 27,
+                "MinimumRefreshRecoveryDelayTime2Nanoseconds" => 28,
+                "MinimumRefreshRecoveryDelayTime4Nanoseconds" => 29,
+                "MinimumFourActivateWindowTimeNanoseconds" => 30,
+                _ => -1
+            };
+            if (index < 0 || (seen & (1u << index)) != 0 ||
+                !float.TryParse(field.AsSpan(colon + 1).Trim(), NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out float value) ||
+                Format(true, module, SensorType.Timing, "SPD", index, value) is not Entry timing) continue;
+            rows.Add(timing);
+            seen |= 1u << index;
+        }
     }
 
     private static Entry? Format(bool memory, int module, SensorType type, string name, int index, float value)
@@ -196,6 +267,27 @@ internal static class HardwareReadings
 
     internal static bool Verify()
     {
+        // Simulate a DIMM with report-only timings. Exclude profiles, serials,
+        // null values and duplicate fields even when profiles look like timings.
+        var timings = new List<Entry>();
+        AddReportedTimings("""
+            Memory
+              ModuleSerialNumber: private
+              SDRAMTimings
+                MinimumCycleTimeNanoseconds: 0.416
+                MaximumCycleTimeNanoseconds: (null)
+                MinimumCASLatencyTimeNanoseconds: 14
+                MinimumCASLatencyTimeNanoseconds: 28
+                MinimumRASToCASDelayTimeNanoseconds: NaN
+                MinimumRowPrechargeDelayTimeNanoseconds: 0
+              VolatileData
+              ExtensionProfiles
+                MinimumActiveToPrechargeDelayTimeNanoseconds: 12
+            """, 2, timings);
+        AddReportedTimings("SDRAMTimings\n  (null)\nExtensionProfiles\n  MinimumCycleTimeNanoseconds: 1", 3, timings);
+        if (timings.Count != 2 || timings[0].Property != "SPD tCK min" ||
+            timings[0].Value != $"Module 2 · {0.416f:0.####} ns" ||
+            timings[1] != new Entry("Memory", "SPD tAA min (CAS)", "Module 2 · 14 ns")) return false;
         foreach (var invalid in new byte[][] { "[null]"u8.ToArray(), new byte[MaxBytes + 1],
             Encode(new() { new("Windows", "Unexpected", "value") }) })
         {
