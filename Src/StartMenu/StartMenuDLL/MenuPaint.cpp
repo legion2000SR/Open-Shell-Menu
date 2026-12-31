@@ -2540,11 +2540,18 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 	DeleteDC(hdc2);
 }
 
+static const wchar_t *HardwareWidgetLabel(int id, bool compact)
+{
+	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
+	if (compact && id==0) return L"CPU";
+	if (compact && id==1) return L"GPU";
+	return names[id];
+}
+
 // Only the main menu consumes the immutable sensor snapshot. Use ordinary
 // GDI inside the existing buffered paint, with no child windows or UI thread I/O.
 static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1, DWORD sizes=0, const HardwareWidgets::Order *fixedOrder=NULL )
 {
-	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
 	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
 	int count=HardwareWidgets::Count(frame.mask);
 	if (!count || area.right<=area.left || area.bottom<=area.top || !RectVisible(dc,&area)) return;
@@ -2618,9 +2625,10 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 		RECT label={left,top+1,right,top+1+textHeight};
 		UINT flags=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX;
 		bool compact=HardwareWidgets::SizeOf(sizes,i)==HardwareWidgets::Compact;
+		const wchar_t *name=HardwareWidgetLabel(i,compact);
 		SIZE nameSize={}, valueSize={};
 		bool inlineValue=compact &&
-			GetTextExtentPoint32(dc,names[i],(int)wcslen(names[i]),&nameSize) &&
+			GetTextExtentPoint32(dc,name,(int)wcslen(name),&nameSize) &&
 			GetTextExtentPoint32(dc,value,(int)wcslen(value),&valueSize) &&
 			nameSize.cx+valueSize.cx+pad<=right-left;
 		if (inlineValue)
@@ -2636,7 +2644,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 			label.bottom=label.top+textHeight;
 		}
 		SetTextColor(dc,caption);
-		DrawText(dc,names[i],-1,&label,flags);
+		DrawText(dc,name,-1,&label,flags);
 		if (inlineValue) flags|=DT_RIGHT;
 		else OffsetRect(&label,0,textHeight);
 		SetTextColor(dc,accent);
@@ -3222,6 +3230,10 @@ public:
 STARTMENUAPI bool DllVerifyMenuRendering( void )
 {
 	if (!MenuPaintRange::Verify() || !HardwareWidgets::Verify() || !VerifyWidgetBindings()) return false;
+	if (wcscmp(HardwareWidgetLabel(0,true),L"CPU") || wcscmp(HardwareWidgetLabel(1,true),L"GPU") ||
+		wcscmp(HardwareWidgetLabel(0,false),L"CPU temp") || wcscmp(HardwareWidgetLabel(1,false),L"GPU temp")) return false;
+	for (int id=2;id<12;id++)
+		if (wcscmp(HardwareWidgetLabel(id,true),HardwareWidgetLabel(id,false))) return false;
 	HardwareWidgets::Frame frame={};
 	frame.mask=0xfff;
 	frame.sequence=2;
