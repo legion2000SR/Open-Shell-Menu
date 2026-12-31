@@ -16,7 +16,6 @@ internal sealed class PerformanceDashboard : Form
     private readonly Queue<Sample> samples = new(320);
     private readonly Icon windowIcon = LegionShellWindowIcon.Create();
     private readonly Button range = new() { AutoSize = true, FlatStyle = FlatStyle.Flat };
-    private SensorSnapshot? previous;
     private Sample last;
     private int seconds = 60;
 
@@ -63,10 +62,10 @@ internal sealed class PerformanceDashboard : Form
         Activate();
     }
 
-    internal void Record(long now, SensorSnapshot reading)
+    internal void Consume(DashboardFeed feed)
     {
-        if (ReferenceEquals(previous, reading)) return;
-        previous = reading;
+        if (feed.Take() is not { } update) return;
+        var (now, reading) = update;
         float? Value(int i) => reading.At(i) is float v && float.IsFinite(v) && v >= 0 ? v : null;
         last = new Sample(now, Value(2), Value(3), Value(4), Value(8), Value(9));
         while (samples.Count >= 640 || (samples.TryPeek(out var s) && now - s.Time > 300000))
@@ -163,12 +162,22 @@ internal sealed class PerformanceDashboard : Form
         using var view = new PerformanceDashboard();
         var values = new float?[Indicator.Defaults.Length];
         values[2] = 37; values[4] = 58; values[8] = 3; values[9] = 0;
+        var feed = new DashboardFeed();
+        var point = SensorSnapshot.Unavailable with { Metrics = values };
         for (int n = 0; n <= 310; n++)
-            view.Record(n * 1000L, SensorSnapshot.Unavailable with { Metrics = values });
-        // The same display callback can run more than once for a single sample.
-        view.Record(310000, view.previous!);
+        {
+            // Several worker results can share one queued callback. Only the latest
+            // pending sample should be consumed, even across unrelated tray paints.
+            feed.Publish(n * 1000L - 1, SensorSnapshot.Unavailable);
+            feed.Publish(n * 1000L, point);
+            view.Consume(feed);
+            view.Consume(feed);
+            view.Consume(feed);
+        }
         using var bitmap = new Bitmap(view.Width, view.Height);
         view.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
-        return view.samples.Count == 301 && view.last.Gpu == null && view.last.Up == 0;
+        var newest = view.last;
+        return view.samples.Count == 301 && view.samples.Peek().Time == 10000 &&
+            newest.Time == 310000 && newest.Cpu == 37 && newest.Gpu == null && newest.Up == 0;
     }
 }

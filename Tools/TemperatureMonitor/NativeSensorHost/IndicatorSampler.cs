@@ -1,5 +1,19 @@
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Threading;
+
+// One feed per visible dashboard. UI callbacks can coalesce and tray-only updates
+// must neither overwrite a pending graph reading nor stamp cached values as new.
+internal sealed class DashboardFeed
+{
+    internal sealed record Reading(long Time, SensorSnapshot Snapshot);
+    private Reading? pending;
+
+    internal void Publish(long now, SensorSnapshot snapshot) =>
+        Volatile.Write(ref pending, new Reading(now, snapshot));
+
+    internal Reading? Take() => Interlocked.Exchange(ref pending, null);
+}
 
 // Runs only on the existing sensor worker. Hardware shared by several
 // indicators is updated together. Publish each reading at its own cadence.
@@ -72,6 +86,20 @@ internal sealed class IndicatorSampler
     internal bool IsDue(int index, Indicator[] indicators, long now) =>
         indicators[index].Active && now >= due[index];
 
+    // ForDashboard sets the same cadence for all five series. Evaluate their
+    // deadlines before Publish advances them, using the pre-I/O cutoff.
+    internal bool DashboardDue(Indicator[] indicators, long eligible)
+    {
+        bool any = false;
+        for (int i = 0; i < indicators.Length; i++)
+        {
+            if (!indicators[i].Live) continue;
+            if (!IsDue(i, indicators, eligible)) return false;
+            any = true;
+        }
+        return any;
+    }
+
     // Read expensive driver-backed groups only when a consumer needs a fresh
     // sample. RAM and network counters must not wake CPU/GPU/storage drivers.
     internal int DueHardware(Indicator[] indicators, long now)
@@ -113,7 +141,14 @@ internal sealed class IndicatorSampler
         config[1] = config[1] with { Widget = false };
         if (sampler.DueHardware(config, 5000) != 0) return false;
         sampler.Reset();
-        return sampler.DueHardware(config, 1) == 5;
+        if (sampler.DueHardware(config, 1) != 5 || sampler.DashboardDue(config, 1)) return false;
+        var live = new MonitorOptions().ForDashboard().Indicators;
+        if (!sampler.DashboardDue(live, 1)) return false;
+        // Temperature-only refreshes and a late driver read must not duplicate a point.
+        sampler.due[2] = sampler.due[3] = sampler.due[4] = sampler.due[8] = sampler.due[9] = 1000;
+        if (sampler.DashboardDue(live, 999) || !sampler.DashboardDue(live, 1000)) return false;
+        sampler.due[9] = 1100;
+        return !sampler.DashboardDue(live, 1000);
     }
     internal SensorSnapshot Publish(MonitorOptions options, SensorSnapshot raw, long now,
         int adaptiveDelay, out int delay, bool gaming = false, long? dueAt = null)

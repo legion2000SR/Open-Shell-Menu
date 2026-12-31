@@ -43,7 +43,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
     private RegisteredWaitHandle? systemInfoShowWait;
     private TemperatureHistoryForm? historyWindow;
     private PerformanceDashboard? dashboard;
-    private volatile bool dashboardActive;
+    private volatile DashboardFeed? dashboardFeed;
     private readonly List<(EventWaitHandle Signal, RegisteredWaitHandle Wait)> widgetRequests = new();
 
     private void RegisterWidgetHistory()
@@ -818,8 +818,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 if (exiting) return;
                 bool active = dashboard is { IsDisposed: false, Visible: true } view &&
                     view.WindowState != FormWindowState.Minimized;
-                if (dashboardActive == active) return;
-                dashboardActive = active;
+                if ((dashboardFeed != null) == active) return;
+                dashboardFeed = active ? new DashboardFeed() : null;
                 settingsChanged.Set();
             }
             dashboard.VisibleChanged += DemandChanged;
@@ -1001,17 +1001,21 @@ internal sealed partial class TemperatureTray : ApplicationContext
             settings = new MonitorOptions();
             openDashboard.PerformClick();
             Application.DoEvents();
-            if (!dashboardActive || dashboard is not { Visible: true } live ||
+            var firstFeed = dashboardFeed;
+            if (firstFeed == null || dashboard is not { Visible: true } live ||
                 !Screen.FromPoint(Cursor.Position).WorkingArea.Contains(live.Bounds)) return false;
             live.WindowState = FormWindowState.Minimized;
             Application.DoEvents();
-            if (dashboardActive) return false;
+            if (dashboardFeed != null) return false;
+            // An in-flight worker reading can still complete after minimising.
+            firstFeed.Publish(1, SensorSnapshot.Unavailable);
             openDashboard.PerformClick();
             Application.DoEvents();
-            if (!dashboardActive || dashboard != live || live.WindowState != FormWindowState.Normal) return false;
+            if (dashboardFeed is not { } resumedFeed || resumedFeed == firstFeed || resumedFeed.Take() != null ||
+                dashboard != live || live.WindowState != FormWindowState.Normal) return false;
             live.Close();
             Application.DoEvents();
-            if (dashboardActive || dashboard != null || !live.IsDisposed) return false;
+            if (dashboardFeed != null || dashboard != null || !live.IsDisposed) return false;
         }
         finally
         {
@@ -1557,7 +1561,8 @@ internal sealed partial class TemperatureTray : ApplicationContext
             while (!stop.IsCancellationRequested)
             {
                 var options = settings;
-                bool live = dashboardActive && options.Enabled;
+                var feed = options.Enabled ? dashboardFeed : null;
+                bool live = feed != null;
                 if (live)
                 {
                     if (!ReferenceEquals(overlaySource, options))
@@ -1772,7 +1777,9 @@ internal sealed partial class TemperatureTray : ApplicationContext
                     ? polling.NextDelay(options.RefreshSeconds, options.AdaptivePolling,
                         historyDemand, temperatureMask, options.WarningThreshold, raw.Cpu, raw.Gpu, now)
                     : Timeout.Infinite;
+                var graphFeed = feed != null && sampler.DashboardDue(options.Indicators, dueAt) ? feed : null;
                 var published = sampler.Publish(options, raw, now, adaptiveDelay, out int delay, gaming, dueAt);
+                graphFeed?.Publish(now, published);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
                 widgets.Publish(options.Indicators, published, now);
                 Volatile.Write(ref latest, published);
@@ -1925,7 +1932,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
         if (!settings.Enabled) dashboard?.Close();
         historyWindow?.UpdateOptions(settings);
         var reading = Volatile.Read(ref latest);
-        if (dashboardActive) dashboard?.Record(Environment.TickCount64, reading);
+        if (dashboardFeed is { } feed) dashboard?.Consume(feed);
         // Sensor access and icon rendering are separate: missing readings
         // display "--", never cause icons to disappear.
         int pixelSize = settings.Indicators.Any(x => x.Enabled) ? GetSmallIconSize() : 16;
@@ -2108,6 +2115,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
             systemInfoDispatcher.Dispose();
             historyActivation.Stop();
             historyActivation.Dispose();
+            dashboardFeed = null;
             dashboard?.Dispose();
             dashboard = null;
             historyWindow?.Dispose();
