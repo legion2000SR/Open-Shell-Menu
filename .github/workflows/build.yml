@@ -259,6 +259,10 @@ jobs:
             throw "Packaged sensor host did not open System Information on the first click (exit code $($menuCheck.ExitCode))"
           }
           Write-Host "TRAY MENU VERIFIED: System Information click and live dashboard open, minimise, restore and close"
+          $menuLog = Join-Path $env:LOCALAPPDATA 'OpenShell\TemperatureMonitor.log'
+          if (Test-Path -LiteralPath $menuLog) {
+            Get-Content -LiteralPath $menuLog -Tail 100 | Select-String 'Tray menu metrics at' | Select-Object -Last 1
+          }
           # Verify the System Information Overview includes every GPU, not
           # just the first one returned by Win32_VideoController.
           $gpuOverview = Start-Process -FilePath (Resolve-Path "Src/Setup/Output/x64/NativeSensorHost.exe").Path -ArgumentList '--verify-system-info-gpus' -Wait -PassThru
@@ -897,8 +901,9 @@ jobs:
           if ($dependencyCheck.ExitCode -ne 0) { throw "Installed optional Windows API regression failed" }
           Write-Host "OPTIONAL SYSTEM DLL RESOLUTION VERIFIED (offline, no audio or session change)"
           $tintCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-adaptive-taskbar' -Wait -PassThru
-          if ($tintCheck.ExitCode -ne 0) { throw "Adaptive taskbar render policy regression failed" }
+          if ($tintCheck.ExitCode -ne 0) { throw "Adaptive taskbar or Start context menu layout regression failed" }
           Write-Host "ADAPTIVE TASKBAR RENDER POLICY VERIFIED"
+          Write-Host "START CONTEXT MENU VERIFIED at 96, 120, 144 and 192 DPI (22 px rows and 6 px separators at 96 DPI)"
           $renderCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-menu-rendering' -Wait -PassThru
           if ($renderCheck.ExitCode -ne 0) { throw "Menu paint range regression failed" }
           Write-Host "MENU PAINT RANGE AND WIDGET SETTINGS BINDINGS VERIFIED"

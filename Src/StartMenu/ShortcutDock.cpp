@@ -439,7 +439,8 @@ namespace ShortcutDock
 		{
 			const int x=layout.pad+(layout.vertical?0:i*layout.step);
 			const int y=layout.pad+(layout.vertical?i*layout.step:0);
-			return {x,y,x+layout.step,y+layout.step};
+			return {x,y,layout.vertical?layout.width-layout.pad:x+layout.step,
+				layout.vertical?y+layout.step:layout.height-layout.pad};
 		}
 
 		void Tooltips()
@@ -626,7 +627,7 @@ namespace ShortcutDock
 				const bool active=resizing || hot==Grip;
 				const int half=(std::min)(Scale(active?19:13,layout.dpi),step/3);
 				const int line=(std::max)(1,layout.pad/2);
-				const int inset=(layout.pad-line)/2;
+				const int inset=layout.pad-line;
 				int x=width/2-half,y=height/2-half;
 				if (layout.vertical) x=layout.edge==Left?width-inset-line:inset;
 				else y=layout.edge==Top?height-inset-line:inset;
@@ -925,6 +926,19 @@ namespace ShortcutDock
 				auto compact=Arrange(-1280,-1000,0,-40,dpi,edge,2,0,CompactIcon);
 				if (compact.width>=two.width || compact.height>=two.height ||
 					compact.icon!=Scale(CompactIcon,dpi) || two.step!=Scale(46,dpi)) return 27;
+				for (int size:{MinIcon,CompactIcon,25,StandardIcon,LargeIcon,MaxIcon})
+				{
+					auto dock=Arrange(-1280,-1000,0,-40,dpi,edge,2,0,size);
+					const int grip=GripDepth(dpi);
+					if (dock.Thickness()!=Scale(size,dpi)+2*grip || dock.step!=Cell(size,dpi)) return 36;
+					auto hit=[&](int distance)
+					{
+						int x=edge==Left?dock.width-1-distance:edge==Right?distance:dock.width/2;
+						int y=edge==Top?dock.height-1-distance:edge==Bottom?distance:dock.height/2;
+						return dock.OnGrip(x,y);
+					};
+					if (!hit(grip-1) || hit(grip)) return 37;
+				}
 				int x=edge==Left?two.width-1:edge==Right?0:two.width/2;
 				int y=edge==Top?two.height-1:edge==Bottom?0:two.height/2;
 				if (!two.OnGrip(x,y) || two.OnGrip(two.width-1-x,two.height-1-y)) return 28;
@@ -933,7 +947,7 @@ namespace ShortcutDock
 					return DragSize(StandardIcon,dpi,edge,edge==Left?pixels:edge==Right?-pixels:0,
 						edge==Top?pixels:edge==Bottom?-pixels:0);
 				};
-				if (drag(compact.step-two.step)!=CompactIcon || drag(0)!=StandardIcon ||
+				if (drag(compact.Thickness()-two.Thickness())!=CompactIcon || drag(0)!=StandardIcon ||
 					drag(-500)!=MinIcon || drag(500)!=MaxIcon) return 29;
 			}
 		}
@@ -993,7 +1007,7 @@ namespace ShortcutDock
 			dock->Relayout(0);
 			if (topmost() || dock->iconSize!=StandardIcon) return 31;
 			const auto standard=dock->layout;
-			const int delta=Cell(CompactIcon,standard.dpi)-standard.step;
+			const int delta=Scale(CompactIcon,standard.dpi)-standard.icon;
 			auto gesture=[&]()
 			{
 				SendMessage(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(standard.width/2,standard.height-1));

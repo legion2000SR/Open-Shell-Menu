@@ -5034,7 +5034,8 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 
 STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void )
 {
-	return DisplayTint::Verify() && CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
+	return StartContext::VerifyLayout() && DisplayTint::Verify() &&
+		CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
 		SelectTintState(true,true,true)==TINT_MENU &&
 		SelectTintState(false,true,true)==TINT_HOVER &&
 		SelectTintState(false,false,true)==TINT_MAXIMISED &&

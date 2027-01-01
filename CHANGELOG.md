@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added an optional Shortcut Dock. Enable it in Taskbar settings or by right-clicking Start, then drop desktop shortcuts onto any part of the dock. Choose a screen and edge, reorder icons and page through longer lists. Removing a pin leaves the original in place.
+- Start's right-click menu uses shorter rows, smaller icons and tighter spacing to match the temperature tray menu. The dock now sits closer around its icons while retaining the resize handle's full mouse target.
 - The dock now has a Compact preset and a draggable inside edge for custom icon sizes from 16 to 64 px. Turn off **Always on top** to let other windows cover it. Both preferences are available in the dock menu and Taskbar settings.
 - After an interactive upgrade, setup checks previously visible secondary taskbars that are still on connected secondary displays. System Information → Windows reports the taskbar counts. Restarting an unresponsive Explorer still requires consent.
 - Added two optional HAWK readings for the highest motherboard fan speed and a named CPU Vcore sensor. Both have widgets, tray indicators and history. Unidentified voltage inputs remain unavailable.

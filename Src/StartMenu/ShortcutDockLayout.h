@@ -17,13 +17,16 @@ namespace ShortcutDock
 		return Scale(icon+std::clamp((icon*7+8)/16,8,14),dpi);
 	}
 
+	// The grip gets the same seven logical pixels at every icon size.
+	// Spacing between shortcuts only affects the long axis of the dock.
+	inline int GripDepth(int dpi) { return Scale(7,dpi); }
 	inline int DragSize(int initial,int dpi,int edge,int dx,int dy)
 	{
 		const int delta=edge==Top?dy:edge==Bottom?-dy:edge==Left?dx:-dx;
-		const int target=Cell(initial,dpi)+delta;
+		const int target=Scale(initial,dpi)+delta;
 		int best=initial;
 		for (int i=MinIcon;i<=MaxIcon;++i)
-			if (std::abs(Cell(i,dpi)-target)<std::abs(Cell(best,dpi)-target)) best=i;
+			if (std::abs(Scale(i,dpi)-target)<std::abs(Scale(best,dpi)-target)) best=i;
 		return best;
 	}
 
@@ -34,6 +37,7 @@ namespace ShortcutDock
 		int first, visible, count;
 		bool vertical, paged;
 
+		int Thickness() const { return vertical?width:height; }
 		int Slots() const { return visible+(paged?3:1); }
 		int Item(int slot) const
 		{
@@ -49,7 +53,7 @@ namespace ShortcutDock
 		{
 			if (px<0 || py<0 || px>=width || py>=height) return false;
 			int distance=edge==Top?height-1-py:edge==Bottom?py:edge==Left?width-1-px:px;
-			return distance<(std::min)(Scale(7,dpi),pad+(step-icon)/2);
+			return distance<(std::min)(GripDepth(dpi),(Thickness()-icon)/2);
 		}
 		int Hit(int px,int py) const
 		{
@@ -79,7 +83,7 @@ namespace ShortcutDock
 		out.visible=out.paged?(std::max)(1,capacity-3):count;
 		out.first=std::clamp(offset,0,count-out.visible);
 		const int length=out.Slots()*out.step+2*out.pad;
-		const int thickness=out.step+2*out.pad;
+		const int thickness=(std::min)(out.step+2*out.pad,out.icon+2*GripDepth(dpi));
 		out.width=out.vertical?thickness:length;
 		out.height=out.vertical?length:thickness;
 		out.x=edge==Left?left+margin:edge==Right?right-margin-out.width:left+(right-left-out.width)/2;
