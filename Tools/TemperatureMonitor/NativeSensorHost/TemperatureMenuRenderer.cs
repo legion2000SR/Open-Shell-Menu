@@ -5,12 +5,12 @@ using System.Windows.Forms;
 
 internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
 {
-    private readonly Color canvas, ink, muted, accent, selection, iconAccent, divider;
-    private readonly bool lightTheme;
+    // Match StartContext::Popup in StartContextMenu.h. Selection uses the raw
+    // accent. The marker, glyphs and icon backgrounds use its readable variant.
+    private readonly Color canvas, ink, muted, accent, selection, iconAccent, iconBackground, divider;
 
     private TemperatureMenuRenderer(bool light, Color raw)
     {
-        lightTheme = light;
         RoundedEdges = false;
         canvas = light ? Color.FromArgb(249, 249, 250) : Color.FromArgb(29, 29, 32);
         ink = light ? Color.FromArgb(29, 29, 32) : Color.FromArgb(235, 235, 239);
@@ -18,6 +18,7 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         divider = light ? Color.FromArgb(218, 218, 223) : Color.FromArgb(62, 62, 68);
         accent = MonitorOptions.VisibleAccent(raw, light);
         selection = MonitorOptions.Mix(canvas, raw, light ? 13 : 20);
+        iconBackground = MonitorOptions.Mix(light ? Color.White : Color.FromArgb(34, 34, 38), accent, light ? 20 : 28);
         iconAccent = MonitorOptions.Mix(light ? Color.Black : Color.White, accent, light ? 68 : 70);
     }
 
@@ -31,22 +32,27 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
             if (key?.GetValue("AppsUseLightTheme") is int apps) return apps != 0;
         }
         catch (Exception) { /* Use the current Windows menu colour. */ }
-        return SystemColors.Menu.GetBrightness() >= 0.5f;
+        Color menu = SystemColors.Menu;
+        return 299 * menu.R + 587 * menu.G + 114 * menu.B >= 128000;
     }
 
     internal static void Apply(ContextMenuStrip menu)
     {
-        if (SystemInformation.HighContrast)
-        {
-            menu.RenderMode = ToolStripRenderMode.System;
-            menu.BackColor = SystemColors.Menu;
-            menu.ForeColor = SystemColors.MenuText;
-            return;
-        }
-        var renderer = new TemperatureMenuRenderer(LightMode(), MonitorOptions.ReadAccent());
-        menu.Renderer = renderer;
-        menu.BackColor = renderer.canvas;
-        menu.ForeColor = renderer.ink;
+        // Read the current shell mode and accent once per invocation, including
+        // when the user switches themes while the monitor is already running.
+        ApplyPalette(menu, SystemInformation.HighContrast ? null :
+            new TemperatureMenuRenderer(LightMode(), MonitorOptions.ReadAccent()));
+    }
+
+    private static void ApplyPalette(ToolStripDropDown menu, TemperatureMenuRenderer? renderer)
+    {
+        if (renderer == null) menu.RenderMode = ToolStripRenderMode.System;
+        else menu.Renderer = renderer;
+        menu.BackColor = renderer?.canvas ?? SystemColors.Menu;
+        menu.ForeColor = renderer?.ink ?? SystemColors.MenuText;
+        foreach (ToolStripItem entry in menu.Items)
+            if (entry is ToolStripMenuItem { HasDropDownItems: true } parent)
+                ApplyPalette(parent.DropDown, renderer);
     }
 
     private static int Px(ToolStripItem item, int size) =>
@@ -70,29 +76,55 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
     {
-        using var pen = new Pen(divider);
-        int inset = Px(e.Item, 10), y = e.Item.Height / 2;
-        e.Graphics.DrawLine(pen, inset, y, e.Item.Width - inset, y);
+        int inset = Px(e.Item, 14);
+        using var brush = new SolidBrush(divider);
+        e.Graphics.FillRectangle(brush, inset, e.Item.Height / 2,
+            Math.Max(0, e.Item.Width - 2 * inset), Px(e.Item, 1));
+    }
+
+    private static void RoundedFill(Graphics graphics, Rectangle rect, int diameter, Color color)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0) return;
+        diameter = Math.Min(diameter, Math.Min(rect.Width, rect.Height));
+        using var path = new GraphicsPath();
+        path.AddArc(rect.Left, rect.Top, diameter, diameter, 180, 90);
+        path.AddArc(rect.Right - diameter, rect.Top, diameter, diameter, 270, 90);
+        path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(rect.Left, rect.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        using var brush = new SolidBrush(color);
+        graphics.FillPath(brush, path);
     }
 
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         var item = e.Item;
-        bool hot = item.Enabled && item.Selected;
-        using var fill = new SolidBrush(hot ? selection : canvas);
-        e.Graphics.FillRectangle(fill, 0, 0, item.Width, item.Height);
-        if (!hot) return;
+        using var background = new SolidBrush(canvas);
+        e.Graphics.FillRectangle(background, 0, 0, item.Width, item.Height);
+        if (!item.Enabled || !item.Selected) return;
+        var row = new Rectangle(Point.Empty, item.Size);
+        row.Inflate(-Px(item, 4), -Px(item, 1));
+        RoundedFill(e.Graphics, row, Px(item, 10), selection);
         using var marker = new SolidBrush(accent);
-        int x = item.RightToLeft == RightToLeft.Yes ? item.Width - Px(item, 6) : Px(item, 4);
-        e.Graphics.FillRectangle(marker, x, Px(item, 4), Px(item, 2), item.Height - Px(item, 8));
+        int x = item.RightToLeft == RightToLeft.Yes ? item.Width - Px(item, 8) : Px(item, 5);
+        int inset = Px(item, 5);
+        e.Graphics.FillRectangle(marker, x, inset, Px(item, 2), Math.Max(0, item.Height - 2 * inset));
+    }
+
+    private Color GlyphColor(bool enabled, bool highlighted) =>
+        !enabled ? muted : highlighted ? iconAccent : accent;
+
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+    {
+        e.ArrowColor = GlyphColor(e.Item?.Enabled == true, e.Item?.Selected == true);
+        base.OnRenderArrow(e);
     }
 
     private enum CommandGlyph { None, Sliders, DisablePower, EnablePower }
 
     private static CommandGlyph GlyphFor(string text)
     {
-        // Match action labels rather than a checked state. Only the actual
-        // CPU/GPU switches should continue using their checkbox glyphs.
+        // Keep the sliders and power commands distinct from indicator switches.
         if (string.Equals(text, "Monitor Options", StringComparison.OrdinalIgnoreCase))
             return CommandGlyph.Sliders;
         if (string.Equals(text, "Disable Hardware Monitor", StringComparison.OrdinalIgnoreCase))
@@ -100,17 +132,6 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         if (string.Equals(text, "Enable Hardware Monitor", StringComparison.OrdinalIgnoreCase))
             return CommandGlyph.EnablePower;
         return CommandGlyph.None;
-    }
-
-    private Color GlyphColor(CommandGlyph glyph, bool enabled, bool selected)
-    {
-        if (!enabled) return muted;
-        return glyph switch
-        {
-            CommandGlyph.DisablePower => lightTheme ? Color.FromArgb(177, 35, 48) : Color.FromArgb(255, 112, 124),
-            CommandGlyph.EnablePower => lightTheme ? Color.FromArgb(18, 114, 57) : Color.FromArgb(98, 217, 151),
-            _ => selected ? iconAccent : ink
-        };
     }
 
     private static void DrawCommandGlyph(Graphics graphics, Rectangle bounds, int size,
@@ -159,28 +180,55 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
             GlyphFor("Show CPU temperature") != CommandGlyph.None ||
             GlyphFor("Show GPU temperature") != CommandGlyph.None) return false;
 
-        // Exercise both theme palettes and the actual drawing at normal
-        // and doubled DPI without opening a live sensor menu.
-        foreach (bool light in new[] { false, true })
+        // Known results from the native Start popup for the default accent.
+        // Also cover a custom colour, and both contrast adjustments at extremes.
+        Color red = MonitorOptions.FromColorRef(0x483FE0);
+        if (!VerifyPalette(false, red, Color.FromArgb(68,35,40), Color.FromArgb(87,42,47), Color.FromArgb(233,120,126)) ||
+            !VerifyPalette(true, red, Color.FromArgb(245,224,226), Color.FromArgb(248,216,218), Color.FromArgb(152,42,48)) ||
+            !VerifyPalette(false, Color.FromArgb(10,120,219), Color.FromArgb(25,47,69), Color.FromArgb(27,58,88), Color.FromArgb(83,160,229)) ||
+            new TemperatureMenuRenderer(false, Color.Black).accent != Color.FromArgb(102,102,102) ||
+            new TemperatureMenuRenderer(true, Color.White).accent != Color.FromArgb(147,147,147)) return false;
+        return true;
+    }
+
+    private static bool VerifyPalette(bool light, Color raw, Color expectedSelection,
+        Color expectedBackground, Color expectedIcon)
+    {
+        var renderer = new TemperatureMenuRenderer(light, raw);
+        if (renderer.selection != expectedSelection || renderer.iconBackground != expectedBackground ||
+            renderer.GlyphColor(true, true) != expectedIcon || renderer.GlyphColor(true, false) != raw ||
+            renderer.GlyphColor(false, true) != renderer.muted) return false;
+
+        using var menu = new ContextMenuStrip();
+        var parent = new ToolStripMenuItem("Options");
+        parent.DropDownItems.Add("Child");
+        menu.Items.Add(parent);
+        ApplyPalette(menu, renderer);
+        if (!ReferenceEquals(parent.DropDown.Renderer, renderer) || parent.DropDown.BackColor != renderer.canvas ||
+            parent.DropDown.ForeColor != renderer.ink) return false;
+        ApplyPalette(menu, null);
+        if (menu.Renderer is TemperatureMenuRenderer || parent.DropDown.Renderer is TemperatureMenuRenderer ||
+            parent.DropDown.BackColor != SystemColors.Menu || parent.DropDown.ForeColor != SystemColors.MenuText) return false;
+
+        foreach (int size in new[] { 16, 32 })
         {
-            var renderer = new TemperatureMenuRenderer(light, Color.Red);
-            foreach (int size in new[] { 16, 32 })
+            foreach (var glyph in new[] { CommandGlyph.Sliders, CommandGlyph.DisablePower, CommandGlyph.EnablePower })
             {
-                foreach (var glyph in new[] { CommandGlyph.Sliders, CommandGlyph.DisablePower, CommandGlyph.EnablePower })
-                {
-                    using var bitmap = new Bitmap(size + 8, size + 8);
-                    Color color = renderer.GlyphColor(glyph, true, false);
-                    using (var graphics = Graphics.FromImage(bitmap))
-                        DrawCommandGlyph(graphics, new Rectangle(0, 0, bitmap.Width, bitmap.Height),
-                            size, glyph, color);
-                    int pixels = 0;
-                    for (int y = 0; y < bitmap.Height; y++)
-                        for (int x = 0; x < bitmap.Width; x++)
-                            if (bitmap.GetPixel(x, y).A > 100) pixels++;
-                    if (pixels < size ||
-                        (glyph == CommandGlyph.DisablePower && color.R <= color.G) ||
-                        (glyph == CommandGlyph.EnablePower && color.G <= color.R)) return false;
-                }
+                using var bitmap = new Bitmap(size + 8, size + 8);
+                using (var graphics = Graphics.FromImage(bitmap))
+                    DrawCommandGlyph(graphics, new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                        size, glyph, renderer.GlyphColor(true, true));
+                int pixels = 0;
+                for (int y = 0; y < bitmap.Height; y++)
+                    for (int x = 0; x < bitmap.Width; x++)
+                    {
+                        Color pixel = bitmap.GetPixel(x, y);
+                        // Antialiased edges round when GDI+ converts premultiplied pixels.
+                        if (pixel.A > 100 && Math.Abs(pixel.R - expectedIcon.R) <= 3 &&
+                            Math.Abs(pixel.G - expectedIcon.G) <= 3 && Math.Abs(pixel.B - expectedIcon.B) <= 3)
+                            pixels++;
+                    }
+                if (pixels < size) return false;
             }
         }
         return true;
@@ -192,19 +240,31 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
         e.TextColor = item.Enabled ? ink : muted;
         base.OnRenderItemText(e);
         if (item.Image != null) return;
-        int margin = Px(item, 30);
-        int left = item.RightToLeft == RightToLeft.Yes ? item.Width - margin : 0;
-        var bounds = new Rectangle(left, 0, margin, item.Height);
+        // Fit the native 40-pixel icon column to the space WinForms reserves
+        // before the text. Mirror the glyph and marker together in RTL menus.
+        bool rtl = item.RightToLeft == RightToLeft.Yes;
+        int margin = rtl ? item.Width - e.TextRectangle.Right : e.TextRectangle.Left;
+        int edge = Px(item, 8);
+        int radius = Math.Min(Px(item, 12), Math.Min(item.Height / 2 - Px(item, 1), (margin - edge) / 2));
+        if (radius <= 0) return;
+        int centre = rtl ? item.Width - edge - radius : edge + radius;
+        var bounds = new Rectangle(centre - radius, item.Height / 2 - radius, 2 * radius, 2 * radius);
+        bool active = item is ToolStripMenuItem { Checked: true };
+        bool highlighted = item.Selected || active;
+        Color color = GlyphColor(item.Enabled, highlighted);
+        if (item.Enabled && highlighted)
+            RoundedFill(e.Graphics, bounds, Px(item, 8), iconBackground);
         var commandGlyph = GlyphFor(item.Text ?? string.Empty);
         if (commandGlyph != CommandGlyph.None)
         {
-            DrawCommandGlyph(e.Graphics, bounds, Px(item, 16), commandGlyph,
-                GlyphColor(commandGlyph, item.Enabled, item.Selected));
+            DrawCommandGlyph(e.Graphics, bounds, Math.Min(bounds.Width, Px(item, 16)), commandGlyph, color);
             return;
         }
-        bool active = item is ToolStripMenuItem { Checked: true };
         string glyph = active ? "\uE73E" : item.Text switch
         {
+            "Live dashboard..." => "\uE9D2",
+            "Network activity..." => "\uE968",
+            "Install Sensor Service..." or "Uninstall Sensor Service..." => "\uE713",
             "Show indicators" => "\uE9D2",
             "Show Window" => "\uE8A7",
             "Restore missing CPU icon" => "\uE7A7",
@@ -216,9 +276,8 @@ internal sealed class TemperatureMenuRenderer : ToolStripProfessionalRenderer
             "LegionShell Settings" => "\uE713",
             _ => "\uE739"
         };
-        using var font = new Font("Segoe MDL2 Assets", Px(item, 14), FontStyle.Regular, GraphicsUnit.Pixel);
-        TextRenderer.DrawText(e.Graphics, glyph, font, bounds,
-            !item.Enabled ? muted : active || item.Selected ? iconAccent : ink,
+        using var font = new Font("Segoe MDL2 Assets", Math.Min(bounds.Width, Px(item, 16)), FontStyle.Regular, GraphicsUnit.Pixel);
+        TextRenderer.DrawText(e.Graphics, glyph, font, bounds, color,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
             TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
     }
