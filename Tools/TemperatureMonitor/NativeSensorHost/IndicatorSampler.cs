@@ -140,6 +140,9 @@ internal sealed class IndicatorSampler
             WaitUntil(3000, 2000) != 1000) return false;
         config[1] = config[1] with { Widget = false };
         if (sampler.DueHardware(config, 5000) != 0) return false;
+        config[12] = config[12] with { Widget = true };
+        if (sampler.DueHardware(config, 5000) != Indicator.Board) return false;
+        config[12] = config[12] with { Widget = false };
         sampler.Reset();
         if (sampler.DueHardware(config, 1) != 5 || sampler.DashboardDue(config, 1)) return false;
         var live = new MonitorOptions().ForDashboard().Indicators;
@@ -169,6 +172,7 @@ internal sealed class IndicatorSampler
             {
                 values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
                 int period = GamingPeriod(i, d.Period(options.RefreshSeconds), gaming);
+                if (d.Backend == Indicator.Board) period = Math.Max(period, BoardReadings.Period);
                 if (i < 2 && d.Seconds == 0 && adaptiveDelay > 0 && !d.Warn(values[i])) period = adaptiveDelay;
                 due[i] = now + period;
             }

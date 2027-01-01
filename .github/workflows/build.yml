@@ -131,13 +131,14 @@ jobs:
       - name: Validate L2K performance benchmark PowerShell syntax
         shell: pwsh
         run: |
-          $errors = $null
-          $tokens = $null
-          $path = (Resolve-Path 'Tools/Performance/Measure-OpenShell.ps1').Path
-          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.Message }
-            throw "L2K performance benchmark has PowerShell syntax errors"
+          foreach ($script in Get-ChildItem 'Tools/Performance/*.ps1') {
+            $errors = $null
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax errors in $($script.Name)"
+            }
           }
           Write-Host "L2K performance benchmark syntax passed"
 
@@ -602,20 +603,21 @@ jobs:
           archive: false
 
       - name: Compare desktop builds
-        if: github.event_name == 'pull_request' && github.head_ref == 'feature/desktop-performance-021'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'feature/desktop-')
         shell: pwsh
         timeout-minutes: 8
         run: |
           ./Tools/Performance/Compare-DesktopBuilds.ps1 -Candidate 'Src/Setup/Final/LegionShellSetup*.exe'
 
       - name: Upload comparison samples
-        if: github.event_name == 'pull_request' && github.head_ref == 'feature/desktop-performance-021'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'feature/desktop-')
         uses: actions/upload-artifact@v7
         with:
           name: menu-comparison
           path: |
             ${{ runner.temp }}/menu-comparison.csv
             ${{ runner.temp }}/editor-comparison.csv
+            ${{ runner.temp }}/menu-opens.csv
           if-no-files-found: error
 
       - name: Verify final setup bootstrapper extracts x64 MSI

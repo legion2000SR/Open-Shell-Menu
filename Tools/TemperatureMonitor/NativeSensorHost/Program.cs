@@ -501,7 +501,7 @@ internal sealed record SensorSnapshot(float? Cpu, float? Gpu, string CpuName, st
     // owner explicitly replaces this cache with Unavailable.
     internal SensorSnapshot MergeGroups(SensorSnapshot fresh, int groups, int requestedMask)
     {
-        if ((groups & requestedMask & 7) == (requestedMask & 7)) return fresh;
+        if ((groups & requestedMask & Indicator.AllGroups) == (requestedMask & Indicator.AllGroups)) return fresh;
         var merged = new SensorSnapshot((groups & 1) != 0 ? fresh.Cpu : Cpu,
             (groups & 2) != 0 ? fresh.Gpu : Gpu,
             (groups & 1) != 0 ? fresh.CpuName : CpuName,

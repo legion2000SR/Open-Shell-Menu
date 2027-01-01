@@ -15,7 +15,10 @@ internal sealed class PerformanceDashboard : Form
 
     private readonly Queue<Sample> samples = new(320);
     private readonly Icon windowIcon = LegionShellWindowIcon.Create();
-    private readonly Button range = new() { AutoSize = true, FlatStyle = FlatStyle.Flat };
+    private readonly DaySamples<Sample> day = new();
+    private readonly ComboBox range = new() { DropDownStyle = ComboBoxStyle.DropDownList,
+        Width = 144, AccessibleName = "Dashboard history range" };
+    private static readonly int[] Periods = { 60, 300, 900, 3600, 86400 };
     private Sample last;
     private int seconds = 60;
 
@@ -29,11 +32,12 @@ internal sealed class PerformanceDashboard : Form
         MinimumSize = new Size(450, 350);
         BackColor = SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(17, 17, 19);
         ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : Color.WhiteSmoke;
-        range.Text = "Show 5 minutes";
-        range.Click += (_, _) =>
+        range.Items.AddRange(new object[] { "1 minute", "5 minutes", "15 minutes", "1 hour", "24 hours" });
+        range.SelectedIndex = 0;
+        range.SelectedIndexChanged += (_, _) =>
         {
-            seconds = seconds == 60 ? 300 : 60;
-            range.Text = seconds == 60 ? "Show 5 minutes" : "Show 1 minute";
+            if (range.SelectedIndex < 0) return;
+            seconds = Periods[range.SelectedIndex];
             Invalidate();
         };
         Controls.Add(range);
@@ -68,10 +72,27 @@ internal sealed class PerformanceDashboard : Form
         var (now, reading) = update;
         float? Value(int i) => reading.At(i) is float v && float.IsFinite(v) && v >= 0 ? v : null;
         last = new Sample(now, Value(2), Value(3), Value(4), Value(8), Value(9));
-        while (samples.Count >= 640 || (samples.TryPeek(out var s) && now - s.Time > 300000))
+        while (samples.Count >= 3601 || (samples.TryPeek(out var s) && now - s.Time > 3600000))
             samples.Dequeue();
         samples.Enqueue(last);
+        day.Add(now, last);
         Invalidate();
+    }
+
+    private IEnumerable<Sample> VisibleSamples()
+    {
+        long now = last.Time;
+        if (seconds == 86400)
+        {
+            foreach (var s in day.Values(now, seconds * 1000))
+                if (s.Time < now) yield return s;
+            if (samples.Count != 0) yield return last;
+        }
+        else
+        {
+            foreach (var s in samples)
+                if (now - s.Time <= seconds * 1000L) yield return s;
+        }
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -90,13 +111,13 @@ internal sealed class PerformanceDashboard : Form
             TextRenderer.DrawText(g, text, font, box, color, TextFormatFlags.SingleLine |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter |
                 (right ? TextFormatFlags.Right : TextFormatFlags.Left));
-        Label(seconds == 60 ? "Last minute" : "Last 5 minutes", Font, muted,
+        Label(seconds == 86400 ? "Minute samples while open" : "While dashboard is open", Font, muted,
             new Rectangle(range.Right, range.Top, ClientSize.Width - range.Right - gap, range.Height), true);
         if (w < 60 || h < Font.Height * 3) return;
 
         long start = last.Time - seconds * 1000L;
         float peak = 0;
-        foreach (var s in samples)
+        foreach (var s in VisibleSamples())
             if (s.Time >= start) peak = Math.Max(peak, Math.Max(s.Down ?? 0, s.Up ?? 0));
         float network = TemperatureGraphs.NetworkCeiling(peak);
         string Rate(float? val) => val is float v ? TemperatureGraphs.Rate(v) : "N/A";
@@ -132,13 +153,13 @@ internal sealed class PerformanceDashboard : Form
                 if (series == 4) pen.DashStyle = DashStyle.Dash;
                 PointF? prior = null;
                 long priorTime = 0;
-                foreach (var s in samples)
+                foreach (var s in VisibleSamples())
                 {
                     if (s.Time < start || s.Read(series) is not float reading) { prior = null; continue; }
                     float fraction = Math.Clamp(reading / (i == 3 ? network : 100f), 0, 1);
                     var point = new PointF(plot.Left + plot.Width * ((s.Time - start) / (seconds * 1000f)),
                         plot.Bottom - plot.Height * fraction);
-                    if (prior is PointF p && s.Time - priorTime < 3500) g.DrawLine(pen, p, point);
+                    if (prior is PointF p && s.Time - priorTime < (seconds == 86400 ? 90000 : 3500)) g.DrawLine(pen, p, point);
                     else g.DrawEllipse(pen, point.X - 1, point.Y - 1, 2, 2);
                     prior = point;
                     priorTime = s.Time;
@@ -177,7 +198,19 @@ internal sealed class PerformanceDashboard : Form
         using var bitmap = new Bitmap(view.Width, view.Height);
         view.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
         var newest = view.last;
-        return view.samples.Count == 301 && view.samples.Peek().Time == 10000 &&
-            newest.Time == 310000 && newest.Cpu == 37 && newest.Gpu == null && newest.Up == 0;
+        view.range.SelectedIndex = 1;
+        if (view.VisibleSamples().Count() != 301 || view.VisibleSamples().First().Time != 10000 ||
+            newest.Time != 310000 || newest.Cpu != 37 || newest.Gpu != null || newest.Up != 0) return false;
+        for (int n = 311; n <= 3700; n++)
+        {
+            feed.Publish(n * 1000L, point);
+            view.Consume(feed);
+        }
+        view.range.SelectedIndex = 2;
+        if (view.VisibleSamples().Count() != 901) return false;
+        view.range.SelectedIndex = 3;
+        if (view.VisibleSamples().Count() != 3601) return false;
+        view.range.SelectedIndex = 4;
+        return view.VisibleSamples().Count() == 63 && view.VisibleSamples().Last().Time == 3700000;
     }
 }

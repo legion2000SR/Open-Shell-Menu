@@ -25,6 +25,10 @@ internal static partial class HardwareReadings
             Add("LaunchError", "Setup launch error");
             Add("MsiResult", "Windows Installer result");
             Add("Controller", "Start menu controller", n => n == 1 ? "Ready" : "Not ready");
+            Add("SecondaryBefore", "Secondary taskbars before setup");
+            Add("SecondaryExpected", "Secondary taskbars checked after setup");
+            Add("SecondaryReady", "Secondary taskbars responding after setup");
+            Add("SecondaryFinal", "Secondary taskbars responding at final check");
             Add("InitialTray", "Taskbar after setup", Tray);
             Add("WaitMs", "Initial taskbar wait", n => $"{n:N0} ms");
             Add("RecoveryStep", "Taskbar recovery", Recovery);
@@ -290,5 +294,68 @@ internal static partial class HardwareReadings
             Tray(1) == "Unresponsive" && Tray(2) != Tray(3) &&
             Enumerable.Range(0, 15).Select(Recovery).Distinct().Count() == 15 &&
             Recovery(1).Contains("Controller") && Recovery(11).Contains("graceful");
+    }
+}
+
+// Only instantiated when a motherboard indicator or widget is selected. Reuse
+// the worker's HAWK session; a fast dashboard refresh must not poll Super I/O.
+internal sealed class BoardReadings
+{
+    internal const int Period = 5000;
+    private long next;
+    private float? fan, vcore;
+
+    internal void CopyTo(Computer computer, float?[] metrics)
+    {
+        if (Environment.TickCount64 >= next)
+        {
+            fan = vcore = null;
+            try
+            {
+                computer.IsMotherboardEnabled = true;
+                foreach (var device in computer.Hardware)
+                    if (device.HardwareType is HardwareType.Motherboard or HardwareType.SuperIO or HardwareType.EmbeddedController)
+                        Visit(device, 0);
+            }
+            catch (Exception) { fan = vcore = null; }
+            next = Environment.TickCount64 + Period;
+        }
+        metrics[12] = fan;
+        metrics[13] = vcore;
+    }
+
+    private void Visit(IHardware device, int depth)
+    {
+        if (depth > 4) return;
+        try { device.Update(); } catch (Exception) { return; }
+        foreach (var sensor in device.Sensors)
+            if (sensor.Value is float value) Consider(sensor.SensorType, sensor.Name, value);
+        foreach (var child in device.SubHardware) Visit(child, depth + 1);
+    }
+
+    private void Consider(SensorType type, string name, float value)
+    {
+        if (type == SensorType.Fan && value is >= 0 and <= 100000 && (!fan.HasValue || value > fan))
+            fan = value;
+        // Do not guess the mapping of generic VIN channels, VID or auxiliary rails.
+        if (type == SensorType.Voltage && !vcore.HasValue && value is > 0 and <= 3 &&
+            name.Trim().ToUpperInvariant() is "VCORE" or "CPU VCORE" or "CPU CORE" or "CPU CORE VOLTAGE" or "VCORE CPU")
+            vcore = value;
+    }
+
+    internal static bool Verify()
+    {
+        var board = new BoardReadings();
+        board.Consider(SensorType.Voltage, "VIN1", 1.25f);
+        board.Consider(SensorType.Voltage, "CPU VID", 1.12f);
+        board.Consider(SensorType.Voltage, "Vcore", float.NaN);
+        board.Consider(SensorType.Fan, "CPU fan", -1);
+        if (board.fan != null || board.vcore != null) return false;
+        board.Consider(SensorType.Fan, "CPU fan", 0);
+        if (board.fan != 0) return false;
+        board.Consider(SensorType.Fan, "Chassis", 1450);
+        board.Consider(SensorType.Fan, "Aux", 850);
+        board.Consider(SensorType.Voltage, " CPU VCore ", 1.235f);
+        return board.fan == 1450 && board.vcore == 1.235f;
     }
 }

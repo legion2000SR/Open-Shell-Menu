@@ -4,31 +4,32 @@
 // or keep a mapping alive across helper restarts.
 namespace HardwareWidgets
 {
+const int Channels=14;
 // Keep sensor IDs stable in shared memory. Only the menu changes presentation.
 // Each ID is a hex digit. Ignore invalid/duplicate IDs and append missing ones.
 struct Order
 {
-	int ids[12];
+	int ids[Channels];
 	void Parse(const wchar_t *value)
 	{
 		unsigned int seen=0;
 		int count=0;
-		for (int i=0;value && i<12 && value[i];i++)
+		for (int i=0;value && i<Channels && value[i];i++)
 		{
 			wchar_t ch=value[i];
-			int id=ch>=L'0' && ch<=L'9'?ch-L'0':ch==L'A'?10:ch==L'B'?11:-1;
+			int id=ch>=L'0' && ch<=L'9'?ch-L'0':ch>=L'A' && ch<=L'D'?10+ch-L'A':-1;
 			if (id<0 || (seen&(1u<<id))) continue;
 			ids[count++]=id;
 			seen|=1u<<id;
 		}
-		for (int id=0;id<12;id++)
+		for (int id=0;id<Channels;id++)
 			if (!(seen&(1u<<id))) ids[count++]=id;
 	}
 	// Move by visible position, keeping disabled IDs in their existing slots.
 	bool Move(DWORD mask,int from,int to)
 	{
-		int slots[12], count=0;
-		for (int i=0;i<12;i++)
+		int slots[Channels], count=0;
+		for (int i=0;i<Channels;i++)
 			if (mask&(1u<<ids[i])) slots[count++]=i;
 		if (from<0 || to<0 || from>=count || to>=count || from==to) return false;
 		int item=ids[slots[from]];
@@ -37,34 +38,34 @@ struct Order
 		ids[slots[to]]=item;
 		return true;
 	}
-	void Encode(wchar_t (&value)[13]) const
+	void Encode(wchar_t (&value)[Channels+1]) const
 	{
-		for (int i=0;i<12;i++) value[i]=L"0123456789AB"[ids[i]];
-		value[12]=0;
+		for (int i=0;i<Channels;i++) value[i]=L"0123456789ABCD"[ids[i]];
+		value[Channels]=0;
 	}
 };
 
 struct Line
 {
 	DWORD color;
-	int samples[24]; // Network rates in 10 B/s steps, all other readings in tenths.
+	int samples[24]; // Network rates in 10 B/s steps, Vcore in mV, all other readings in tenths.
 };
 struct Frame
 {
 	DWORD sequence, version, tick, mask;
-	Line lines[12];
+	Line lines[Channels];
 };
-static_assert(sizeof(Frame)==1216,"Widget feed layout mismatch");
+static_assert(sizeof(Frame)==1416,"Widget feed layout mismatch");
 
 inline bool Valid( const Frame &data, DWORD now )
 {
-	return data.sequence && !(data.sequence&1) && data.version==2 &&
-		data.mask && !(data.mask&~0xfffu) && now-data.tick<=65000;
+	return data.sequence && !(data.sequence&1) && data.version==3 &&
+		data.mask && !(data.mask&~0x3fffu) && now-data.tick<=65000;
 }
 
 inline bool Read( Frame &data )
 {
-	HANDLE file=OpenFileMapping(FILE_MAP_READ,FALSE,L"Local\\LegionShell.StartWidgets.v2");
+	HANDLE file=OpenFileMapping(FILE_MAP_READ,FALSE,L"Local\\LegionShell.StartWidgets.v3");
 	if (!file) return false;
 	const Frame *view=(const Frame*)MapViewOfFile(file,FILE_MAP_READ,0,0,sizeof(Frame));
 	CloseHandle(file);
@@ -94,6 +95,17 @@ inline TileSize SizeOf(DWORD sizes,int id)
 	return static_cast<TileSize>(size);
 }
 
+inline TileSize StepSize(TileSize size,bool increase)
+{
+	switch (size)
+	{
+	case Compact: return increase?Standard:Compact;
+	case Standard: return increase?Wide:Compact;
+	case Wide: return increase?Large:Standard;
+	default: return increase?Large:Wide;
+	}
+}
+
 // A publication can change only its timestamp or hidden readings. Retain
 // the new snapshot without forcing a repaint; compact tiles display only
 // the latest value, while standard/wide tiles also display the history.
@@ -108,7 +120,7 @@ inline DWORD MergeSnapshot(Frame &current, Frame *next, DWORD sizes)
 	if (next->sequence==current.sequence && next->tick==current.tick) return 0;
 	const DWORD selected=current.mask;
 	DWORD dirty=current.sequence?0:selected;
-	for (int i=0;i<12;i++)
+	for (int i=0;i<Channels;i++)
 	{
 		const DWORD bit=1u<<i;
 		if (!(next->mask&bit)) memset(&next->lines[i],0xff,sizeof(Line));
@@ -127,7 +139,7 @@ inline DWORD MergeSnapshot(Frame &current, Frame *next, DWORD sizes)
 inline const wchar_t *Key(int id)
 {
 	static const wchar_t *const keys[]={L"WidgetCpu",L"WidgetGpu",L"WidgetCpuLoad",L"WidgetGpuLoad",
-		L"WidgetRam",L"WidgetVram",L"WidgetCpuPower",L"WidgetGpuPower",L"WidgetDownload",L"WidgetUpload",L"WidgetFan",L"WidgetDrive"};
+		L"WidgetRam",L"WidgetVram",L"WidgetCpuPower",L"WidgetGpuPower",L"WidgetDownload",L"WidgetUpload",L"WidgetFan",L"WidgetDrive",L"WidgetBoardFan",L"WidgetVcore"};
 	return keys[id];
 }
 
@@ -140,7 +152,7 @@ inline RECT Bounds(const RECT &content,int height)
 // Slot geometry is stable throughout a drag. Settings follow the sensor ID.
 struct Layout
 {
-	int ids[12], row[12], units[13];
+	int ids[Channels], row[Channels], units[Channels+1];
 	int count=0, rows=0;
 	DWORD compactSlots=0;
 
@@ -194,6 +206,22 @@ struct Layout
 		return tile;
 	}
 
+	// Only a drag may land in the gutter or the unused part of a short tile.
+	// Keep the original row and column edges fixed throughout the preview.
+	int Drop(const RECT &area,int dpi,POINT pt) const
+	{
+		if (!PtInRect(&area,pt)) return -1;
+		for (int slot=0;slot<count;slot++)
+		{
+			int last=slot;
+			if (slot+1<count && row[slot+1]==row[slot]) last++;
+			if (last+1==count || pt.y<Tile(area,last+1,dpi).top)
+				return last!=slot && pt.x>=(area.left+area.right)/2+MulDiv(4,dpi,96)/2?last:slot;
+			slot=last;
+		}
+		return -1;
+	}
+
 	int Hit(const RECT &area,int dpi,POINT pt) const
 	{
 		if (!PtInRect(&area,pt)) return -1;
@@ -209,20 +237,26 @@ struct Layout
 inline bool Verify()
 {
 	Order order;
-	wchar_t value[13];
+	wchar_t value[Channels+1];
+	order.Parse(L"0123456789AB"); // old saved order must acquire both new IDs
+	order.Encode(value);
+	if (wcscmp(value,L"0123456789ABCD") || !order.Move(0x3000,1,0) || order.ids[12]!=13) return false;
+	if (StepSize(Compact,false)!=Compact || StepSize(Compact,true)!=Standard || StepSize(Standard,true)!=Wide ||
+		StepSize(Wide,true)!=Large || StepSize(Large,true)!=Large || StepSize(Large,false)!=Wide ||
+		StepSize(Wide,false)!=Standard || StepSize(Standard,false)!=Compact) return false;
 	order.Parse(L"B!B420");
 	order.Encode(value);
-	if (wcscmp(value,L"B4201356789A")!=0) return false;
+	if (wcscmp(value,L"B4201356789ACD")!=0) return false;
 	order.Parse(L"");
 	order.Encode(value);
-	if (wcscmp(value,L"0123456789AB")!=0) return false;
+	if (wcscmp(value,L"0123456789ABCD")!=0) return false;
 	// Five readings with two disabled gaps. Moving to the wide row shifts
 	// the visible items only. A cancelled or out-of-range move changes nothing.
 	if (!order.Move(0x75,0,4) || order.Move(0x75,4,-1)) return false;
 	order.Encode(value);
-	if (wcscmp(value,L"2143560789AB")!=0 || !order.Move(0x75,4,0)) return false;
+	if (wcscmp(value,L"2143560789ABCD")!=0 || !order.Move(0x75,4,0)) return false;
 	order.Encode(value);
-	if (wcscmp(value,L"0123456789AB")!=0) return false;
+	if (wcscmp(value,L"0123456789ABCD")!=0) return false;
 	// Stacked and left-hand displays use negative desktop coordinates.
 	// Verify tile centres and gaps at mixed scaling with every size present.
 	for (int dpi : {96,120,144,168,192,240})
@@ -233,7 +267,8 @@ inline bool Verify()
 		{
 			RECT tile=mixedSizes.Tile(stacked,slot,dpi);
 			POINT centre={(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
-			if (mixedSizes.Hit(stacked,dpi,centre)!=slot ||
+			if (mixedSizes.Drop(stacked,dpi,centre)!=slot || mixedSizes.Drop(stacked,dpi,POINT{centre.x,tile.bottom})!=slot ||
+				mixedSizes.Drop(stacked,dpi,POINT{centre.x,stacked.bottom})!=-1 || mixedSizes.Hit(stacked,dpi,centre)!=slot ||
 				mixedSizes.Hit(stacked,dpi,POINT{centre.x,tile.bottom})!=-1) return false;
 		}
 	}
@@ -272,11 +307,13 @@ inline bool Verify()
 	next.sequence=12;
 	if (MergeSnapshot(current,&next,0)!=3) return false;
 	Frame f={};
-	f.sequence=2; f.version=2; f.mask=1; f.tick=100;
+	f.sequence=2; f.version=3; f.mask=1; f.tick=100;
 	if (!Valid(f,110) || Valid(f,66000)) return false;
 	f.sequence=3;
 	if (Valid(f,110)) return false;
-	f.sequence=4; f.mask=4096;
+	f.sequence=4; f.mask=0x3fff;
+	if (!Valid(f,110)) return false;
+	f.mask=16384;
 	return !Valid(f,110) && Layout(0,order,0).Height(96,900)==0 && Layout(1,order,0).Height(96,900)==52 &&
 		Layout(3,order,0).Height(144,1200)==78 && Layout(0xfff,order,0).Height(96,900)==300 &&
 		Layout(0xfff,order,0).Height(192,600)==0;

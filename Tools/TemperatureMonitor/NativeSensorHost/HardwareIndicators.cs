@@ -27,6 +27,7 @@ internal sealed partial class TemperatureTray
         {
             "%" => $"{v:0}%",
             "W" => $"{v:0}W",
+            "V" => $"{v:0.00}",
             _ => v >= 1000 ? $"{v / 1000:0.#}k" : $"{v:0}"
         };
     }

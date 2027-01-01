@@ -798,7 +798,7 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 	{
 		return entry.first!=0 && !entry.second.bTemp && entry.second.bitmap;
 	};
-	unsigned count=0;
+	unsigned count=0,coldCount=0;
 	ULONGLONG bytes=0,coldBytes=0;
 	for (const auto &entry:m_IconInfos)
 		if (eligible(entry))
@@ -806,28 +806,32 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 			++count;
 			ULONGLONG size=cost(entry.second);
 			bytes+=size;
-			if (!entry.second.lastPaint) coldBytes+=size;
+			if (!entry.second.lastPaint) { coldBytes+=size; ++coldCount; }
 		}
 	bool overBudget=count>maxCount || bytes>maxBytes;
 	if (!overBudget && coldBytes<=coldLimit) return;
 
-	// Leave 25% headroom so the next few icons do not trigger another sort.
+	// Don't build a list of the hot set for a cold-only trim. Heapify once
+	// and order only the victims, leaving 25% headroom on a full trim.
 	using Iterator=decltype(m_IconInfos)::iterator;
 	std::vector<Iterator> oldest;
-	oldest.reserve(count);
+	oldest.reserve(overBudget?count:coldCount);
 	for (auto it=m_IconInfos.begin();it!=m_IconInfos.end();++it)
-		if (eligible(*it)) oldest.push_back(it);
-	std::sort(oldest.begin(),oldest.end(),[&](Iterator a,Iterator b)
+		if (eligible(*it) && (overBudget || !it->second.lastPaint)) oldest.push_back(it);
+	auto newer=[&](Iterator a,Iterator b)
 	{
 		if (a->second.lastPaint!=b->second.lastPaint)
-			return a->second.lastPaint<b->second.lastPaint;
-		return cost(a->second)>cost(b->second);
-	});
+			return a->second.lastPaint>b->second.lastPaint;
+		return cost(a->second)<cost(b->second);
+	};
+	std::make_heap(oldest.begin(),oldest.end(),newer);
 	size_t victims=0;
 	while (victims<oldest.size() && (coldBytes>coldLimit ||
 		(overBudget && (count>maxCount*3/4 || bytes>maxBytes-maxBytes/4))))
 	{
-		IconInfo &icon=oldest[victims++]->second;
+		std::pop_heap(oldest.begin(),oldest.end()-victims,newer);
+		++victims;
+		IconInfo &icon=oldest[oldest.size()-victims]->second;
 		icon.evict=true;
 		ULONGLONG size=cost(icon);
 		bytes-=size;
@@ -854,7 +858,7 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 	}
 	for (size_t i=0;i<victims;i++)
 	{
-		auto it=oldest[i];
+		auto it=oldest[oldest.size()-1-i];
 		if (DeleteObject(it->second.bitmap)) m_IconInfos.erase(it);
 		else it->second.evict=false;
 	}
@@ -971,8 +975,6 @@ static bool ComparePidls( PIDLIST_ABSOLUTE pidl1, PIDLIST_ABSOLUTE pidl2 )
 const CItemManager::ItemInfo *CItemManager::GetItemInfo( IShellItem *pItem, PIDLIST_ABSOLUTE pidl, int refreshFlags, TLocation location )
 {
 	Assert(!RWLock::ThreadHasReadLock(RWLOCK_ITEMS));
-	if ((refreshFlags&INFO_METRO) && GetWinVersion()<WIN_VER_WIN8)
-		refreshFlags&=~INFO_METRO;
 	CComString pName;
 	if (refreshFlags&INFO_NO_PATH)
 		refreshFlags&=~INFO_NO_PATH;
@@ -1075,8 +1077,6 @@ const CItemManager::ItemInfo *CItemManager::GetItemInfo( CString path, int refre
 {
 	Assert(!RWLock::ThreadHasReadLock(RWLOCK_ITEMS));
 	Assert(!path.IsEmpty());
-	if ((refreshFlags&INFO_METRO) && GetWinVersion()<WIN_VER_WIN8)
-		refreshFlags&=~INFO_METRO;
 	CString PATH=path;
 	StringUpper(PATH);
 	unsigned int hash=CalcFNVHash(PATH);
@@ -3049,7 +3049,6 @@ void CItemManager::PreloadItemsThread( void )
 			}
 			else if (g_CacheFolders[i].folder==FOLDERID_MetroApps)
 			{
-				if (GetWinVersion()<WIN_VER_WIN8) continue;
 				wchar_t path[_MAX_PATH]=METRO_APP_ROOT;
 				DoEnvironmentSubst(path,_countof(path));
 				pidl.Attach(ILCreateFromPath(path));
@@ -3447,6 +3446,15 @@ bool CItemManager::VerifyIdleEviction( void )
 		manager.TrimIconsLocked(100,side*side*4*5);
 		if (manager.m_IconInfos.size()!=6 || !manager.m_IconInfos.count(4) ||
 			!manager.m_IconInfos.count(5)) return false;
+
+		// A count-only trim should preserve just the newest 3 eligible
+		// handles, even with a large mix of cold and recently painted icons.
+		for (unsigned key=10;key<74;key++)
+			if (!add(key,false)->bitmap) return false;
+		manager.TrimIconsLocked(4,~0ULL);
+		if (manager.m_IconInfos.size()!=5 || !manager.m_IconInfos.count(71) ||
+			!manager.m_IconInfos.count(72) || !manager.m_IconInfos.count(73) ||
+			!manager.m_IconInfos.count(0) || !manager.m_IconInfos.count(6)) return false;
 
 		// Two references share the transient image. The last-close pass
 		// detaches both but keeps the item alive for a pending command.

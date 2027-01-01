@@ -64,3 +64,13 @@ On Windows 11 with the tray installed, the helper logs tray setup, first poll an
 ### Comparing startup settings costs
 
 Run the profiler with `-SignIn -CloseAfterTest` to exercise the controller's `-startup` path. Repeat with `-FullSettings` for the previous full settings and translation load. The switches only affect the launched process. Use an account with AutoStart enabled and no configured delay for timing comparisons. SettingsAndTranslationsMs measures the controller's settings work. It excludes Explorer's separate initialisation and the configured delay. MessageLoopMs includes that delay. Alternate modes and compare medians on the same machine.
+
+## Isolated comparison on Windows runners
+
+Same-repository desktop feature PRs run Compare-DesktopBuilds.ps1. The script verifies pinned SHA-256 digests for upstream 4.4.198 and the v0.0.21 beta, then extracts the packages beside the candidate. It collects settings export results for all three builds and editor results for the two LegionShell builds.
+
+MenuProbe.cpp loads each extracted upstream and candidate menu DLL in a new process with an in-process taskbar window. It uses the no-hook menu path. Each of two runs per build records a first open and 20 subsequent opens. The timer starts before ToggleStartMenu and stops after confirming a visible menu window and calling UpdateWindow. Order is upstream, candidate, candidate, upstream. The runner reports the median and nearest-rank p95 of 40 warm opens per build.
+
+After the last close, the probe waits five seconds, then measures ten seconds of process CPU time and samples private memory and working set. The repeated idle values in menu-opens.csv describe the whole run. Average once per run. Idle CPU is process time in milliseconds, so a zero can reflect timer resolution.
+
+These measurements include the test host and DLL. They exclude keyboard dispatch, Explorer, the sensor service, a physical display and desktop composition timing. Keep the interactive Windows 11 check for user-visible latency, Explorer recovery and desktop resource usage.

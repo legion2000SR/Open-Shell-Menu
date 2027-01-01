@@ -2542,7 +2542,7 @@ void CMenuContainer::DrawBackground( HDC hdc, const RECT &drawRect )
 
 static const wchar_t *HardwareWidgetLabel(int id, bool compact)
 {
-	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp"};
+	static const wchar_t *const names[]={L"CPU temp",L"GPU temp",L"CPU load",L"GPU load",L"RAM",L"VRAM",L"CPU power",L"GPU power",L"Download",L"Upload",L"GPU fan",L"Drive temp",L"Max fan",L"Vcore"};
 	if (compact && id==0) return L"CPU";
 	if (compact && id==1) return L"GPU";
 	return names[id];
@@ -2552,7 +2552,7 @@ static const wchar_t *HardwareWidgetLabel(int id, bool compact)
 // GDI inside the existing buffered paint, with no child windows or UI thread I/O.
 static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets::Frame &frame, int dpi, const HardwareWidgets::Order *order=NULL, int dropSlot=-1, DWORD sizes=0, const HardwareWidgets::Order *fixedOrder=NULL )
 {
-	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C"};
+	static const wchar_t *const units[]={L"\u00b0C",L"\u00b0C",L"%",L"%",L"%",L"%",L" W",L" W",L" MB/s",L" MB/s",L" RPM",L"\u00b0C",L" RPM",L" V"};
 	int count=HardwareWidgets::Count(frame.mask);
 	if (!count || area.right<=area.left || area.bottom<=area.top || !RectVisible(dc,&area)) return;
 	int saved=SaveDC(dc);
@@ -2564,7 +2564,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	if (!order) { initial.Parse(L""); order=&initial; }
 	HardwareWidgets::Layout layout(frame.mask,fixedOrder?*fixedOrder:*order,sizes);
 	int pad=MulDiv(4,dpi,96);
-	RECT tiles[12];
+	RECT tiles[HardwareWidgets::Channels];
 	int height=area.bottom-area.top;
 	for (int n=0;n<count;n++)
 	{
@@ -2580,7 +2580,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 	SelectObject(dc,GetStockObject(DC_PEN));
 	SelectObject(dc,GetStockObject(DC_BRUSH));
 	int slot=0;
-	for (int pos=0;pos<12;pos++)
+	for (int pos=0;pos<HardwareWidgets::Channels;pos++)
 	{
 		int i=order?order->ids[pos]:pos;
 		if (!(frame.mask&(1u<<i))) continue;
@@ -2619,6 +2619,7 @@ static void DrawHardwareWidgets( HDC dc, const RECT &area, const HardwareWidgets
 			else if (current<100000000) swprintf_s(value,L"%.1f MB/s",current/100000.0);
 			else swprintf_s(value,L"%.2f GB/s",current/100000000.0);
 		}
+		else if (i==13) swprintf_s(value,L"%.3f V",current/1000.0);
 		else swprintf_s(value,L"%d%s",(current+5)/10,units[i]);
 		int left=tile.left+pad*2, right=tile.right-pad*2;
 		int textHeight=fontSize+pad/2;
@@ -3232,10 +3233,10 @@ STARTMENUAPI bool DllVerifyMenuRendering( void )
 	if (!MenuPaintRange::Verify() || !HardwareWidgets::Verify() || !VerifyWidgetBindings()) return false;
 	if (wcscmp(HardwareWidgetLabel(0,true),L"CPU") || wcscmp(HardwareWidgetLabel(1,true),L"GPU") ||
 		wcscmp(HardwareWidgetLabel(0,false),L"CPU temp") || wcscmp(HardwareWidgetLabel(1,false),L"GPU temp")) return false;
-	for (int id=2;id<12;id++)
+	for (int id=2;id<HardwareWidgets::Channels;id++)
 		if (wcscmp(HardwareWidgetLabel(id,true),HardwareWidgetLabel(id,false))) return false;
 	HardwareWidgets::Frame frame={};
-	frame.mask=0xfff;
+	frame.mask=0x3fff;
 	frame.sequence=2;
 	for (auto &line : frame.lines)
 	{

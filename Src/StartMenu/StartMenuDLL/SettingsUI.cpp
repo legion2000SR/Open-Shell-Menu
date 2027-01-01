@@ -4191,7 +4191,7 @@ public:
 		::SendMessage(list,WM_SETREDRAW,FALSE,0);
 		ListView_DeleteAllItems(list);
 		int selected=0;
-		for (int row=0;row<12;row++)
+		for (int row=0;row<HardwareWidgets::Channels;row++)
 		{
 			int id=order.ids[row];
 			if (id==selectedId) selected=row;
@@ -4227,7 +4227,7 @@ private:
 	int SelectedId() const
 	{
 		int row=SelectedRow();
-		return row>=0 && row<12?order.ids[row]:-1;
+		return row>=0 && row<HardwareWidgets::Channels?order.ids[row]:-1;
 	}
 	static CString ColourKey(int id)
 	{
@@ -4261,8 +4261,8 @@ private:
 	}
 	int Neighbour(int row,int step) const
 	{
-		if (row<0 || row>=12 || !GetSettingBool(HardwareWidgets::Key(order.ids[row]))) return -1;
-		for (int n=row+step;n>=0 && n<12;n+=step)
+		if (row<0 || row>=HardwareWidgets::Channels || !GetSettingBool(HardwareWidgets::Key(order.ids[row]))) return -1;
+		for (int n=row+step;n>=0 && n<HardwareWidgets::Channels;n+=step)
 			if (GetSettingBool(HardwareWidgets::Key(order.ids[n]))) return n;
 		return -1;
 	}
@@ -4338,7 +4338,7 @@ private:
 	}
 	static bool CheckChanged(const NMLISTVIEW &event)
 	{
-		return event.iItem>=0 && event.iItem<12 && (event.uChanged&LVIF_STATE) &&
+		return event.iItem>=0 && event.iItem<HardwareWidgets::Channels && (event.uChanged&LVIF_STATE) &&
 			(event.uOldState&LVIS_STATEIMAGEMASK) && (event.uNewState&LVIS_STATEIMAGEMASK) &&
 			((event.uOldState^event.uNewState)&LVIS_STATEIMAGEMASK);
 	}
@@ -4372,9 +4372,9 @@ private:
 			if (next<0) return 0;
 			std::swap(order.ids[row],order.ids[next]);
 		}
-		wchar_t value[13];
+		wchar_t value[HardwareWidgets::Channels+1];
 		order.Encode(value);
-		Stage(L"WidgetOrder",CComVariant(value),wcscmp(value,L"0123456789AB")==0);
+		Stage(L"WidgetOrder",CComVariant(value),wcscmp(value,L"0123456789ABCD")==0);
 		Refresh(id);
 		::SetFocus(list);
 		return 0;
@@ -4447,7 +4447,7 @@ bool SaveWidgetOrder(const wchar_t *value)
 		path+=L"\\Settings";
 		CRegKey key;
 		if (key.Create(HKEY_CURRENT_USER,path)!=ERROR_SUCCESS) return false;
-		if (wcscmp(value,L"0123456789AB")==0)
+		if (wcscmp(value,L"0123456789ABCD")==0)
 		{
 			LONG status=key.DeleteValue(setting->name);
 			if (status!=ERROR_SUCCESS && status!=ERROR_FILE_NOT_FOUND) return false;
@@ -4917,6 +4917,8 @@ CSetting g_Settings[]={
     {L"TempShowUpload",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWUPLOAD,IDS_HW_TEMPSHOWUPLOAD_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowFan",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWFAN,IDS_HW_TEMPSHOWFAN_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowDrive",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWDRIVE,IDS_HW_TEMPSHOWDRIVE_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowBoardFan",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWBOARDFAN,IDS_HW_TEMPSHOWBOARDFAN_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowVcore",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWVCORE,IDS_HW_TEMPSHOWVCORE_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"HardwareCpuSeconds",CSetting::TYPE_INT,IDS_HW_HARDWARECPUSECONDS,IDS_HW_HARDWARECPUSECONDS_TIP,0,0,L"TempShowCpu",L"TempShowCpu"},
     {L"HardwareCpuLimit",CSetting::TYPE_INT,IDS_HW_HARDWARECPULIMIT,IDS_HW_HARDWARECPULIMIT_TIP,-1,0,L"TempShowCpu",L"TempShowCpu"},
     {L"HardwareCpuAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPUALERT,IDS_HW_HARDWARECPUALERT_TIP,0x6060FF,(6<<24),L"TempShowCpu",L"TempShowCpu"},
@@ -4975,6 +4977,10 @@ CSetting g_Settings[]={
     {L"HardwareDriveLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREDRIVELIMIT,IDS_HW_HARDWAREDRIVELIMIT_TIP,70,0,L"TempShowDrive",L"TempShowDrive"},
     {L"HardwareDriveAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDRIVEALERT,IDS_HW_HARDWAREDRIVEALERT_TIP,0x6060FF,(27<<24),L"TempShowDrive",L"TempShowDrive"},
     {L"HardwareDriveHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREDRIVEHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowDrive",L"TempShowDrive"},
+    {L"HardwareBoardFanColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREBOARDFANCOLOR,IDS_HW_HARDWAREDRIVECOLOR_TIP,0xc9f280,(42<<24),L"TempShowBoardFan",L"TempShowBoardFan"},
+    {L"HardwareBoardFanHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREBOARDFANHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowBoardFan",L"TempShowBoardFan"},
+    {L"HardwareVcoreColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREVCORECOLOR,IDS_HW_HARDWAREDRIVECOLOR_TIP,0xffc380,(43<<24),L"TempShowVcore",L"TempShowVcore"},
+    {L"HardwareVcoreHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREVCOREHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowVcore",L"TempShowVcore"},
 
 {L"StartWidgets",CSetting::TYPE_GROUP,IDS_LS_WIDGETS,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_WidgetOrderPanel},
     {L"WidgetCpu",CSetting::TYPE_BOOL,IDS_LS_WIDGET_CPU,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
@@ -5001,6 +5007,10 @@ CSetting g_Settings[]={
     {L"WidgetFanColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xffffff,(38<<24),L"WidgetFan",L"WidgetFan"},
     {L"WidgetDrive",CSetting::TYPE_BOOL,IDS_LS_WIDGET_DRIVE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetDriveColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x55ddff,(39<<24),L"WidgetDrive",L"WidgetDrive"},
+    {L"WidgetBoardFan",CSetting::TYPE_BOOL,IDS_LS_WIDGET_BOARD_FAN,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetBoardFanColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xc9f280,(40<<24),L"WidgetBoardFan",L"WidgetBoardFan"},
+    {L"WidgetVcore",CSetting::TYPE_BOOL,IDS_LS_WIDGET_VCORE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetVcoreColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xffc380,(41<<24),L"WidgetVcore",L"WidgetVcore"},
 
 	{L"WidgetOrder",CSetting::TYPE_STRING,0,0,L"",0},
 	{L"WidgetSizes",CSetting::TYPE_INT,0,0,0,0},
@@ -5065,7 +5075,7 @@ namespace
 	// values, so Apply, policy reloads and the widget menu take effect immediately.
 	struct WidgetBindings
 	{
-		const CSetting *items[12]={};
+		const CSetting *items[HardwareWidgets::Channels]={};
 		const CSetting *monitor=NULL;
 
 		explicit WidgetBindings(const CSetting *table)
@@ -5075,7 +5085,7 @@ namespace
 				if (p->type!=CSetting::TYPE_BOOL) continue;
 				if (wcscmp(p->name,L"EnableTemperatureMonitor")==0) monitor=p;
 				if (wcsncmp(p->name,L"Widget",6)!=0) continue;
-				for (int i=0;i<12;++i)
+				for (int i=0;i<HardwareWidgets::Channels;++i)
 					if (wcscmp(p->name,HardwareWidgets::Key(i))==0) { items[i]=p; break; }
 			}
 		}
@@ -5084,7 +5094,7 @@ namespace
 		{
 			if (!monitor || !GetSettingBool(*monitor)) return 0;
 			DWORD result=0;
-			for (int i=0;i<12;++i)
+			for (int i=0;i<HardwareWidgets::Channels;++i)
 				if (items[i] && GetSettingBool(*items[i])) result|=1u<<i;
 			return result;
 		}
@@ -5100,6 +5110,8 @@ DWORD EnabledWidgetMask()
 
 bool VerifyWidgetBindings()
 {
+	for (const CSetting *s=g_Settings;s->name;++s)
+		if (s->type==CSetting::TYPE_COLOR && ((DWORD)s->flags>>24)>=SETTING_MENU_COLOR_COUNT) return false;
 	WidgetBindings actual(g_Settings);
 	if (!actual.monitor) return false;
 	for (auto entry:actual.items) if (!entry) return false;

@@ -28,10 +28,13 @@ internal sealed class SensorRecovery
     }
 
     private readonly Channel cpu = new(), gpu = new();
+    private BoardReadings? board;
 
     internal SensorSnapshot Read(Computer computer, bool extended = false, int groups = 7)
     {
         var sample = SensorReader.Read(computer, extended, groups);
+        if (extended && (groups & Indicator.Board) != 0 && sample.Metrics is { } metrics)
+            (board ??= new()).CopyTo(computer, metrics);
         long now = Environment.TickCount64;
         bool refreshCpu = (groups & 1) != 0 && cpu.NeedsProbe(computer.IsCpuEnabled, sample.Cpu.HasValue, now);
         bool refreshGpu = (groups & 2) != 0 && gpu.NeedsProbe(computer.IsGpuEnabled, sample.Gpu.HasValue, now);

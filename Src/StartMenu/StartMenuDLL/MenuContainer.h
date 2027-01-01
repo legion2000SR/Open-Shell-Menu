@@ -682,7 +682,8 @@ private:
 	void OpenWidgetHistory(int id);
 	POINT m_WidgetStart={};
 	bool m_WidgetDragging=false;
-	int WidgetAt(POINT pt) const;
+	int m_WidgetWheel=0, m_WidgetWheelId=-1;
+	int WidgetAt(POINT pt,bool drag=false) const;
 	void EndWidgetDrag(int target);
 	LRESULT OnWidgetCaptureLost(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 	int m_WidgetHeight=0;

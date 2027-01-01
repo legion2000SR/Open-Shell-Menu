@@ -547,16 +547,6 @@ static BOOL CALLBACK FindTooltipEnum( HWND hwnd, LPARAM lParam )
 	return TRUE;
 }
 
-static BOOL CALLBACK FindStartButtonEnum( HWND hwnd, LPARAM lParam )
-{
-	// look for top-level window in the current thread with class "button"
-	wchar_t name[256];
-	GetClassName(hwnd,name,_countof(name));
-	if (_wcsicmp(name,L"button")!=0) return TRUE;
-	g_WinStartButton=hwnd;
-	return FALSE;
-}
-
 static BOOL CALLBACK FindTaskBarEnum( HWND hwnd, LPARAM lParam )
 {
 	// look for top-level window with class "Shell_TrayWnd" and process ID=lParam
@@ -589,9 +579,6 @@ STARTMENUAPI HWND FindTaskBar( DWORD process )
 	}
 	if (g_TaskBar && IsWindow(g_TaskBar))
 	{
-		// find start button
-		if (GetWinVersion()==WIN_VER_WIN7)
-			EnumThreadWindows(GetWindowThreadProcessId(g_TaskBar,NULL),FindStartButtonEnum,NULL);
 		if (GetWindowThreadProcessId(g_TaskBar,NULL)==GetCurrentThreadId())
 		{
 			// find tooltip

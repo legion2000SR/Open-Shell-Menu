@@ -221,7 +221,8 @@ static void BeginUpgradeTrace()
     utc.HighPart=stamp.dwHighDateTime;
     RecordUpgrade(L"StartedUtc",(DWORD)(utc.QuadPart/10000000ULL-11644473600ULL));
     const wchar_t *fields[]={L"LaunchError",L"MsiResult",L"Controller",L"InitialTray",L"RestartConsent",
-        L"ShutdownResult",L"RestartResult",L"FinalTray",L"WaitMs",L"RecoveryStep",L"RecoveryError"};
+        L"ShutdownResult",L"RestartResult",L"FinalTray",L"WaitMs",L"RecoveryStep",L"RecoveryError",
+        L"SecondaryBefore",L"SecondaryExpected",L"SecondaryReady",L"SecondaryFinal"};
     for (auto field:fields) RecordUpgrade(field,MAXDWORD);
 }
 
@@ -232,20 +233,137 @@ static TrayState ClassifyTray(bool present, bool responsive, bool attached)
     return attached?TrayState::Ready:TrayState::Pending;
 }
 
+// Match by display device name. Coordinates and DPI can change while MSI runs,
+// and a screen above the primary has negative Y coordinates.
+struct SecondaryTrays
+{
+    wchar_t devices[32][CCHDEVICENAME];
+    DWORD count, expected, ready;
+
+    int Slot(const MONITORINFOEXW &info) const
+    {
+        if ((info.dwFlags&MONITORINFOF_PRIMARY) || !info.szDevice[0]) return -1;
+        for (DWORD i=0;i<count;i++)
+            if (!_wcsicmp(info.szDevice,devices[i])) return (int)i;
+        return -1;
+    }
+
+    void Remember(const MONITORINFOEXW &info)
+    {
+        if (count>=_countof(devices) || !info.szDevice[0] ||
+            (info.dwFlags&MONITORINFOF_PRIMARY) || Slot(info)>=0) return;
+        wcscpy_s(devices[count],info.szDevice);
+        count++;
+    }
+};
+static SecondaryTrays secondaries={};
+
+static bool VisibleTray(HWND tray,DWORD desktopPid)
+{
+    DWORD pid=0;
+    RECT bounds={};
+    return desktopPid && GetWindowThreadProcessId(tray,&pid) && pid==desktopPid &&
+        IsWindowVisible(tray) && GetWindowRect(tray,&bounds) && !IsRectEmpty(&bounds);
+}
+
+static bool TrayResponds(HWND tray)
+{
+    DWORD_PTR result=0;
+    return SendMessageTimeout(tray,WM_NULL,0,0,
+        SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,250,&result)!=0;
+}
+
+static void RememberSecondaries()
+{
+    DWORD pid=0;
+    if (!GetWindowThreadProcessId(GetShellWindow(),&pid)) return;
+    HWND tray=NULL;
+    for (unsigned i=0;i<_countof(secondaries.devices);i++)
+    {
+        tray=FindWindowEx(NULL,tray,L"Shell_SecondaryTrayWnd",NULL);
+        if (!tray) break;
+        MONITORINFOEXW info={};
+        info.cbSize=sizeof(info);
+        if (VisibleTray(tray,pid) && GetMonitorInfoW(MonitorFromWindow(tray,MONITOR_DEFAULTTONEAREST),&info))
+            secondaries.Remember(info);
+    }
+    RecordUpgrade(L"SecondaryBefore",secondaries.count);
+}
+
+static BOOL CALLBACK MatchSecondary(HMONITOR monitor,HDC,LPRECT,LPARAM data)
+{
+    MONITORINFOEXW info={};
+    info.cbSize=sizeof(info);
+    if (GetMonitorInfoW(monitor,&info))
+    {
+        int slot=secondaries.Slot(info);
+        if (slot>=0) reinterpret_cast<HMONITOR*>(data)[slot]=monitor;
+    }
+    return TRUE;
+}
+
+static bool VerifySecondaryDisplays()
+{
+    SecondaryTrays before={};
+    MONITORINFOEXW upper={};
+    wcscpy_s(upper.szDevice,L"DISPLAY2");
+    upper.rcMonitor={0,-1080,1920,0};
+    before.Remember(upper);
+    before.Remember(upper); // duplicates during Explorer restart
+    upper.rcMonitor={-2560,0,0,1440};
+    if (before.count!=1 || before.Slot(upper)!=0) return false;
+    upper.dwFlags=MONITORINFOF_PRIMARY;
+    if (before.Slot(upper)!=-1) return false;
+    upper.dwFlags=0;
+    wcscpy_s(upper.szDevice,L"DISPLAY3");
+    return before.Slot(upper)==-1;
+}
+
+static TrayState CombineTrays(TrayState primary,DWORD expected,DWORD present,DWORD ready)
+{
+    if (primary==TrayState::Missing || primary==TrayState::Unresponsive) return primary;
+    if (present<expected) return TrayState::Missing;
+    return ready<expected?TrayState::Unresponsive:primary;
+}
+
+static TrayState ProbeSecondaries(TrayState primary,DWORD pid)
+{
+    secondaries.expected=secondaries.ready=0;
+    if (!secondaries.count || primary==TrayState::Missing || primary==TrayState::Unresponsive)
+        return primary;
+    HMONITOR monitors[_countof(secondaries.devices)]={};
+    if (!EnumDisplayMonitors(NULL,NULL,MatchSecondary,reinterpret_cast<LPARAM>(monitors))) return primary;
+    for (DWORD i=0;i<secondaries.count;i++) if (monitors[i]) secondaries.expected++;
+    DWORD present=0;
+    HWND tray=NULL;
+    for (unsigned i=0;i<_countof(monitors) && present<secondaries.expected;i++)
+    {
+        tray=FindWindowEx(NULL,tray,L"Shell_SecondaryTrayWnd",NULL);
+        if (!tray) break;
+        if (!VisibleTray(tray,pid)) continue;
+        HMONITOR monitor=MonitorFromWindow(tray,MONITOR_DEFAULTTONEAREST);
+        for (DWORD j=0;j<secondaries.count;j++)
+            if (monitor && monitor==monitors[j])
+            {
+                monitors[j]=NULL;
+                present++;
+                if (TrayResponds(tray)) secondaries.ready++;
+                else return TrayState::Unresponsive; // bound the wait on a stalled desktop
+                break;
+            }
+    }
+    return CombineTrays(primary,secondaries.expected,present,secondaries.ready);
+}
+
 static TrayState ProbeTray()
 {
     HWND tray=FindWindow(L"Shell_TrayWnd",NULL);
-    DWORD pid=0,desktopPid=0;
-    HWND desktop=GetShellWindow();
-    RECT bounds={};
-    bool present=tray && desktop && GetWindowThreadProcessId(desktop,&desktopPid) &&
-        GetWindowThreadProcessId(tray,&pid) && pid==desktopPid && IsWindowVisible(tray) &&
-        GetWindowRect(tray,&bounds) && !IsRectEmpty(&bounds);
-    DWORD_PTR result=0;
-    bool responsive=present && SendMessageTimeout(tray,WM_NULL,0,0,
-        SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,250,&result)!=0;
+    DWORD desktopPid=0;
+    bool present=tray && GetWindowThreadProcessId(GetShellWindow(),&desktopPid) && VisibleTray(tray,desktopPid);
+    bool responsive=present && TrayResponds(tray);
     HWND hook=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
-    return ClassifyTray(present,responsive,hook && GetProp(hook,L"LegionShell.ExplorerAttached")==tray && ControllerReady(0,true));
+    TrayState primary=ClassifyTray(present,responsive,hook && GetProp(hook,L"LegionShell.ExplorerAttached")==tray && ControllerReady(0,true));
+    return ProbeSecondaries(primary,desktopPid);
 }
 
 static TrayState WaitForTray()
@@ -314,6 +432,8 @@ static void CheckExplorerAttachment(bool rebootRequired)
     TrayState state=WaitForTray();
     RecordUpgrade(L"WaitMs",(DWORD)(GetTickCount64()-started));
     RecordUpgrade(L"InitialTray",(DWORD)state);
+    RecordUpgrade(L"SecondaryExpected",secondaries.expected);
+    RecordUpgrade(L"SecondaryReady",secondaries.ready);
     RecordUpgrade(L"FinalTray",(DWORD)state);
     if (state==TrayState::Ready) return RecordRecovery(RecoveryStep::Healthy);
     // A working Windows taskbar with a missing controller needs a controller
@@ -339,7 +459,9 @@ static void CheckExplorerAttachment(bool rebootRequired)
         wchar_t message[640]={};
         Sprintf(message,_countof(message),L"%s\n\n%sAsk Windows to restart Explorer?\n\n"
             L"Save any work in File Explorer first. Folder windows may close and the desktop may briefly disappear.",
-            pending?L"The taskbar responds but LegionShell has not connected.":L"The Windows taskbar is missing or not responding.",
+            pending?L"The taskbar responds but LegionShell has not connected.":
+            secondaries.expected>secondaries.ready?L"A taskbar on another display is missing or not responding.":
+            L"The Windows taskbar is missing or not responding.",
             rebootRequired?L"Windows still requires a reboot to finish this upgrade. ":L"");
         const int consent=MessageBox(NULL,message,
             L"LegionShell taskbar recovery",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING|MB_SETFOREGROUND);
@@ -841,7 +963,13 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	{
 		DeleteFileW(msiName);
 		return (!bVerifyExplorerPreflight ||
-			(VerifyExplorerRestartManagerLink() &&
+			(VerifyExplorerRestartManagerLink() && VerifySecondaryDisplays() &&
+             CombineTrays(TrayState::Ready,0,0,0)==TrayState::Ready &&
+             CombineTrays(TrayState::Ready,2,1,1)==TrayState::Missing &&
+             CombineTrays(TrayState::Ready,2,2,1)==TrayState::Unresponsive &&
+             CombineTrays(TrayState::Pending,1,1,1)==TrayState::Pending &&
+             CombineTrays(TrayState::Unresponsive,1,1,1)==TrayState::Unresponsive &&
+             CombineTrays(TrayState::Ready,1,1,1)==TrayState::Ready &&
 			 ClassifyTray(false,false,true)==TrayState::Missing &&
 			 ClassifyTray(true,false,true)==TrayState::Unresponsive &&
 			 ClassifyTray(true,true,false)==TrayState::Pending &&
@@ -901,6 +1029,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	if (traceUpgrade)
 	{
 		BeginUpgradeTrace();
+		if (interactiveUpgrade) RememberSecondaries();
 		if (!explorerWasRunning) RecordRecovery(RecoveryStep::NoShellAtLaunch);
 	}
 	// No Explorer shutdown before installation.
@@ -964,7 +1093,11 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 			RecordUpgrade(L"Controller",restored?1:0);
 			if (!restored)
 				OutputDebugStringW(L"LegionShell setup: no responsive Start menu after bounded recovery; use StartMenu.exe or restart Windows.\n");
-			if (successful) CheckExplorerAttachment(code==ERROR_SUCCESS_REBOOT_REQUIRED);
+			if (successful)
+            {
+                CheckExplorerAttachment(code==ERROR_SUCCESS_REBOOT_REQUIRED);
+                RecordUpgrade(L"SecondaryFinal",secondaries.ready);
+            }
 		}
 
 		return code;

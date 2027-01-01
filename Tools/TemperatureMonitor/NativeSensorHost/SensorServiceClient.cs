@@ -137,7 +137,7 @@ internal sealed class SensorServiceClient : IDisposable
             timeout.CancelAfter(12000);
             request[0] = (byte)mask;
             pipe.WriteAsync(request, timeout.Token).AsTask().GetAwaiter().GetResult();
-            pipe.ReadExactlyAsync(response.AsMemory(0, mask >= 128 ? response.Length : 8), timeout.Token).AsTask().GetAwaiter().GetResult();
+            pipe.ReadExactlyAsync(response.AsMemory(0, Indicator.Columns(mask) * 4), timeout.Token).AsTask().GetAwaiter().GetResult();
             retry.Reset();
             sample = Indicator.Decode(response, mask);
             return true;
@@ -208,6 +208,11 @@ internal sealed class SensorServiceClient : IDisposable
             !cached.SequenceEqual(snapshot) || !legacy.SequenceEqual(snapshot) ||
             !client.TryRead(129, default, out var resumed) ||
             resumed.Metrics?.Length != Indicator.Defaults.Length) return false;
+        // Exercise the longer frame and then read the original sizes on the
+        // same pipe. A single surplus float would desynchronise subsequent reads.
+        if (!client.TryRead(136, default, out var board) || board.Metrics?.Length != 14 ||
+            !client.TryRead(129, default, out var cpu) || cpu.At(12) != null || cpu.At(13) != null ||
+            !client.TryRead(1, default, out var legacyCpu) || legacyCpu.Metrics != null) return false;
         service.Refresh();
         service.Stop();
         service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));

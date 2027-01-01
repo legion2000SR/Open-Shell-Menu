@@ -732,7 +732,7 @@ void CSearchManager::SearchThread( bool spare )
 						if (SUCCEEDED(SHCreateItemFromParsingName(token,NULL,IID_IShellItem,(void**)&pFolder)))
 							CollectSearchItems(pFolder,COLLECT_PROGRAMS|COLLECT_NOREFRESH,CATEGORY_PROGRAM,searchRequest);
 						if (searchRequest.requestId<m_LastProgramsRequestId)
-							continue;
+							break;
 					}
 				}
 				if (searchRequest.requestId<m_LastProgramsRequestId)
@@ -749,9 +749,12 @@ void CSearchManager::SearchThread( bool spare )
 						if (SUCCEEDED(it->pItem->GetDisplayName(SIGDN_NORMALDISPLAY,&pName)))
 							AddSearchItem(it->pItem,pName,COLLECT_PROGRAMS|COLLECT_METRO,CATEGORY_PROGRAM,searchRequest);
 						if (searchRequest.requestId<m_LastProgramsRequestId)
-							continue;
+							break;
 					}
 				}
+				// A closed menu invalidates the entire enumeration. Never
+				// publish a partial hash or signal a stale refresh.
+				if (searchRequest.requestId<m_LastProgramsRequestId) continue;
 				bool bRefresh=false;
 				{
 					Lock lock(this,LOCK_DATA);

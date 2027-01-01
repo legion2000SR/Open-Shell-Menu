@@ -90,15 +90,15 @@ Choose **Settings → Skin → Legion Midnight** in any of the three Start menu 
 
 ### Start menu widgets (x64)
 
-Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 12 readings, click **Apply** and reopen Start. All widgets default to off. Select a ticked reading to change its colour and size on the same page. The corresponding tray icons can stay off.
+Install the optional Hardware Monitor and enable it in Settings. Open **Settings → Start menu widgets**, tick any combination of the 14 readings, click **Apply** and reopen Start. All widgets default to off. Select a ticked reading to change its colour and size on the same page. The corresponding tray icons can stay off.
 
 Click a widget to open the matching pair of graphs. Readings with tray history use that history. Widget-only readings show up to 24 recent samples.
 
-Right-click a widget to change its colour, remove it or choose a size. **Compact** shows a label and value, **Standard** adds a trend, **Full width** takes a row and **Large graph** adds height. On short displays, wide tiles can fall back to Standard and large graphs to Compact.
+Hold **Ctrl** and roll the mouse wheel over a widget to resize it one step at a time. Right-click a widget to change its colour, remove it or choose a size. **Compact** shows a label and value, **Standard** adds a trend, **Full width** takes a row and **Large graph** adds height. On short displays, wide tiles can fall back to Standard and large graphs to Compact.
 
 Choose **Layout: two columns**, **Layout: compact grid** or **Layout: spotlight this widget** to resize the visible widgets together. Spotlight gives that reading a large graph and makes the others compact. Disabled readings retain their size settings.
 
-Drag a widget onto another position in Start to preview the new layout. Release to save immediately. Press Esc or drop outside the tiles to cancel.
+Drag a widget onto another position in Start to preview the new layout. The gaps between tiles follow the same row and column boundaries during a drag. Release to save immediately. Press Esc or drop outside the widget panel to cancel.
 
 In **Settings → Start menu widgets**, use the arrow keys to select a reading and Space to tick or untick it. **Move up** and **Move down** skip unticked readings. Start fills each row from left to right. A reading on its own in a row spans the full width. **Reset order** restores the original sequence without changing colours or enabled readings. Click **Apply** and reopen Start.
 
@@ -116,11 +116,12 @@ For longer periods use **5, 15, 30 or 60 min** with network history enabled. Liv
 
 Right-click an indicator → **Show indicators** to toggle individual readings. If you hide every icon, reopen **LegionShell Settings → Hardware Monitor**. The master switch preserves individual choices. Only CPU and GPU temperature are selected on a fresh installation.
 
-- Available indicators include CPU and GPU temperatures, utilisation and power, RAM and VRAM usage, download and upload rates, GPU fan speed and the highest reported drive temperature. Unsupported readings show `--`. GPU fan speed uses the first reported GPU fan. Zero RPM can be normal on a cool GPU.
+- Available indicators include CPU and GPU temperatures, utilisation and power, RAM and VRAM usage, download and upload rates, GPU fan speed, the hottest drive, the fastest board fan and CPU Vcore. Unsupported readings show `--`. GPU fan speed uses the first reported GPU fan. Zero RPM can be normal on a cool GPU.
+- **Fastest board fan** shows the highest motherboard fan speed in RPM, including a stopped fan at zero when no fan is faster. **CPU Vcore** requires a named CPU core voltage channel. Both are off by default and share the existing HAWK session. They refresh at most once every five seconds.
 - Network rates use decimal MB/s across active non-loopback, non-tunnel interfaces. Virtual adapters may count traffic twice. The first sample establishes a baseline.
 - Turn on **Show all settings** to set per-indicator colours, history, refresh intervals and warning levels. Zero seconds follows the global interval. Shared hardware is sampled together. Zero disables a warning. Fan warnings apply at or below the limit, all others at or above it. Optional Windows notifications fire on entry with a five-minute cooldown per indicator.
-- Double-click or middle-click a reading to view its history group. **Performance History** has six groups. Copy and reset affect the selected pair. Turning off history stops new recording for that indicator.
-- RAM and network-only selections do not need the optional sensor service. Hiding every indicator or disabling monitoring closes the service connection. The service exits after its last client disconnects.
+- Double-click or middle-click a reading to view its history group. **Performance History** has seven groups. Copy and reset affect the selected pair. Turning off history stops new recording for that indicator.
+- RAM and network-only selections do not need the optional sensor service. Disabling monitoring or deselecting all hardware-backed readings, including widgets and the live dashboard, closes the service connection. The service exits after its last client disconnects.
 
 
 **Hardware Monitor** is optional and selected by default in x64 setup. Deselect it to skip the hardware tray icons, widgets and sensor service. System Information remains available from Start.
@@ -135,7 +136,7 @@ Right-click an indicator → **Show indicators** to toggle individual readings. 
 - Toggle monitoring from the LegionShell Start-button context menu using **Enable Hardware Monitor**.
 - Right-click either temperature icon for **LegionShell Settings**, **System Information...**, **Temperature History...**, **Monitor options**, administrator access when running unelevated, and **Disable Hardware Monitor**. Show indicators controls individual icons. Monitor options includes adaptive polling, CPU icon recovery and tray icon refresh.
 - Hardware sensor sampling runs in a separate `NativeSensorHost.exe` process using **LibreHardwareMonitorLib 0.9.7-pre808** with the bundled **HAWK** driver from **BlackSharp.Driver 1.0.1**. Polling runs outside the Explorer and Start menu UI threads.
-- Right-click a Hardware Monitor icon and choose **Live dashboard...** for one or five minutes of CPU load, GPU load, RAM usage and network traffic. The extra one-second polling stops on minimise or close. Closing clears the dashboard’s temporary samples.
+- Right-click a Hardware Monitor icon and choose **Live dashboard...** for 1, 5, 15 or 60 minutes or 24 hours of CPU load, GPU load, RAM usage and network traffic. The extra one-second polling stops on minimise or close. Closing clears the dashboard’s temporary samples.
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
 
@@ -155,9 +156,9 @@ Hardware inventory is read-only, stays local and is not transmitted. The single-
 
 ### Live temperature history
 
-Double-click either CPU or GPU tray icon to open **Temperature History**. You can also middle-click either icon or choose **Temperature History...** from its right-click menu. Each open request returns the window to the primary display so that it remains easy to find, even with multiple monitors. You can move it to any other display after opening it. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
+Double-click either CPU or GPU tray icon to open **Temperature History**. You can also middle-click either icon or choose **Temperature History...** from its right-click menu. Each open request returns the window to the primary display so that it remains easy to find, even with multiple monitors. You can move it to any other display after opening it. The separate window shows current, minimum, maximum and average temperatures for the selected 5, 15, 30 or 60 minutes or 24 hours. **Copy data** copies that period as tab-separated text. **Reset history** clears both sensors across all periods.
 
-The monitor keeps up to an hour of samples in memory using its existing polling interval. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Hardware Monitor**.
+The monitor keeps up to an hour at the usual polling interval. The 24-hour view uses one sample per minute plus the latest reading. Its statistics cover those samples and can miss short spikes. Closing the window keeps the history and stops drawing graphs. Restarting the monitor clears it. Missing readings leave gaps and are excluded from averages. The charts use the tray colours configured in **Settings → Hardware Monitor**.
 
 ## Per-monitor taskbar appearance
 

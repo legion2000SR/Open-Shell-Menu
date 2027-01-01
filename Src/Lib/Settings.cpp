@@ -1499,7 +1499,7 @@ HIMAGELIST CSettingsManager::GetImageList( HWND tree )
 		SelectObject(hdc,bmp0);
 		SelectObject(hdcMask,bmp1);
 
-		for (int i=0;i<(IsMenuSettings()?40:10);i++)
+		for (int i=0;i<(IsMenuSettings()?SETTING_MENU_COLOR_COUNT:10);i++)
 			ImageList_Add(m_ImageList,bmp,bmpMask);
 	}
 

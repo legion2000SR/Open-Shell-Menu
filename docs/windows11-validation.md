@@ -52,3 +52,12 @@ Do not merge a Windows 11 compatibility change until CI passes and Windows VM sm
 ## Directory migration and legacy retirement
 
 Validate fresh installation to `C:\Program Files\LegionShell`, upgrade from v0.0.9 in the former Open-Shell directory, preservation of explicit custom install paths and skin settings, task retargeting, old-directory absence, custom-file backup, locked-file/reboot recovery and uninstall. Verify high-contrast and all classic layouts on Windows 11 and secondary Windows 10. Build #366 passed the automated standard-path upgrade; custom paths and live Explorer behaviour require separate testing. Older operating systems are unsupported; do not remove shared modern compatibility logic solely because its name refers to an older Windows version.
+
+## Stacked displays, upgrades and monitoring
+
+1. Place a 150% secondary above a 100% primary, then reverse the scales. With both taskbars visible, upgrade the previous beta. Confirm Start responds on each display. In System Information → Windows compare secondary taskbars before, checked, responding and final.
+2. Repeat with taskbars on other displays disabled, then with the upper display disconnected during setup. A missing disconnected taskbar alone should never prompt. Repeat with auto-hide on.
+3. On a disposable VM exercise missing and unresponsive secondary trays. Decline recovery, then repeat with consent. Check that an Explorer instance replaced while the prompt is open is left alone.
+4. On the upper screen resize a widget with Ctrl + wheel, drag across a row gap, cancel with Esc, then save a move and reopen Start. Test compact CPU and GPU labels, mixed heights and old widget orders. Check a high-resolution wheel and locked settings.
+5. With tray temperatures off, enable the two board widgets. Compare against labelled HAWK readings in System Information. Check zero RPM, missing Vcore and a service restart. Disable both and confirm polling stops when no other consumer remains.
+6. Check each graph range, sleep/resume gaps and reset. Minimise the live dashboard and verify that one-second demand stops. On an extended run, compare the 24-hour view with minute samples and check memory plateaus.
