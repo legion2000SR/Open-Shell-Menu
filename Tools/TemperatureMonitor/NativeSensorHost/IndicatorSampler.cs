@@ -140,6 +140,9 @@ internal sealed class IndicatorSampler
             WaitUntil(3000, 2000) != 1000) return false;
         config[1] = config[1] with { Widget = false };
         if (sampler.DueHardware(config, 5000) != 0) return false;
+        config[12] = config[12] with { Widget = true };
+        if (sampler.DueHardware(config, 5000) != Indicator.Board) return false;
+        config[12] = config[12] with { Widget = false };
         sampler.Reset();
         if (sampler.DueHardware(config, 1) != 5 || sampler.DashboardDue(config, 1)) return false;
         var live = new MonitorOptions().ForDashboard().Indicators;

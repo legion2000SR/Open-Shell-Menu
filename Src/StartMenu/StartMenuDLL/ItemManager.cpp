@@ -830,7 +830,8 @@ void CItemManager::TrimIconsLocked( unsigned maxCount, ULONGLONG maxBytes )
 		(overBudget && (count>maxCount*3/4 || bytes>maxBytes-maxBytes/4))))
 	{
 		std::pop_heap(oldest.begin(),oldest.end()-victims,newer);
-		IconInfo &icon=oldest[oldest.size()-++victims]->second;
+		++victims;
+		IconInfo &icon=oldest[oldest.size()-victims]->second;
 		icon.evict=true;
 		ULONGLONG size=cost(icon);
 		bytes-=size;

@@ -131,13 +131,14 @@ jobs:
       - name: Validate L2K performance benchmark PowerShell syntax
         shell: pwsh
         run: |
-          $errors = $null
-          $tokens = $null
-          $path = (Resolve-Path 'Tools/Performance/Measure-OpenShell.ps1').Path
-          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.Message }
-            throw "L2K performance benchmark has PowerShell syntax errors"
+          foreach ($script in Get-ChildItem 'Tools/Performance/*.ps1') {
+            $errors = $null
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax errors in $($script.Name)"
+            }
           }
           Write-Host "L2K performance benchmark syntax passed"
 

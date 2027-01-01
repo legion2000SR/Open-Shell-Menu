@@ -7,12 +7,7 @@ $dir = Join-Path $env:RUNNER_TEMP ('Comparison-' + [guid]::NewGuid().ToString('N
 $null = New-Item $dir -ItemType Directory
 function Get-ReferenceSetup($Repo,$Tag,$Name,$Pin) {
     $uri = "https://github.com/$Repo/releases/download/$Tag"
-    if (!$Pin) {
-        Invoke-WebRequest "$uri/SHA256SUMS.txt" -OutFile "$dir/checksums.txt"
-        $row = (Get-Content "$dir/checksums.txt" -Raw).Trim()
-        if ($row -notmatch ('^([a-fA-F0-9]{64})\s+\*?' + [regex]::Escape($Name) + '$')) { throw 'Invalid LegionShell checksum' }
-        $Pin = $Matches[1]
-    }
+    if ($Pin -notmatch '^[0-9a-fA-F]{64}$') { throw 'Missing reference SHA-256' }
     $file = Join-Path $dir $Name
     Invoke-WebRequest "$uri/$Name" -OutFile $file
     if ((Get-FileHash $file).Hash -ne $Pin) { throw "Hash mismatch for $Name" }
@@ -33,7 +28,7 @@ function Expand-MenuPackage($File,$Name) {
 }
 $targets = [ordered]@{}
 $up = Get-ReferenceSetup 'Open-Shell/Open-Shell-Menu' 'v4.4.198' 'OpenShellSetup_4_4_198.exe' 'A4D2D4459DE55B5E962BA2A14F7BB794170511649138173DFA72949837B48C3F'
-$base = Get-ReferenceSetup 'legion2000SR/Open-Shell-Menu' 'v0.0.21' 'LegionShell-v0.0.21-Windows-x64.exe' ''
+$base = Get-ReferenceSetup 'legion2000SR/Open-Shell-Menu' 'v0.0.21' 'LegionShell-v0.0.21-Windows-x64.exe' 'C05A7F0C895F10662C9A6BA9D1C2C7E213123130DD5CB1DAD033134A6D5C8B5B'
 $targets['Upstream'] = Expand-MenuPackage $up 'Upstream'
 $targets['Beta21'] = Expand-MenuPackage $base 'Beta21'
 $targets['Candidate'] = Expand-MenuPackage (Resolve-Path $Candidate).Path 'Candidate'
@@ -123,33 +118,43 @@ try {
 } finally { Pop-Location }
 $attempts = @('Upstream','Candidate','Candidate','Upstream')
 $run = 0
-$opens = foreach ($label in $attempts) {
-    $run += 1
-    $folder = $targets[$label].DirectoryName
-    $probe = Join-Path $folder 'MenuProbe.exe'
-    Copy-Item "$dir\MenuProbe.exe" $probe -Force
-    $output = Join-Path $dir "probe-$run.txt"
-    $proc = Start-Process $probe -WorkingDirectory $folder -PassThru -RedirectStandardOutput $output
-    try {
-        if (!$proc.WaitForExit(65000)) { throw "Menu probe timed out for $label" }
-        $lines = @(Get-Content -LiteralPath $output)
-        if ($proc.ExitCode) {
-            Write-Host ($lines -join [Environment]::NewLine)
-            throw "Menu probe $label failed with code $($proc.ExitCode)"
+# Set only the first-run marker on this disposable runner. Otherwise the
+# first ToggleStartMenu call can open the style chooser instead of Start.
+$profileKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\OpenShell\StartMenu')
+$setMarker = $null -eq $profileKey.GetValue('ShowedStyle2')
+try {
+    if ($setMarker) { $profileKey.SetValue('ShowedStyle2',1,[Microsoft.Win32.RegistryValueKind]::DWord) }
+    $opens = foreach ($label in $attempts) {
+        $run += 1
+        $folder = $targets[$label].DirectoryName
+        $probe = Join-Path $folder 'MenuProbe.exe'
+        Copy-Item "$dir\MenuProbe.exe" $probe -Force
+        $output = Join-Path $dir "probe-$run.txt"
+        $proc = Start-Process $probe -WorkingDirectory $folder -PassThru -RedirectStandardOutput $output
+        try {
+            if (!$proc.WaitForExit(65000)) { throw "Menu probe timed out for $label" }
+            $lines = @(Get-Content -LiteralPath $output)
+            if ($proc.ExitCode) {
+                Write-Host ($lines -join [Environment]::NewLine)
+                throw "Menu probe $label failed with code $($proc.ExitCode)"
+            }
+            $timings = @($lines | Where-Object { $_ -match '^OPEN \d+ [0-9.]+$' })
+            $idle = @($lines | Where-Object { $_ -match '^IDLE [0-9.]+ [0-9.]+ [0-9.]+$' })
+            if ($timings.Count -ne 21 -or $idle.Count -ne 1) { throw 'Incomplete menu probe' }
+            $stats = $idle[0] -split ' '
+            foreach ($line in $timings) {
+                $part = $line -split ' '
+                [pscustomobject]@{ Build=$label;Run=$run;Iteration=[int]$part[1];OpenMs=[double]$part[2]
+                    PrivateMiB=[double]$stats[1];WorkingMiB=[double]$stats[2];IdleCpu10sMs=[double]$stats[3] }
+            }
+        } finally {
+            if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+            $proc.Dispose()
         }
-        $timings = @($lines | Where-Object { $_ -match '^OPEN \d+ [0-9.]+$' })
-        $idle = @($lines | Where-Object { $_ -match '^IDLE [0-9.]+ [0-9.]+ [0-9.]+$' })
-        if ($timings.Count -ne 21 -or $idle.Count -ne 1) { throw 'Incomplete menu probe' }
-        $stats = $idle[0] -split ' '
-        foreach ($line in $timings) {
-            $part = $line -split ' '
-            [pscustomobject]@{ Build=$label;Run=$run;Iteration=[int]$part[1];OpenMs=[double]$part[2]
-                PrivateMiB=[double]$stats[1];WorkingMiB=[double]$stats[2];IdleCpu10sMs=[double]$stats[3] }
-        }
-    } finally {
-        if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
-        $proc.Dispose()
     }
+} finally {
+    if ($setMarker) { $profileKey.DeleteValue('ShowedStyle2',$false) }
+    $profileKey.Dispose()
 }
 $opens | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\menu-opens.csv"
 foreach ($label in @('Upstream','Candidate')) {

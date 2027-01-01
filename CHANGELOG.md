@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- After an interactive upgrade, setup checks previously visible secondary taskbars that are still on connected secondary displays. System Information → Windows reports the taskbar counts. Restarting an unresponsive Explorer still requires consent.
+- Added two optional HAWK readings for the highest motherboard fan speed and a named CPU Vcore sensor. Both have widgets, tray indicators and history. Unidentified voltage inputs remain unavailable.
+- Resize a Start widget with **Ctrl + mouse wheel**. Drag into the gap between widgets to reorder them. Old layouts keep their order and compact CPU/GPU labels stay short.
+- The live dashboard now offers 15 minutes, one hour and 24 hours alongside one and five minutes. Performance History adds a 24-hour view. Day views retain minute samples in memory.
+- Start trims only cold icon candidates when only the cold budget is exceeded. Idle spare search workers exit after ten seconds and cancelled searches stop traversing PATH and packaged app lists.
+- Removed the Windows 7 Start button search and obsolete version checks during shortcut lookup. Added a Windows runner comparison of extracted menu builds using a simulated taskbar.
+
 ## v0.0.21 beta — Happy New Year 2027! (1 January 2027)
 
 [Release notes](docs/releases/v0.0.21.md) · [Changes since v0.0.20](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.20...v0.0.21)

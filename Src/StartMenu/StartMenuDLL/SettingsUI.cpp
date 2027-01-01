@@ -4917,6 +4917,8 @@ CSetting g_Settings[]={
     {L"TempShowUpload",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWUPLOAD,IDS_HW_TEMPSHOWUPLOAD_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowFan",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWFAN,IDS_HW_TEMPSHOWFAN_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"TempShowDrive",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWDRIVE,IDS_HW_TEMPSHOWDRIVE_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowBoardFan",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWBOARDFAN,IDS_HW_TEMPSHOWBOARDFAN_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
+    {L"TempShowVcore",CSetting::TYPE_BOOL,IDS_HW_TEMPSHOWVCORE,IDS_HW_TEMPSHOWVCORE_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor",L"EnableTemperatureMonitor"},
     {L"HardwareCpuSeconds",CSetting::TYPE_INT,IDS_HW_HARDWARECPUSECONDS,IDS_HW_HARDWARECPUSECONDS_TIP,0,0,L"TempShowCpu",L"TempShowCpu"},
     {L"HardwareCpuLimit",CSetting::TYPE_INT,IDS_HW_HARDWARECPULIMIT,IDS_HW_HARDWARECPULIMIT_TIP,-1,0,L"TempShowCpu",L"TempShowCpu"},
     {L"HardwareCpuAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWARECPUALERT,IDS_HW_HARDWARECPUALERT_TIP,0x6060FF,(6<<24),L"TempShowCpu",L"TempShowCpu"},
@@ -4975,6 +4977,10 @@ CSetting g_Settings[]={
     {L"HardwareDriveLimit",CSetting::TYPE_INT,IDS_HW_HARDWAREDRIVELIMIT,IDS_HW_HARDWAREDRIVELIMIT_TIP,70,0,L"TempShowDrive",L"TempShowDrive"},
     {L"HardwareDriveAlert",CSetting::TYPE_COLOR,IDS_HW_HARDWAREDRIVEALERT,IDS_HW_HARDWAREDRIVEALERT_TIP,0x6060FF,(27<<24),L"TempShowDrive",L"TempShowDrive"},
     {L"HardwareDriveHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREDRIVEHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowDrive",L"TempShowDrive"},
+    {L"HardwareBoardFanColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREBOARDFANCOLOR,IDS_HW_HARDWAREDRIVECOLOR_TIP,0xc9f280,(42<<24),L"TempShowBoardFan",L"TempShowBoardFan"},
+    {L"HardwareBoardFanHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREBOARDFANHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowBoardFan",L"TempShowBoardFan"},
+    {L"HardwareVcoreColor",CSetting::TYPE_COLOR,IDS_HW_HARDWAREVCORECOLOR,IDS_HW_HARDWAREDRIVECOLOR_TIP,0xffc380,(43<<24),L"TempShowVcore",L"TempShowVcore"},
+    {L"HardwareVcoreHistory",CSetting::TYPE_BOOL,IDS_HW_HARDWAREVCOREHISTORY,IDS_HW_HARDWAREDRIVEHISTORY_TIP,1,0,L"TempShowVcore",L"TempShowVcore"},
 
 {L"StartWidgets",CSetting::TYPE_GROUP,IDS_LS_WIDGETS,0,0,CSetting::FLAG_BASIC,NULL,NULL,&g_WidgetOrderPanel},
     {L"WidgetCpu",CSetting::TYPE_BOOL,IDS_LS_WIDGET_CPU,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
@@ -5000,11 +5006,11 @@ CSetting g_Settings[]={
     {L"WidgetFan",CSetting::TYPE_BOOL,IDS_LS_WIDGET_FAN,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetFanColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xffffff,(38<<24),L"WidgetFan",L"WidgetFan"},
     {L"WidgetDrive",CSetting::TYPE_BOOL,IDS_LS_WIDGET_DRIVE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
+    {L"WidgetDriveColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x55ddff,(39<<24),L"WidgetDrive",L"WidgetDrive"},
     {L"WidgetBoardFan",CSetting::TYPE_BOOL,IDS_LS_WIDGET_BOARD_FAN,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetBoardFanColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xc9f280,(40<<24),L"WidgetBoardFan",L"WidgetBoardFan"},
     {L"WidgetVcore",CSetting::TYPE_BOOL,IDS_LS_WIDGET_VCORE,IDS_LS_WIDGET_TIP,0,CSetting::FLAG_BASIC,L"EnableTemperatureMonitor"},
     {L"WidgetVcoreColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0xffc380,(41<<24),L"WidgetVcore",L"WidgetVcore"},
-    {L"WidgetDriveColor",CSetting::TYPE_COLOR,IDS_LS_WIDGET_COLOR,IDS_LS_WIDGET_COLOR_TIP,0x55ddff,(39<<24),L"WidgetDrive",L"WidgetDrive"},
 
 	{L"WidgetOrder",CSetting::TYPE_STRING,0,0,L"",0},
 	{L"WidgetSizes",CSetting::TYPE_INT,0,0,0,0},
@@ -5104,6 +5110,8 @@ DWORD EnabledWidgetMask()
 
 bool VerifyWidgetBindings()
 {
+	for (const CSetting *s=g_Settings;s->name;++s)
+		if (s->type==CSetting::TYPE_COLOR && ((DWORD)s->flags>>24)>=SETTING_MENU_COLOR_COUNT) return false;
 	WidgetBindings actual(g_Settings);
 	if (!actual.monitor) return false;
 	for (auto entry:actual.items) if (!entry) return false;

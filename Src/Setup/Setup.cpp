@@ -239,6 +239,22 @@ struct SecondaryTrays
 {
     wchar_t devices[32][CCHDEVICENAME];
     DWORD count, expected, ready;
+
+    int Slot(const MONITORINFOEXW &info) const
+    {
+        if ((info.dwFlags&MONITORINFOF_PRIMARY) || !info.szDevice[0]) return -1;
+        for (DWORD i=0;i<count;i++)
+            if (!_wcsicmp(info.szDevice,devices[i])) return (int)i;
+        return -1;
+    }
+
+    void Remember(const MONITORINFOEXW &info)
+    {
+        if (count>=_countof(devices) || !info.szDevice[0] ||
+            (info.dwFlags&MONITORINFOF_PRIMARY) || Slot(info)>=0) return;
+        wcscpy_s(devices[count],info.szDevice);
+        count++;
+    }
 };
 static SecondaryTrays secondaries={};
 
@@ -268,9 +284,8 @@ static void RememberSecondaries()
         if (!tray) break;
         MONITORINFOEXW info={};
         info.cbSize=sizeof(info);
-        if (!VisibleTray(tray,pid) || !GetMonitorInfoW(MonitorFromWindow(tray,MONITOR_DEFAULTTONEAREST),&info)
-            || (info.dwFlags&MONITORINFOF_PRIMARY)) continue;
-        wcscpy_s(secondaries.devices[secondaries.count++],info.szDevice);
+        if (VisibleTray(tray,pid) && GetMonitorInfoW(MonitorFromWindow(tray,MONITOR_DEFAULTTONEAREST),&info))
+            secondaries.Remember(info);
     }
     RecordUpgrade(L"SecondaryBefore",secondaries.count);
 }
@@ -279,11 +294,29 @@ static BOOL CALLBACK MatchSecondary(HMONITOR monitor,HDC,LPRECT,LPARAM data)
 {
     MONITORINFOEXW info={};
     info.cbSize=sizeof(info);
-    if (GetMonitorInfoW(monitor,&info) && !(info.dwFlags&MONITORINFOF_PRIMARY))
-        for (DWORD i=0;i<secondaries.count;i++)
-            if (!_wcsicmp(info.szDevice,secondaries.devices[i]))
-                reinterpret_cast<HMONITOR*>(data)[i]=monitor;
+    if (GetMonitorInfoW(monitor,&info))
+    {
+        int slot=secondaries.Slot(info);
+        if (slot>=0) reinterpret_cast<HMONITOR*>(data)[slot]=monitor;
+    }
     return TRUE;
+}
+
+static bool VerifySecondaryDisplays()
+{
+    SecondaryTrays before={};
+    MONITORINFOEXW upper={};
+    wcscpy_s(upper.szDevice,L"DISPLAY2");
+    upper.rcMonitor={0,-1080,1920,0};
+    before.Remember(upper);
+    before.Remember(upper); // duplicates during Explorer restart
+    upper.rcMonitor={-2560,0,0,1440};
+    if (before.count!=1 || before.Slot(upper)!=0) return false;
+    upper.dwFlags=MONITORINFOF_PRIMARY;
+    if (before.Slot(upper)!=-1) return false;
+    upper.dwFlags=0;
+    wcscpy_s(upper.szDevice,L"DISPLAY3");
+    return before.Slot(upper)==-1;
 }
 
 static TrayState CombineTrays(TrayState primary,DWORD expected,DWORD present,DWORD ready)
@@ -930,7 +963,7 @@ int APIENTRY wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpCm
 	{
 		DeleteFileW(msiName);
 		return (!bVerifyExplorerPreflight ||
-			(VerifyExplorerRestartManagerLink() &&
+			(VerifyExplorerRestartManagerLink() && VerifySecondaryDisplays() &&
              CombineTrays(TrayState::Ready,0,0,0)==TrayState::Ready &&
              CombineTrays(TrayState::Ready,2,1,1)==TrayState::Missing &&
              CombineTrays(TrayState::Ready,2,2,1)==TrayState::Unresponsive &&

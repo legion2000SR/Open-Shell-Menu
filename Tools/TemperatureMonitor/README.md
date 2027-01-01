@@ -54,13 +54,19 @@ The viewer now starts much smaller than the old 850×570 size. **Property** and 
 
 ## Live dashboard
 
-Right-click a Hardware Monitor icon and choose **Live dashboard...**. The four panels show CPU and GPU utilisation, RAM usage, and network download (solid) and upload (dashed) on a shared scale. Use **Show 5 minutes** for a longer view. Missing samples leave gaps. The window opens on the pointer’s monitor, including a display above the primary screen.
+Right-click a Hardware Monitor icon and choose **Live dashboard...**. The four panels show CPU and GPU utilisation, RAM usage, and network download (solid) and upload (dashed) on a shared scale. Choose 1, 5 or 15 minutes, 1 hour or 24 hours from the range list. The day view plots minute samples and the latest reading. Missing samples leave gaps. The window opens on the pointer’s monitor, including a display above the primary screen.
 
 The dashboard requests one-second samples from the existing worker while visible. Minimising releases that extra demand. Restoring resumes it. Closing discards the temporary graph buffer. No tray icon, widget or persistent history setting is enabled by the dashboard.
 
+## Motherboard readings and history
+
+Select **Fastest board fan** or **CPU Vcore** under Start menu widgets. Enable a matching tray indicator and its history to keep longer graphs. A widget on its own keeps the latest 24 updates. Recorded history holds up to an hour of detailed readings and a separate 24-hour series sampled at minute intervals. Reset clears both series. Day statistics use the displayed points.
+
+The worker enables motherboard monitoring on the existing HAWK session only on demand. Board refreshes are at least five seconds apart. The fan widget shows the highest reported board fan RPM, which can come from different headers over time. Vcore accepts only named CPU core voltage readings. An unknown channel displays **--**. These widgets never request SPD data.
+
 ## System Information (tray context menu)
 
-The **Windows** tab records the latest interactive upgrade, including the installer result, controller status, taskbar response and Explorer recovery decision where available. Choose **Copy tab** to save this information before running another upgrade.
+The **Windows** tab records the latest interactive upgrade, including the installer result, controller status, taskbar response, secondary taskbar counts and Explorer recovery decision where available. Choose **Copy tab** to save this information before running another upgrade.
 
 With Hardware Monitor enabled, **Memory** can show the DIMM’s SPD timing specifications in nanoseconds. **Motherboard** can show temperatures, fan speeds, voltages, current and power where supported. These snapshots use the bundled LibreHardwareMonitor and HAWK packages. No separate hardware utility is required. SPD specifications do not show the active XMP or EXPO profile.
 

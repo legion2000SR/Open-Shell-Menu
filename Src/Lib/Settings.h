@@ -106,7 +106,8 @@ enum {
 	SETTING_STATE_DISABLED=1,
 	SETTING_STATE_CHECKED=2,
 
-	SETTING_IMAGE_COLOR=13, // 40 blank images for Start Menu, otherwise 10 to use for custom colors
+	SETTING_IMAGE_COLOR=13, // first custom colour swatch
+	SETTING_MENU_COLOR_COUNT=44,
 };
 
 enum TSettingsComponent

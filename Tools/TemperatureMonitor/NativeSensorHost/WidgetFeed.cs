@@ -77,6 +77,7 @@ internal sealed class WidgetFeed : IDisposable
 
     internal static bool Verify()
     {
+        if (Encode(13, 1.235f) != 1235 || Encode(12, 0) != 0 || Encode(13, float.NaN) != -1) return false;
         if (Encode(8, 0.001f) != 100 || Encode(9, 0.00025f) != 25 || Encode(8, null) != -1) return false;
         using var feed = new WidgetFeed(Name + "." + Guid.NewGuid());
         var config = Indicator.Defaults.Select(d => d with { Enabled = false }).ToArray();
