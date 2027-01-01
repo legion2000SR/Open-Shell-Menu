@@ -9,16 +9,17 @@ A classic Windows Start menu, Explorer enhancements and integrated CPU/GPU monit
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
 
-The latest [v0.0.21 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.21) reduces work when Start opens, releases unused icon images and adds a live hardware dashboard, improved HAWK memory readings and optional automatic installation of verified updates. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
+The latest [v0.0.22 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.22) introduces the [Shortcut Dock](#shortcut-dock) with desktop drag and drop, dividers, blank spacers and per-display positioning. It also brings a smaller Start right-click menu, resizable widgets and 24-hour hardware history. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
 ## Shortcut Dock
 
-Right-click **Start → Show Shortcut Dock**, or open **LegionShell Settings → Taskbar → Show Shortcut Dock** and select **Apply**. The dock starts off. It works independently of Hardware Monitor.
+Right-click **Start** and choose **Show Shortcut Dock**, or open **LegionShell Settings → Taskbar → Show Shortcut Dock** and select **Apply**. The dock is off by default and works independently of Hardware Monitor.
 
 - Drag one or more local desktop shortcuts onto the **+** or anywhere on the dock. You can also click **+** to browse. Click a pinned icon to open it.
 - The dock keeps its own copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Dropping an app, file or folder directly pins its original path, so keep that item in place.
+- Right-click the last shortcut in a group and select **Add divider after this item** or **Add blank spacer after this item**. You can also add either at the end by right-clicking **+**. Drag a separator to move it, or right-click it to switch styles or remove it.
 - Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Taskbar settings. By default the dock sits at the top of the primary display, inside the usable desktop.
 - Right-click the dock and select **Size** to choose Small (16 px), Compact (20 px), Standard (32 px), Large (48 px) or Extra large (64 px). Standard is the default. These sizes scale with the display.
 - For a custom size, drag the short line on the edge facing the desktop. Pull towards the centre of the screen to enlarge the dock or towards the screen edge to shrink it. Release to save or press **Esc** to cancel.
