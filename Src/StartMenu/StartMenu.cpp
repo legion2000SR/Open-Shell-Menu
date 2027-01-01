@@ -12,6 +12,7 @@
 #include "Settings.h"
 #include "psapi.h"
 #include "Legacy.h"
+#include "ShortcutDock.h"
 
 #include "StartMenuDLL\StartMenuDLL.h"
 #include "StartMenuDLL\SettingsUI.h"
@@ -342,6 +343,7 @@ public:
 
 	BEGIN_MSG_MAP( CStartHookWindow )
 		MESSAGE_HANDLER( WM_OPEN, OnOpen )
+		MESSAGE_HANDLER( WM_SHORTCUT_DOCK, OnDock )
 		MESSAGE_HANDLER( WM_CLOSE, OnClose )
 		MESSAGE_HANDLER( WM_CLEAR, OnClear )
 		MESSAGE_HANDLER( WM_TIMER, OnTimer )
@@ -353,6 +355,12 @@ protected:
 	//  LRESULT MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 	//  LRESULT CommandHandler(WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled);
 	//  LRESULT NotifyHandler(int idCtrl, LPNMHDR pnmh, BOOL& bHandled);
+	LRESULT OnDock(UINT, WPARAM flags, LPARAM accent, BOOL&)
+	{
+		if (!m_Exiting && m_RecoveryEnabled && m_DllInitialized)
+			ShortcutDock::Configure((UINT)flags,(COLORREF)accent&0xffffff);
+		return 0;
+	}
 	LRESULT OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnClose( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
 	LRESULT OnClear( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
@@ -725,6 +733,13 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		bool enabled=DllReadStartupOptions(delay);
 		WaitDllInitThread();
 		return enabled==DllGetSettingBool(L"AutoStart") && delay==DllGetSettingInt(L"AutoStartDelay")?0:1;
+	}
+	if (wcscmp(lpstrCmdLine,L"--verify-shortcut-dock")==0)
+	{
+		if (FAILED(OleInitialize(NULL))) return 1;
+		int result=ShortcutDock::Verify();
+		OleUninitialize();
+		return result;
 	}
 	if (wcscmp(lpstrCmdLine,L"--verify-explorer-recovery")==0)
 		return VerifyExplorerRecoveryIdentity()?0:1;
@@ -1201,6 +1216,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		if (g_TemperatureProcess) CloseHandle(g_TemperatureProcess);
 	}
 	else CloseHandle(g_TemperatureLauncher);
+	ShortcutDock::Configure(0,0);
 	window.DestroyWindow();
 	if (!bHookExplorer)
 	{

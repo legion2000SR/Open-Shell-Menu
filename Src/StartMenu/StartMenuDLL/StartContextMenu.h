@@ -29,6 +29,7 @@ namespace StartContext
 		CMD_POWERSHELL_ADMIN,
 		CMD_TASKBAR_FOLDERS,
 		CMD_TASKBAR_LAYOUT,
+		CMD_TOGGLE_DOCK,
 	};
 
 
@@ -45,6 +46,7 @@ namespace StartContext
 		{
 			case CMD_TASKBAR_FOLDERS: return 0xE8B7;
 			case CMD_TASKBAR_LAYOUT: return 0xE9E9;
+			case CMD_TOGGLE_DOCK: return 0xE8A9;
 			case CMD_SETTINGS: return 0xE713;
 			case CMD_HELP: return 0xE897;
 			case CMD_EXIT: return 0xE8BB;

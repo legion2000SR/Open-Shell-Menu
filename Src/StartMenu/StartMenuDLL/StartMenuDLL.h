@@ -99,6 +99,11 @@ extern HWND g_ProgWin;
 extern HMONITOR g_WSMHMonitor;
 extern int g_CurrentCSMTaskbar, g_CurrentWSMTaskbar;
 
+// Explorer sends only display preferences to the controller. No paths,
+// pointers or launch requests are accepted through this message.
+constexpr UINT WM_SHORTCUT_DOCK=WM_APP+73;
+enum DockPreference : UINT { DOCK_EDGE_MASK=3, DOCK_SHOW=4, DOCK_LOCK_SHOW=8, DOCK_LOCK_EDGE=16 };
+
 enum TMenuMsgParam // wParam for the OpenShellMenu.StartMenuMsg message
 {
 	MSG_TOGGLE, // toggles the classic start menu
@@ -117,6 +122,7 @@ enum TMenuMsgParam // wParam for the OpenShellMenu.StartMenuMsg message
 	MSG_REDRAWTASKBAR, // redraw taskbar, lParam is the HWND (NULL for all)
 	MSG_RELOADSETTINGS, // reloads the settings from the registry
 	MSG_SETMONITOR, // sets the start screen monitor
+	MSG_SHORTCUT_DOCK, // lParam is -1 to hide or a screen edge 0..3
 };
 
 STARTMENUAPI extern enum _MINIDUMP_TYPE MiniDumpType;

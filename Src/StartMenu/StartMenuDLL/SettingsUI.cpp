@@ -4467,23 +4467,58 @@ bool SaveWidgetOrder(const wchar_t *value)
 	return true;
 }
 
+static bool SaveIntegerPreference(const wchar_t *name,int value)
+{
+	CSettingsLockWrite lock;
+	CSetting *setting=FindSetting(name);
+	if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return false;
+	CString path=GetSettingsRegPath();
+	path+=L"\\Settings";
+	CRegKey key;
+	if (key.Create(HKEY_CURRENT_USER,path,NULL,REG_OPTION_NON_VOLATILE,KEY_SET_VALUE)!=ERROR_SUCCESS) return false;
+	if (setting->type==CSetting::TYPE_INT && setting[1].type==CSetting::TYPE_RADIO)
+	{
+		if (value<0) return false;
+		for (int i=0;i<=value;++i)
+			if (setting[1+i].type!=CSetting::TYPE_RADIO) return false;
+		if (key.SetStringValue(name,setting[1+value].name)!=ERROR_SUCCESS) return false;
+	}
+	else if (key.SetDWORDValue(name,value)!=ERROR_SUCCESS) return false;
+	setting->value=CComVariant(value);
+	setting->flags&=~CSetting::FLAG_DEFAULT;
+	setting->tempValue=setting->value;
+	setting->tempFlags=setting->flags;
+	return true;
+}
+
 bool SaveWidgetValue(const wchar_t *name,int value)
 {
-	{
-		CSettingsLockWrite lock;
-		CSetting *setting=FindSetting(name);
-		if (!setting || setting->IsLocked() || setting->IsForcedDefault()) return false;
-		CString path=GetSettingsRegPath();
-		path+=L"\\Settings";
-		CRegKey key;
-		if (key.Create(HKEY_CURRENT_USER,path,NULL,REG_OPTION_NON_VOLATILE,KEY_SET_VALUE)!=ERROR_SUCCESS ||
-			key.SetDWORDValue(name,value)!=ERROR_SUCCESS) return false;
-		setting->value=CComVariant(value);
-		setting->flags&=~CSetting::FLAG_DEFAULT;
-		setting->tempValue=setting->value;
-		setting->tempFlags=setting->flags;
-	}
+	if (!SaveIntegerPreference(name,value)) return false;
 	g_WidgetOrderPanel.NotifyOrderChanged();
+	return true;
+}
+
+void NotifyShortcutDock()
+{
+	HWND controller=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
+	if (!controller) return;
+	UINT flags=0;
+	COLORREF accent=0;
+	if (GetSettingBool(L"EnableShortcutDock"))
+	{
+		const int edge=GetSettingInt(L"ShortcutDockEdge");
+		flags=DOCK_SHOW | (edge>=0 && edge<=3 ? edge : 0);
+		if (IsSettingLocked(L"EnableShortcutDock") || IsSettingForcedDefault(L"EnableShortcutDock")) flags|=DOCK_LOCK_SHOW;
+		if (IsSettingLocked(L"ShortcutDockEdge") || IsSettingForcedDefault(L"ShortcutDockEdge")) flags|=DOCK_LOCK_EDGE;
+		accent=GetSettingInt(L"LegionAccentColor")&0xffffff;
+	}
+	PostMessage(controller,WM_SHORTCUT_DOCK,flags,accent);
+}
+
+bool SaveDockPreference(const wchar_t *name,int value)
+{
+	if (!SaveIntegerPreference(name,value)) return false;
+	NotifyShortcutDock();
 	return true;
 }
 
@@ -4823,6 +4858,12 @@ CSetting g_Settings[]={
 	{L"StartButtonText",CSetting::TYPE_STRING,IDS_BUTTON_TEXT,IDS_BUTTON_TEXT_TIP,L"$Menu.Start",0,L"#StartButtonType=1",L"ClasicButton"},
 
 {L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+	{L"EnableShortcutDock",CSetting::TYPE_BOOL,IDS_DOCK_SHOW,IDS_DOCK_SHOW_TIP,0,CSetting::FLAG_BASIC},
+	{L"ShortcutDockEdge",CSetting::TYPE_INT,IDS_DOCK_EDGE,IDS_DOCK_EDGE_TIP,0,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
+		{L"DockTop",CSetting::TYPE_RADIO,IDS_DOCK_TOP,IDS_DOCK_EDGE_TIP},
+		{L"DockBottom",CSetting::TYPE_RADIO,IDS_DOCK_BOTTOM,IDS_DOCK_EDGE_TIP},
+		{L"DockLeft",CSetting::TYPE_RADIO,IDS_DOCK_LEFT,IDS_DOCK_EDGE_TIP},
+		{L"DockRight",CSetting::TYPE_RADIO,IDS_DOCK_RIGHT,IDS_DOCK_EDGE_TIP},
 	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuIconSize",CSetting::TYPE_INT,IDS_LS_FOLDER_ICON,IDS_LS_FOLDER_ICON_TIP,24,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuSpacing",CSetting::TYPE_INT,IDS_LS_FOLDER_GAP,IDS_LS_FOLDER_GAP_TIP,4,CSetting::FLAG_BASIC,L"EnableExplorer"},
@@ -5768,6 +5809,7 @@ void ClosingSettings( HWND hWnd, int flags, int command )
 	if (apply) g_bTaskbarsChanged=false;
 	if (command==IDOK || apply)
 	{
+		NotifyShortcutDock();
 		// The settings dialog can run in StartMenu.exe; reload the values
 		// inside Explorer once they have been committed to the registry.
 		HWND taskbar=FindWindowEx(NULL,NULL,L"Shell_TrayWnd",NULL);

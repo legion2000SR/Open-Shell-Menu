@@ -13,6 +13,15 @@ The latest [v0.0.21 beta](https://github.com/legion2000SR/Open-Shell-Menu/releas
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
+## Shortcut Dock
+
+Right-click **Start → Show Shortcut Dock**, or open **LegionShell Settings → Taskbar → Show Shortcut Dock** and select **Apply**. The dock starts off. It works independently of Hardware Monitor.
+
+- Drag one or more local desktop shortcuts onto the **+** or anywhere on the dock. You can also click **+** to browse. Click a pinned icon to open it.
+- The dock keeps its own copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Dropping an app, file or folder directly pins its original path, so keep that item in place.
+- Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Taskbar settings. By default the dock sits at the top of the primary display, inside the usable desktop.
+- Drag a pinned icon onto another to reorder them. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
+
 ## Gaming and fullscreen low-resource mode
 
 Enable **General Behavior → Low-resource mode during gaming and fullscreen** in LegionShell Settings (Show all settings if needed). It is off by default. While a foreground application covers its monitor, LegionShell backs off non-interactive taskbar tint fallback work and defers new automatic update checks. Optional utilisation, memory, power and network indicators publish less frequently while no live graph or alerts are active; CPU/GPU/drive temperatures and fan readings are unaffected. Start menu access, manual updates and configured alerts remain available. Normal activity resumes on leaving fullscreen (the updater retries on its existing watchdog schedule). No application is throttled or suspended.

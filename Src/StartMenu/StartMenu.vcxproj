@@ -82,6 +82,7 @@
     <ClCompile Include="Legacy.cpp" />
     <ClCompile Include="TemperatureSensors.cpp" />
     <ClCompile Include="StartMenu.cpp" />
+    <ClCompile Include="ShortcutDock.cpp" />
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
@@ -94,6 +95,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Legacy.h" />
+    <ClInclude Include="ShortcutDock.h" />
+    <ClInclude Include="ShortcutDockLayout.h" />
     <ClInclude Include="TemperatureSensors.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="stdafx.h" />
