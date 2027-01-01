@@ -974,6 +974,10 @@ internal sealed partial class TemperatureTray : ApplicationContext
         var work = Screen.PrimaryScreen!.WorkingArea;
         menu.Show(new Point(work.Right - 4, work.Bottom - 4));
         Application.DoEvents();
+        var firstCommand = menu.Items.OfType<ToolStripMenuItem>().First();
+        var separator = menu.Items.OfType<ToolStripSeparator>().First();
+        TemperatureDiagnostics.Log($"Tray menu metrics at {menu.DeviceDpi} DPI: row {firstCommand.Height}px, " +
+            $"separator {separator.Height}px, font {firstCommand.Font.Name} {firstCommand.Font.SizeInPoints}pt");
         foreach (var item in menu.Items.OfType<ToolStripMenuItem>().Where(x => x.HasDropDownItems))
         {
             item.ShowDropDown();

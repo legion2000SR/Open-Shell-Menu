@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "../ShortcutDockLayout.h"
 #include "DisplayTint.h"
 #include "FullscreenActivity.h"
 #include "OptionalSystemApis.h"
@@ -4235,9 +4236,26 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					else
 						RedrawTaskbars();
 				}
+				else if (msg->wParam==MSG_DOCK_ICON_SIZE)
+				{
+					if (msg->lParam>=ShortcutDock::MinIcon && msg->lParam<=ShortcutDock::MaxIcon)
+						SaveDockPreference(L"ShortcutDockIconSize",(int)msg->lParam);
+				}
+				else if (msg->wParam==MSG_DOCK_TOPMOST)
+				{
+					if (msg->lParam==0 || msg->lParam==1)
+						SaveDockPreference(L"ShortcutDockTopmost",(int)msg->lParam);
+				}
+				else if (msg->wParam==MSG_SHORTCUT_DOCK)
+				{
+					if (msg->lParam==-1) SaveDockPreference(L"EnableShortcutDock",0);
+					else if (msg->lParam>=0 && msg->lParam<=3)
+						SaveDockPreference(L"ShortcutDockEdge",(int)msg->lParam);
+				}
 				else if (msg->wParam==MSG_RELOADSETTINGS)
 				{
 					LoadSettings();
+					NotifyShortcutDock();
 					NativeTemperatureTaskbar::ReloadSettings();
 					UpdateTaskBars(TASKBAR_RECREATE_BUTTONS);
 					UpdateTaskBars(TASKBAR_UPDATE_TEXTURE);
@@ -4622,6 +4640,10 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					AppendMenu(menu,MF_SEPARATOR,0,0);
 					if (GetSettingBool(L"EnableSettings"))
 						AppendMenu(menu,MF_STRING,CMD_SETTINGS,FindTranslation(L"Menu.MenuSettings",L"Settings"));
+					UINT dockFlags=MF_STRING|(GetSettingBool(L"EnableShortcutDock")?MF_CHECKED:MF_UNCHECKED);
+					if (IsSettingLocked(L"EnableShortcutDock") || IsSettingForcedDefault(L"EnableShortcutDock"))
+						dockFlags|=MF_GRAYED;
+					AppendMenu(menu,dockFlags,CMD_TOGGLE_DOCK,LoadStringEx(IDS_DOCK_SHOW));
 					// Only show the L2K release checker when the matching
 					// Update.exe is actually installed beside this DLL. Never
 					// resolve an unrelated executable from PATH or invoke Windows Update.
@@ -4731,6 +4753,8 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 								ShellExecute(NULL,L"open",updateExe,L"-checknow",NULL,SW_SHOWNORMAL);
 							}
 						}
+						if (res==CMD_TOGGLE_DOCK)
+							SaveDockPreference(L"EnableShortcutDock",!GetSettingBool(L"EnableShortcutDock"));
 						if (res==CMD_TASKBAR_FOLDERS)
 							ShowTaskbarFolders();
 						if (res==CMD_TASKBAR_LAYOUT)
@@ -4982,7 +5006,10 @@ STARTMENUAPI LRESULT CALLBACK HookInject( int code, WPARAM wParam, LPARAM lParam
 						}
 						if (g_StartHook)
 							if (HWND controller=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow"))
+							{
 								PostMessage(controller,WM_CLEAR,(WPARAM)taskbar,(LPARAM)GetCurrentThreadId());
+								NotifyShortcutDock();
+							}
 					}
 				}
 			}
@@ -5007,7 +5034,8 @@ STARTMENUAPI void CloseManagers( bool bNohook )
 
 STARTMENUAPI bool DllVerifyAdaptiveTaskbar( void )
 {
-	return DisplayTint::Verify() && CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
+	return StartContext::VerifyLayout() && DisplayTint::Verify() &&
+		CJumpList::VerifyDisplayOrder() && TaskbarRenderPolicy::Verify() &&
 		SelectTintState(true,true,true)==TINT_MENU &&
 		SelectTintState(false,true,true)==TINT_HOVER &&
 		SelectTintState(false,false,true)==TINT_MAXIMISED &&

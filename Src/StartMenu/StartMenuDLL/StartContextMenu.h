@@ -29,6 +29,7 @@ namespace StartContext
 		CMD_POWERSHELL_ADMIN,
 		CMD_TASKBAR_FOLDERS,
 		CMD_TASKBAR_LAYOUT,
+		CMD_TOGGLE_DOCK,
 	};
 
 
@@ -45,6 +46,7 @@ namespace StartContext
 		{
 			case CMD_TASKBAR_FOLDERS: return 0xE8B7;
 			case CMD_TASKBAR_LAYOUT: return 0xE9E9;
+			case CMD_TOGGLE_DOCK: return 0xE8A9;
 			case CMD_SETTINGS: return 0xE713;
 			case CMD_HELP: return 0xE897;
 			case CMD_EXIT: return 0xE8BB;
@@ -109,14 +111,14 @@ namespace StartContext
 		}
 
 		int Px( int value ) const { return MulDiv(value,dpi,96); }
+		int LabelStart( const Row &row ) const { return Px(row.command?32:12); }
+		int LabelEnd() const { return Px(10); }
 
 		bool Prepare( HMENU source, HWND owner, POINT point )
 		{
 			MONITORINFO monitor={sizeof(monitor)};
 			HMONITOR target=MonitorFromPoint(point,MONITOR_DEFAULTTONEAREST);
 			if (!GetMonitorInfo(target,&monitor)) return false;
-			int count=GetMenuItemCount(source);
-			if (count<=0) return false;
 			dpi=ScaleForDpi(owner,96);
 			// Explorer can dispatch the secondary click through a primary owner.
 			if (HMODULE shcore=GetModuleHandle(L"shcore.dll"))
@@ -127,10 +129,17 @@ namespace StartContext
 				if (query && SUCCEEDED(query(target,0,&x,&y)) && y>=72 && y<=768) dpi=(int)y;
 			}
 			if (dpi<=0) return false;
+			return Build(source,owner,monitor.rcWork,GetSettingInt(L"LegionAccentColor")&0xFFFFFF);
+		}
+
+		bool Build( HMENU source, HWND owner, const RECT &work, COLORREF color )
+		{
+			const int count=GetMenuItemCount(source);
+			if (count<=0) return false;
 			menu=CreatePopupMenu();
 			light=LightMode();
 			COLORREF canvas=light?RGB(249,249,250):RGB(29,29,32);
-			accent=GetSettingInt(L"LegionAccentColor")&0xFFFFFF;
+			accent=color;
 			highlightColor=Tint(canvas,light?13:20);
 			int brightness=(299*GetRValue(accent)+587*GetGValue(accent)+114*GetBValue(accent))/1000;
 			if (light && brightness>155) accent=Tint(RGB(0,0,0),15000/brightness);
@@ -138,9 +147,10 @@ namespace StartContext
 			highlightInk=Tint(light?RGB(0,0,0):RGB(255,255,255),light?68:70);
 			background=CreateSolidBrush(canvas);
 			AddTrackedObject(background);
-			text=CreateFont(-Px(13),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-			heading=CreateFont(-Px(13),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-			icons=CreateFont(-Px(16),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe MDL2 Assets");
+			// Match the tray's 9 pt labels and 14 px glyphs at 96 DPI.
+			text=CreateFont(-Px(12),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+			heading=CreateFont(-Px(12),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+			icons=CreateFont(-Px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Segoe MDL2 Assets");
 			if (!menu || !background || !text || !heading || !icons) return false;
 			MENUINFO info={sizeof(info)};
 			info.fMask=MIM_BACKGROUND|MIM_STYLE;
@@ -187,26 +197,32 @@ namespace StartContext
 				if (!InsertMenuItem(menu,i,TRUE,&item)) return false;
 			}
 
-			int available=monitor.rcWork.bottom-monitor.rcWork.top-Px(24);
-			gap=Px(9);
 			if (count==dividers) return false;
-			line=(std::min)(Px(31),(available-dividers*gap)/(count-dividers));
-			if (line<Px(23)) return false;
+			const int available=work.bottom-work.top-Px(24);
+			gap=Px(6);
+			const int limit=(available-dividers*gap)/(count-dividers);
+			if (limit<Px(19)) return false;
 			HDC dc=GetDC(owner);
 			if (!dc) return false;
 			HGDIOBJ old=SelectObject(dc,text);
-			width=Px(196);
+			width=Px(156);
+			int minimum=Px(19);
 			for (const Row &row:rows)
 			{
 				if (row.divider) continue;
 				SelectObject(dc,row.command?text:heading);
 				RECT rc={};
 				DrawText(dc,row.label,-1,&rc,DT_CALCRECT|DT_SINGLELINE);
-				width=(std::max)(width,int(rc.right)+Px(60));
+				// Use the same insets as Paint, including the shorter title inset.
+				width=(std::max)(width,int(rc.right)+LabelStart(row)+LabelEnd()+Px(2));
+				minimum=(std::max)(minimum,int(rc.bottom)+Px(2));
 			}
 			SelectObject(dc,old);
 			ReleaseDC(owner,dc);
-			return width<=monitor.rcWork.right-monitor.rcWork.left-Px(32);
+			// Let taller script fonts expand the row. If that will not fit,
+			// Show keeps the original scrollable system menu.
+			line=(std::max)(minimum,(std::min)(Px(22),limit));
+			return line<=limit && width<=work.right-work.left-Px(32);
 		}
 
 		void Paint( const DRAWITEMSTRUCT &item, const Row &row ) const
@@ -220,7 +236,7 @@ namespace StartContext
 			bool hot=!disabled && (item.itemState&ODS_SELECTED)!=0;
 			if (row.divider)
 			{
-				InflateRect(&rc,-Px(14),0);
+				InflateRect(&rc,-Px(10),0);
 				rc.top=(rc.top+rc.bottom)/2;
 				rc.bottom=rc.top+(std::max)(1,Px(1));
 				SetDCBrushColor(dc,light?RGB(218,218,223):RGB(62,62,68));
@@ -233,23 +249,23 @@ namespace StartContext
 			if (hot)
 			{
 				RECT highlight=rc;
-				InflateRect(&highlight,-Px(4),-Px(1));
+				InflateRect(&highlight,-Px(2),-Px(1));
 				SelectObject(dc,GetStockObject(NULL_PEN));
 				SelectObject(dc,GetStockObject(DC_BRUSH));
 				SetDCBrushColor(dc,highlightColor);
-				RoundRect(dc,highlight.left,highlight.top,highlight.right,highlight.bottom,Px(10),Px(10));
+				RoundRect(dc,highlight.left,highlight.top,highlight.right,highlight.bottom,Px(8),Px(8));
 			}
 			SetBkMode(dc,TRANSPARENT);
 			bool right=rtl && !(GetLayout(dc)&LAYOUT_RTL);
 			RECT icon=rc;
-			if (right) icon.left=rc.right-Px(40);
-			else icon.right=rc.left+Px(40);
+			if (right) icon.left=rc.right-Px(30);
+			else icon.right=rc.left+Px(30);
 			if (hot || !row.command)
 			{
 				RECT mark=icon;
-				mark.left=right?rc.right-Px(8):rc.left+Px(5);
+				mark.left=right?rc.right-Px(6):rc.left+Px(4);
 				mark.right=mark.left+Px(2);
-				InflateRect(&mark,0,-Px(5));
+				InflateRect(&mark,0,-Px(4));
 				SetDCBrushColor(dc,accent);
 				FillRect(dc,&mark,(HBRUSH)GetStockObject(DC_BRUSH));
 			}
@@ -260,7 +276,7 @@ namespace StartContext
 				if (!disabled && (hot || checked))
 				{
 					int cx=(icon.left+icon.right)/2,cy=(icon.top+icon.bottom)/2;
-					int radius=(std::min)(Px(12),int(rc.bottom-rc.top)/2-Px(1));
+					int radius=(std::min)(Px(9),int(rc.bottom-rc.top)/2-Px(1));
 					SelectObject(dc,GetStockObject(NULL_PEN));
 					SelectObject(dc,GetStockObject(DC_BRUSH));
 					SetDCBrushColor(dc,Tint(light?RGB(255,255,255):RGB(34,34,38),light?20:28));
@@ -270,9 +286,8 @@ namespace StartContext
 				SetTextColor(dc,disabled?muted:(checked || hot?highlightInk:accent));
 				DrawText(dc,&glyph,1,&icon,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
 			}
-			int lead=Px(row.command?41:15);
-			rc.left+=right?Px(10):lead;
-			rc.right-=right?lead:Px(10);
+			rc.left+=right?LabelEnd():LabelStart(row);
+			rc.right-=right?LabelStart(row):LabelEnd();
 			SelectObject(dc,row.command?text:heading);
 			SetTextColor(dc,disabled && row.command?muted:ink);
 			UINT flags=DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
@@ -345,6 +360,41 @@ namespace StartContext
 			return DefSubclassProc(hwnd,msg,wp,lp);
 		}
 	};
+
+	// Exercise the actual owner-drawn menu without hooking a live taskbar.
+	static bool VerifyLayout()
+	{
+		Popup source;
+		source.menu=CreatePopupMenu();
+		if (!source.menu ||
+			!AppendMenu(source.menu,MF_GRAYED,0,L"LegionShell") ||
+			!AppendMenu(source.menu,MF_SEPARATOR,0,NULL) ||
+			!AppendMenu(source.menu,MF_STRING,CMD_OPEN,L"Open Start menu folder (current user)") ||
+			!AppendMenu(source.menu,MF_CHECKED,CMD_TOGGLE_DOCK,L"Show Shortcut Dock") ||
+			!AppendMenu(source.menu,MF_STRING,CMD_SETTINGS,L"&Settings")) return false;
+		const RECT area={-1280,-1080,0,-40};
+		for (int dpi:{96,120,144,192})
+		{
+			Popup popup;
+			popup.dpi=dpi;
+			if (!popup.Build(source.menu,NULL,area,RGB(224,63,72)) ||
+				popup.line!=popup.Px(22) || popup.gap!=popup.Px(6) || popup.rows.size()!=5 ||
+				!(popup.rows[3].state&MFS_CHECKED) || HIWORD(popup.Mnemonic(L's'))!=MNC_EXECUTE) return false;
+			const Row &row=popup.rows[2];
+			HDC dc=GetDC(NULL);
+			if (!dc) return false;
+			HGDIOBJ old=SelectObject(dc,popup.text);
+			SIZE label={};
+			BOOL measured=GetTextExtentPoint32(dc,row.label,row.label.GetLength(),&label);
+			SelectObject(dc,old);
+			ReleaseDC(NULL,dc);
+			int room=popup.width-popup.LabelStart(row)-popup.LabelEnd();
+			if (!measured || label.cx>room || label.cy>popup.line || room-label.cx>popup.Px(5)) return false;
+		}
+		Popup narrow;
+		const RECT tiny={0,0,120,70};
+		return !narrow.Build(source.menu,NULL,tiny,RGB(224,63,72));
+	}
 
 	static int Show( HMENU source, HWND owner, POINT point, bool rtl )
 	{

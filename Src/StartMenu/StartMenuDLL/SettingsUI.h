@@ -97,4 +97,6 @@ STARTMENUAPI void EditSettings( bool bModal, int tab );
 STARTMENUAPI bool DllImportSettingsXml( const wchar_t *fname );
 STARTMENUAPI bool DllExportSettingsXml( const wchar_t *fname );
 
+void NotifyShortcutDock();
+bool SaveDockPreference(const wchar_t *name,int value);
 bool SaveWidgetValue(const wchar_t *name,int value);
