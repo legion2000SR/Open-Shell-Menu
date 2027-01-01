@@ -6,6 +6,7 @@
 #include <algorithm>
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "../ShortcutDockLayout.h"
 #include "DisplayTint.h"
 #include "FullscreenActivity.h"
 #include "OptionalSystemApis.h"
@@ -4234,6 +4235,16 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 						InvalidateRect((HWND)msg->lParam,NULL,TRUE);
 					else
 						RedrawTaskbars();
+				}
+				else if (msg->wParam==MSG_DOCK_ICON_SIZE)
+				{
+					if (msg->lParam>=ShortcutDock::MinIcon && msg->lParam<=ShortcutDock::MaxIcon)
+						SaveDockPreference(L"ShortcutDockIconSize",(int)msg->lParam);
+				}
+				else if (msg->wParam==MSG_DOCK_TOPMOST)
+				{
+					if (msg->lParam==0 || msg->lParam==1)
+						SaveDockPreference(L"ShortcutDockTopmost",(int)msg->lParam);
 				}
 				else if (msg->wParam==MSG_SHORTCUT_DOCK)
 				{

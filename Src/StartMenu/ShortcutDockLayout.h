@@ -1,16 +1,36 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace ShortcutDock
 {
 	enum Edge { Top, Bottom, Left, Right };
-	enum Action { None=-1, Add=-2, Previous=-3, Next=-4 };
+	enum Action { None=-1, Add=-2, Previous=-3, Next=-4, Grip=-5 };
+
+	// Size preferences are logical pixels. Keep the standard 32 px icon in
+	// its original 46 px cell, and reduce the gaps for compact icons.
+	constexpr int MinIcon=16, CompactIcon=20, StandardIcon=32, LargeIcon=48, MaxIcon=64;
+	inline int Scale(int value,int dpi) { return (value*dpi+48)/96; }
+	inline int Cell(int icon,int dpi)
+	{
+		return Scale(icon+std::clamp((icon*7+8)/16,8,14),dpi);
+	}
+
+	inline int DragSize(int initial,int dpi,int edge,int dx,int dy)
+	{
+		const int delta=edge==Top?dy:edge==Bottom?-dy:edge==Left?dx:-dx;
+		const int target=Cell(initial,dpi)+delta;
+		int best=initial;
+		for (int i=MinIcon;i<=MaxIcon;++i)
+			if (std::abs(Cell(i,dpi)-target)<std::abs(Cell(best,dpi)-target)) best=i;
+		return best;
+	}
 
 	// All coordinates are physical pixels, including negative desktop origins.
 	struct Layout
 	{
-		int x, y, width, height, step, pad;
+		int x, y, width, height, step, pad, icon, dpi, edge;
 		int first, visible, count;
 		bool vertical, paged;
 
@@ -23,6 +43,14 @@ namespace ShortcutDock
 			if (paged && slot==Slots()-2) return Next;
 			return first+slot-(paged?1:0);
 		}
+		// Only the edge facing the workspace resizes. Keep the hit area
+		// outside the resting icon, including on small work areas.
+		bool OnGrip(int px,int py) const
+		{
+			if (px<0 || py<0 || px>=width || py>=height) return false;
+			int distance=edge==Top?height-1-py:edge==Bottom?py:edge==Left?width-1-px:px;
+			return distance<(std::min)(Scale(7,dpi),pad+(step-icon)/2);
+		}
 		int Hit(int px,int py) const
 		{
 			if (px<pad || py<pad || px>=width-pad || py>=height-pad) return None;
@@ -30,19 +58,22 @@ namespace ShortcutDock
 		}
 	};
 
-	inline Layout Arrange(int left,int top,int right,int bottom,int dpi,int edge,int count,int offset)
+	inline Layout Arrange(int left,int top,int right,int bottom,int dpi,int edge,int count,int offset,int size=StandardIcon)
 	{
 		Layout out={};
 		out.vertical=edge==Left || edge==Right;
 		out.count=count;
-		auto scale=[dpi](int value) { return (value*dpi+48)/96; };
+		out.dpi=dpi;
+		out.edge=edge;
+		size=std::clamp(size,MinIcon,MaxIcon);
 		const int across=out.vertical?right-left:bottom-top;
 		const int along=out.vertical?bottom-top:right-left;
-		const int margin=(std::min)({scale(8),along/16,across/8});
+		const int margin=(std::min)({Scale(8,dpi),along/16,across/8});
 		out.pad=margin/2;
 		const int space=along-2*(margin+out.pad);
 		// Leave room for one pin, both navigation arrows and the add button.
-		out.step=(std::max)(1,(std::min)({scale(46),space/4,across-2*(margin+out.pad)}));
+		out.step=(std::max)(1,(std::min)({Cell(size,dpi),space/4,across-2*(margin+out.pad)}));
+		out.icon=(std::max)(1,(std::min)(Scale(size,dpi),out.step*5/6));
 		const int capacity=space/out.step;
 		out.paged=count+1>capacity;
 		out.visible=out.paged?(std::max)(1,capacity-3):count;

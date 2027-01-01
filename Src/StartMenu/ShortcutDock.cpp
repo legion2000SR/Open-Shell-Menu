@@ -244,7 +244,11 @@ namespace ShortcutDock
 		HWND window=nullptr,tooltip=nullptr;
 		bool registered=false,dragOver=false,testing=false;
 		UINT flags=0;
-		int hot=None,down=None;
+		int hot=None,down=None,iconSize=StandardIcon,iconFirst=0;
+		bool resizing=false;
+		POINT dragOrigin={};
+		int preview=StandardIcon,dragOffset=0;
+		RECT work={};
 		COLORREF accent=0,canvas=0,ink=0,border=0,highlight=0;
 		Store store;
 		Layout layout={};
@@ -333,7 +337,7 @@ namespace ShortcutDock
 			wc.hCursor=LoadCursor(NULL,IDC_ARROW);
 			wc.lpszClassName=ClassName;
 			if (!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
-			window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,ClassName,L"LegionShell Shortcut Dock",
+			window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"LegionShell Shortcut Dock",
 				WS_POPUP,0,0,1,1,NULL,NULL,wc.hInstance,this);
 			if (!window) return false;
 			registered=SUCCEEDED(RegisterDragDrop(window,this));
@@ -343,6 +347,7 @@ namespace ShortcutDock
 
 		void Close()
 		{
+			resizing=false;
 			if (registered) RevokeDragDrop(window);
 			if (window) DestroyWindow(window);
 			window=nullptr;
@@ -350,8 +355,15 @@ namespace ShortcutDock
 
 		void Apply(UINT options,COLORREF color)
 		{
-			flags=options;
+			flags=LOWORD(options);
+			const int requested=HIWORD(options);
+			iconSize=requested?std::clamp(requested,MinIcon,MaxIcon):StandardIcon;
 			accent=color;
+			// Change bands once. Subsequent layout, theme and page changes
+			// must leave a covered dock behind the user's open applications.
+			const bool topmost=(flags&DOCK_TOPMOST)!=0;
+			if (topmost!=((GetWindowLongPtr(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0))
+				SetWindowPos(window,topmost?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
 			Relayout(layout.first);
 		}
 
@@ -415,6 +427,7 @@ namespace ShortcutDock
 				}
 			}
 			icons.swap(visible);
+			iconFirst=layout.first;
 			if (!job->pending.empty() && !testing)
 			{
 				auto *work=job.release();
@@ -465,21 +478,85 @@ namespace ShortcutDock
 				if (device==candidate.info.szDevice) { screen=&candidate; break; }
 				if (candidate.info.dwFlags&MONITORINFOF_PRIMARY) screen=&candidate;
 			}
-			RECT work=screen->info.rcWork;
+			work=screen->info.rcWork;
 			if (work.right-work.left<8 || work.bottom-work.top<8) return;
 			layout=Arrange(work.left,work.top,work.right,work.bottom,MonitorDpi(screen->monitor),
-				flags&DOCK_EDGE_MASK,(int)store.pins.size(),offset);
+				flags&DOCK_EDGE_MASK,(int)store.pins.size(),offset,iconSize);
+			resizing=false;
 			hot=down=None;
 			if (GetCapture()==window) ReleaseCapture();
 			Palette();
 			LoadIcons();
 			Tooltips();
+			Place();
+		}
+
+		void Place()
+		{
 			int radius=layout.step/2;
 			HRGN region=CreateRoundRectRgn(0,0,layout.width+1,layout.height+1,radius,radius);
 			if (region && !SetWindowRgn(window,region,FALSE)) DeleteObject(region);
-			SetWindowPos(window,HWND_TOPMOST,layout.x,layout.y,layout.width,layout.height,
-				SWP_NOACTIVATE|(testing?0:SWP_SHOWWINDOW));
+			SetWindowPos(window,NULL,layout.x,layout.y,layout.width,layout.height,
+				SWP_NOACTIVATE|SWP_NOZORDER|(testing?0:SWP_SHOWWINDOW));
 			InvalidateRect(window,NULL,FALSE);
+		}
+
+		bool Request(TMenuMsgParam preference,int value) const
+		{
+			// The installed test uses its own hidden window as the receiver.
+			HWND taskbar=testing?window:FindWindowW(L"Shell_TrayWnd",NULL);
+			return taskbar && PostMessage(taskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),preference,value);
+		}
+
+		int Hit(POINT pt) const
+		{
+			if (!(flags&DOCK_LOCK_SIZE) && layout.OnGrip(pt.x,pt.y)) return Grip;
+			return layout.Hit(pt.x,pt.y);
+		}
+
+		void ResizeCursor() const
+		{
+			SetCursor(LoadCursor(NULL,layout.vertical?IDC_SIZEWE:IDC_SIZENS));
+		}
+
+		void BeginResize(POINT pt)
+		{
+			// Capture outside the non-activating tool window for this gesture
+			// only. Screen coordinates stay stable while the dock re-centres.
+			if (!ClientToScreen(window,&pt)) return;
+			if (!testing) SetForegroundWindow(window);
+			SetCapture(window);
+			if (GetCapture()!=window) return;
+			dragOrigin=pt;
+			dragOffset=layout.first;
+			preview=iconSize;
+			resizing=true;
+			down=None;
+			hot=Grip;
+			if (tooltip) SendMessage(tooltip,TTM_ACTIVATE,FALSE,0);
+			if (!testing) ResizeCursor();
+			InvalidateRect(window,NULL,FALSE);
+		}
+
+		void PreviewResize(POINT pt)
+		{
+			if (!ClientToScreen(window,&pt)) return;
+			int size=DragSize(iconSize,layout.dpi,layout.edge,pt.x-dragOrigin.x,pt.y-dragOrigin.y);
+			if (preview==size) return;
+			preview=size;
+			// No monitor enumeration, shell icon lookups, tooltip rebuilds
+			// or registry writes on the mouse-move path.
+			layout=Arrange(work.left,work.top,work.right,work.bottom,layout.dpi,layout.edge,
+				(int)store.pins.size(),dragOffset,preview);
+			Place();
+		}
+
+		void EndResize(bool commit)
+		{
+			if (!resizing) return;
+			resizing=false;
+			if (commit && preview!=iconSize && Request(MSG_DOCK_ICON_SIZE,preview)) iconSize=preview;
+			Relayout(dragOffset);
 		}
 
 		void Paint(HDC target)
@@ -516,9 +593,11 @@ namespace ShortcutDock
 				}
 				if (id>=0)
 				{
-					HICON icon=icons[id-layout.first]->image.load();
+					// A resize preview can temporarily reveal uncached pins.
+					const int index=id-iconFirst;
+					HICON icon=index>=0 && index<(int)icons.size()?icons[index]->image.load():NULL;
 					if (!icon) icon=LoadIcon(NULL,IDI_APPLICATION);
-					const int size=step*(active?81:70)/100;
+					const int size=active?(std::min)(layout.icon+Scale(5,layout.dpi),step):layout.icon;
 					DrawIconEx(dc,x-size/2,y-size/2,icon,size,size,0,NULL,DI_NORMAL);
 					continue;
 				}
@@ -541,6 +620,20 @@ namespace ShortcutDock
 				}
 				SelectObject(dc,saved);
 				DeleteObject(stroke);
+			}
+			if (!(flags&DOCK_LOCK_SIZE) && layout.pad>=2)
+			{
+				const bool active=resizing || hot==Grip;
+				const int half=(std::min)(Scale(active?19:13,layout.dpi),step/3);
+				const int line=(std::max)(1,layout.pad/2);
+				const int inset=(layout.pad-line)/2;
+				int x=width/2-half,y=height/2-half;
+				if (layout.vertical) x=layout.edge==Left?width-inset-line:inset;
+				else y=layout.edge==Top?height-inset-line:inset;
+				COLORREF colour=active?accent:border;
+				SetDCPenColor(dc,colour);
+				SetDCBrushColor(dc,colour);
+				RoundRect(dc,x,y,x+(layout.vertical?line:2*half),y+(layout.vertical?2*half:line),line,line);
 			}
 			BitBlt(target,0,0,width,height,dc,0,0,SRCCOPY);
 			SelectObject(dc,oldBrush);
@@ -591,8 +684,10 @@ namespace ShortcutDock
 		{
 			POINT local=pt;
 			ScreenToClient(window,&local);
-			const int id=layout.Hit(local.x,local.y);
-			enum { OpenItem=1, Earlier, Later, Remove, Pick, Hide, EdgeBase=10, ScreenBase=20 };
+			const int id=Hit(local);
+			enum { OpenItem=1, Earlier, Later, Remove, Pick, Hide, ToggleTop, EdgeBase=10, SizeBase=14, ScreenBase=20 };
+			constexpr int sizes[]={MinIcon,CompactIcon,StandardIcon,LargeIcon,MaxIcon};
+			const wchar_t *names[]={L"Small (16 px)",L"Compact (20 px)",L"Standard (32 px)",L"Large (48 px)",L"Extra large (64 px)"};
 			HMENU menu=CreatePopupMenu();
 			if (!menu) return;
 			if (id>=0)
@@ -604,6 +699,12 @@ namespace ShortcutDock
 				AppendMenuW(menu,MF_SEPARATOR,0,NULL);
 			}
 			AppendMenuW(menu,MF_STRING,Pick,L"Add shortcut...");
+			HMENU sizing=CreatePopupMenu();
+			for (int i=0;i<(int)_countof(sizes);++i)
+				AppendMenuW(sizing,iconSize==sizes[i]?MF_CHECKED:MF_STRING,SizeBase+i,names[i]);
+			Path sizeLabel=L"Size ("+std::to_wstring(iconSize)+L" px)";
+			AppendMenuW(menu,MF_POPUP|((flags&DOCK_LOCK_SIZE)?MF_GRAYED:0),(UINT_PTR)sizing,sizeLabel.c_str());
+			AppendMenuW(menu,((flags&DOCK_TOPMOST)?MF_CHECKED:0)|((flags&DOCK_LOCK_TOPMOST)?MF_GRAYED:0),ToggleTop,L"Always on top");
 			HMENU positions=CreatePopupMenu();
 			const wchar_t *edges[]={L"Top",L"Bottom",L"Left",L"Right"};
 			for (UINT i=0;i<_countof(edges);++i)
@@ -653,12 +754,11 @@ namespace ShortcutDock
 					Relayout(layout.first);
 				}
 			}
+			else if (command==ToggleTop) Request(MSG_DOCK_TOPMOST,(flags&DOCK_TOPMOST)?0:1);
+			else if (command>=SizeBase && command<SizeBase+(int)_countof(sizes))
+				Request(MSG_DOCK_ICON_SIZE,sizes[command-SizeBase]);
 			else if (command==Hide || (command>=EdgeBase && command<EdgeBase+4))
-			{
-				if (HWND taskbar=FindWindowW(L"Shell_TrayWnd",NULL))
-					PostMessage(taskbar,RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg"),MSG_SHORTCUT_DOCK,
-						command==Hide?-1:command-EdgeBase);
-			}
+				Request(MSG_SHORTCUT_DOCK,command==Hide?-1:command-EdgeBase);
 		}
 
 		static LRESULT CALLBACK WindowProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l)
@@ -674,6 +774,7 @@ namespace ShortcutDock
 
 		LRESULT Handle(UINT msg,WPARAM w,LPARAM l)
 		{
+			POINT pt={GET_X_LPARAM(l),GET_Y_LPARAM(l)};
 			switch (msg)
 			{
 				case WM_PAINT:
@@ -695,13 +796,34 @@ namespace ShortcutDock
 					AddFiles((HDROP)w);
 					DragFinish((HDROP)w);
 					return 0;
-				case WM_CONTEXTMENU: Menu({GET_X_LPARAM(l),GET_Y_LPARAM(l)}); return 0;
+				case WM_SETCURSOR:
+					if (resizing || (LOWORD(l)==HTCLIENT && GetCursorPos(&pt) && ScreenToClient(window,&pt) && Hit(pt)==Grip))
+					{
+						ResizeCursor();
+						return TRUE;
+					}
+					break;
+				case WM_KEYDOWN:
+					if (resizing && w==VK_ESCAPE) { EndResize(false); return 0; }
+					break;
+				case WM_CANCELMODE:
+					EndResize(false);
+					break;
+				case WM_CONTEXTMENU:
+					if (resizing) EndResize(false);
+					else Menu(pt);
+					return 0;
 				case WM_MOUSEWHEEL:
-					if (layout.paged) Activate(GET_WHEEL_DELTA_WPARAM(w)>0?Previous:Next);
+					if (!resizing && layout.paged) Activate(GET_WHEEL_DELTA_WPARAM(w)>0?Previous:Next);
 					return 0;
 				case WM_MOUSEMOVE: case WM_MOUSELEAVE:
 				{
-					int id=msg==WM_MOUSELEAVE?None:layout.Hit(GET_X_LPARAM(l),GET_Y_LPARAM(l));
+					if (resizing)
+					{
+						if (msg==WM_MOUSEMOVE) PreviewResize(pt);
+						return 0;
+					}
+					int id=msg==WM_MOUSELEAVE?None:Hit(pt);
 					if (id!=hot)
 					{
 						hot=id;
@@ -715,13 +837,23 @@ namespace ShortcutDock
 					return 0;
 				}
 				case WM_LBUTTONDOWN:
-					down=layout.Hit(GET_X_LPARAM(l),GET_Y_LPARAM(l));
-					if (down!=None) SetCapture(window);
+					down=Hit(pt);
+					if (down==Grip) BeginResize(pt);
+					else if (down!=None) SetCapture(window);
 					return 0;
-				case WM_CAPTURECHANGED: down=None; return 0;
+				case WM_CAPTURECHANGED:
+					down=None;
+					EndResize(false);
+					return 0;
 				case WM_LBUTTONUP:
 				{
-					int start=down,stop=layout.Hit(GET_X_LPARAM(l),GET_Y_LPARAM(l));
+					if (resizing)
+					{
+						PreviewResize(pt);
+						EndResize(true);
+						return 0;
+					}
+					int start=down,stop=Hit(pt);
 					down=None;
 					if (GetCapture()==window) ReleaseCapture();
 					if (start==stop) Activate(start);
@@ -790,6 +922,19 @@ namespace ShortcutDock
 					full.Item(full.Slots()-2)!=Next || full.Item(full.Slots()-1)!=Add) return 11;
 				if ((edge==Top && two.y>=-520) || (edge==Bottom && two.y<=-520) ||
 					(edge==Left && two.x>=-640) || (edge==Right && two.x<=-640)) return 12;
+				auto compact=Arrange(-1280,-1000,0,-40,dpi,edge,2,0,CompactIcon);
+				if (compact.width>=two.width || compact.height>=two.height ||
+					compact.icon!=Scale(CompactIcon,dpi) || two.step!=Scale(46,dpi)) return 27;
+				int x=edge==Left?two.width-1:edge==Right?0:two.width/2;
+				int y=edge==Top?two.height-1:edge==Bottom?0:two.height/2;
+				if (!two.OnGrip(x,y) || two.OnGrip(two.width-1-x,two.height-1-y)) return 28;
+				auto drag=[&](int pixels)
+				{
+					return DragSize(StandardIcon,dpi,edge,edge==Left?pixels:edge==Right?-pixels:0,
+						edge==Top?pixels:edge==Bottom?-pixels:0);
+				};
+				if (drag(compact.step-two.step)!=CompactIcon || drag(0)!=StandardIcon ||
+					drag(-500)!=MinIcon || drag(500)!=MaxIcon) return 29;
 			}
 		}
 		if (Dock::Effect(DROPEFFECT_MOVE)!=DROPEFFECT_NONE || OwnedName(L"..\\source.lnk") ||
@@ -836,6 +981,40 @@ namespace ShortcutDock
 				!PathFileExistsW(second.c_str())) return 20;
 			data.Release();
 			items.Release();
+
+			// Change the real window style, then check a routine layout pass
+			// cannot promote the dock. Exercise capture, cancellation and a
+			// single save on release without sending commands to Explorer.
+			HWND hwnd=dock->window;
+			auto topmost=[&](){ return (GetWindowLongPtr(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0; };
+			dock->Apply(MAKELONG(DOCK_SHOW|DOCK_TOPMOST,CompactIcon),0);
+			if (!topmost() || dock->iconSize!=CompactIcon) return 30;
+			dock->Apply(MAKELONG(DOCK_SHOW,StandardIcon),0);
+			dock->Relayout(0);
+			if (topmost() || dock->iconSize!=StandardIcon) return 31;
+			const auto standard=dock->layout;
+			const int delta=Cell(CompactIcon,standard.dpi)-standard.step;
+			auto gesture=[&]()
+			{
+				SendMessage(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(standard.width/2,standard.height-1));
+				SendMessage(hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(standard.width/2,standard.height-1+delta));
+			};
+			const UINT notice=RegisterWindowMessage(L"OpenShellMenu.StartMenuMsg");
+			MSG pending={};
+			gesture();
+			if (!dock->resizing || dock->preview!=CompactIcon || dock->layout.height>=standard.height) return 32;
+			SendMessage(hwnd,WM_KEYDOWN,VK_ESCAPE,0);
+			if (dock->resizing || GetCapture()==hwnd || dock->layout.height!=standard.height ||
+				PeekMessage(&pending,hwnd,notice,notice,PM_REMOVE)) return 33;
+			gesture();
+			SendMessage(hwnd,WM_LBUTTONUP,0,MAKELPARAM(dock->layout.width/2,dock->layout.height-1));
+			if (dock->resizing || topmost() || dock->iconSize!=CompactIcon ||
+				!PeekMessage(&pending,hwnd,notice,notice,PM_REMOVE) || pending.wParam!=MSG_DOCK_ICON_SIZE ||
+				pending.lParam!=CompactIcon || PeekMessage(&pending,hwnd,notice,notice,PM_REMOVE)) return 34;
+			dock->Apply(MAKELONG(DOCK_SHOW|DOCK_LOCK_SIZE|DOCK_TOPMOST,LargeIcon),0);
+			if (!topmost() || dock->Hit({dock->layout.width/2,dock->layout.height-1})==Grip ||
+				store.pins.size()!=2) return 35;
+
 			auto copy=store.Target(store.pins.front());
 			if (copy==first || !DeleteFileW(first.c_str()) || !PathFileExistsW(copy.c_str())) return 21;
 			CComPtr<IShellLinkW> link;

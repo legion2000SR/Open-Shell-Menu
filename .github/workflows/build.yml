@@ -885,6 +885,7 @@ jobs:
           $dockCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-shortcut-dock' -Wait -PassThru
           if ($dockCheck.ExitCode -ne 0) { throw "Shortcut Dock regression failed at stage $($dockCheck.ExitCode)" }
           Write-Host "SHORTCUT DOCK SHELL DROP, LINK COPIES, ORDER, OVERFLOW AND POSITION VERIFIED"
+          Write-Host "SHORTCUT DOCK COMPACT SIZE, EDGE DRAG, ESCAPE, SAVE REQUEST AND TOPMOST TOGGLE VERIFIED"
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
           Write-Host "NATIVE SEARCH, SPARE WORKER EXPIRY AND PRIMARY WAKEUP VERIFIED"

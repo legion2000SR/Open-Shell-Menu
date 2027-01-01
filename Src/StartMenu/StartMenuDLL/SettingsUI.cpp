@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "StartMenuDLL.h"
+#include "../ShortcutDockLayout.h"
 #include "DisplayTint.h"
 #include "StartButton.h"
 #include "Settings.h"
@@ -4508,6 +4509,11 @@ void NotifyShortcutDock()
 	{
 		const int edge=GetSettingInt(L"ShortcutDockEdge");
 		flags=DOCK_SHOW | (edge>=0 && edge<=3 ? edge : 0);
+		const int size=std::clamp(GetSettingInt(L"ShortcutDockIconSize"),ShortcutDock::MinIcon,ShortcutDock::MaxIcon);
+		flags=MAKELONG(flags,size);
+		if (GetSettingBool(L"ShortcutDockTopmost")) flags|=DOCK_TOPMOST;
+		if (IsSettingLocked(L"ShortcutDockTopmost") || IsSettingForcedDefault(L"ShortcutDockTopmost")) flags|=DOCK_LOCK_TOPMOST;
+		if (IsSettingLocked(L"ShortcutDockIconSize") || IsSettingForcedDefault(L"ShortcutDockIconSize")) flags|=DOCK_LOCK_SIZE;
 		if (IsSettingLocked(L"EnableShortcutDock") || IsSettingForcedDefault(L"EnableShortcutDock")) flags|=DOCK_LOCK_SHOW;
 		if (IsSettingLocked(L"ShortcutDockEdge") || IsSettingForcedDefault(L"ShortcutDockEdge")) flags|=DOCK_LOCK_EDGE;
 		accent=GetSettingInt(L"LegionAccentColor")&0xffffff;
@@ -4517,9 +4523,10 @@ void NotifyShortcutDock()
 
 bool SaveDockPreference(const wchar_t *name,int value)
 {
-	if (!SaveIntegerPreference(name,value)) return false;
+	// Return the committed value even if a policy change rejected a drag.
+	const bool saved=SaveIntegerPreference(name,value);
 	NotifyShortcutDock();
-	return true;
+	return saved;
 }
 
 CSetting g_Settings[]={
@@ -4864,6 +4871,8 @@ CSetting g_Settings[]={
 		{L"DockBottom",CSetting::TYPE_RADIO,IDS_DOCK_BOTTOM,IDS_DOCK_EDGE_TIP},
 		{L"DockLeft",CSetting::TYPE_RADIO,IDS_DOCK_LEFT,IDS_DOCK_EDGE_TIP},
 		{L"DockRight",CSetting::TYPE_RADIO,IDS_DOCK_RIGHT,IDS_DOCK_EDGE_TIP},
+	{L"ShortcutDockIconSize",CSetting::TYPE_INT,IDS_DOCK_SIZE,IDS_DOCK_SIZE_TIP,ShortcutDock::StandardIcon,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
+	{L"ShortcutDockTopmost",CSetting::TYPE_BOOL,IDS_DOCK_TOPMOST,IDS_DOCK_TOPMOST_TIP,1,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
 	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuIconSize",CSetting::TYPE_INT,IDS_LS_FOLDER_ICON,IDS_LS_FOLDER_ICON_TIP,24,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuSpacing",CSetting::TYPE_INT,IDS_LS_FOLDER_GAP,IDS_LS_FOLDER_GAP_TIP,4,CSetting::FLAG_BASIC,L"EnableExplorer"},

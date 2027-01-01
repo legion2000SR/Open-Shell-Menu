@@ -20,6 +20,9 @@ Right-click **Start → Show Shortcut Dock**, or open **LegionShell Settings →
 - Drag one or more local desktop shortcuts onto the **+** or anywhere on the dock. You can also click **+** to browse. Click a pinned icon to open it.
 - The dock keeps its own copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Dropping an app, file or folder directly pins its original path, so keep that item in place.
 - Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Taskbar settings. By default the dock sits at the top of the primary display, inside the usable desktop.
+- Right-click the dock and select **Size** to choose Small (16 px), Compact (20 px), Standard (32 px), Large (48 px) or Extra large (64 px). Standard is the default. These sizes scale with the display.
+- For a custom size, drag the short line on the edge facing the desktop. Pull towards the centre of the screen to enlarge the dock or towards the screen edge to shrink it. Release to save or press **Esc** to cancel.
+- Clear **Always on top** in the dock menu to let app windows cover it. This starts enabled. You can also change the icon size and always-on-top setting in **Settings → Taskbar**.
 - Drag a pinned icon onto another to reorder them. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
 
 ## Gaming and fullscreen low-resource mode
