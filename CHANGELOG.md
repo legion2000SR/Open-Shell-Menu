@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Hardware Monitor tray menu and its submenus now match the Start button’s right-click menu. Icons, checkmarks and rounded highlights follow your LegionShell accent and Windows taskbar theme.
 - After an interactive upgrade, setup checks previously visible secondary taskbars that are still on connected secondary displays. System Information → Windows reports the taskbar counts. Restarting an unresponsive Explorer still requires consent.
 - Added two optional HAWK readings for the highest motherboard fan speed and a named CPU Vcore sensor. Both have widgets, tray indicators and history. Unidentified voltage inputs remain unavailable.
 - Resize a Start widget with **Ctrl + mouse wheel**. Drag into the gap between widgets to reorder them. Old layouts keep their order and compact CPU/GPU labels stay short.

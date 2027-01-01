@@ -336,17 +336,11 @@ internal sealed partial class TemperatureTray : ApplicationContext
             CreateIndicatorsMenu(), new ToolStripSeparator(), tools, serviceItem, elevateReaderItem, enabledItem
         });
 
-        // Both tray icons use this menu. Update colours on demand, without a timer.
+        // All indicators share this menu. Read shell colours only when it opens.
         menu.Opening += (_, _) =>
         {
             RefreshServiceMenu();
             TemperatureMenuRenderer.Apply(menu);
-            indicatorMenu.DropDown.Renderer = menu.Renderer;
-            indicatorMenu.DropDown.BackColor = menu.BackColor;
-            indicatorMenu.DropDown.ForeColor = menu.ForeColor;
-            tools.DropDown.Renderer = menu.Renderer;
-            tools.DropDown.BackColor = menu.BackColor;
-            tools.DropDown.ForeColor = menu.ForeColor;
         };
 
         cpuIcon = new NotifyIcon
@@ -978,7 +972,10 @@ internal sealed partial class TemperatureTray : ApplicationContext
         {
             item.ShowDropDown();
             var popup = item.DropDown;
-            if (!popup.Visible || !popup.IsHandleCreated) return false;
+            if (!popup.Visible || !popup.IsHandleCreated || popup.BackColor != menu.BackColor ||
+                popup.ForeColor != menu.ForeColor ||
+                (menu.Renderer is TemperatureMenuRenderer && !ReferenceEquals(menu.Renderer, popup.Renderer)))
+                return false;
             // Simulate a late cross-screen move before the queued DPI correction.
             if (!SetWindowPos(popup.Handle, IntPtr.Zero, work.Left, work.Top - popup.Height, 0, 0, 0x15))
                 return false;
