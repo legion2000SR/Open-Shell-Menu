@@ -169,6 +169,7 @@ internal sealed class IndicatorSampler
             {
                 values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
                 int period = GamingPeriod(i, d.Period(options.RefreshSeconds), gaming);
+                if (d.Backend == Indicator.Board) period = Math.Max(period, BoardReadings.Period);
                 if (i < 2 && d.Seconds == 0 && adaptiveDelay > 0 && !d.Warn(values[i])) period = adaptiveDelay;
                 due[i] = now + period;
             }

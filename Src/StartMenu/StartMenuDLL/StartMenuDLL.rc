@@ -1410,6 +1410,8 @@ BEGIN
     IDS_LS_WIDGET_UPLOAD "Network upload"
     IDS_LS_WIDGET_FAN "GPU fan speed"
     IDS_LS_WIDGET_DRIVE "Hottest drive"
+    IDS_LS_WIDGET_BOARD_FAN "Fastest board fan"
+    IDS_LS_WIDGET_VCORE "CPU Vcore"
     IDS_TEMP_MONITOR_SETTINGS "Hardware Monitor"
     IDS_HW_HARDWARENOTIFY "Notify when a warning threshold is reached"
     IDS_HW_HARDWARENOTIFY_TIP "One notification per crossing, with five minutes between notifications for the same sensor."

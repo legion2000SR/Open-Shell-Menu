@@ -2,6 +2,36 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
+// Keep a minute-spaced series only for active history. Never fill gaps
+// after sleep or start a timer to collect data from an inactive source.
+internal sealed class DaySamples<T> where T : struct
+{
+    internal const int Duration = 86_400_000;
+    private readonly Queue<(long Time,T Value)> points = new();
+    private long? last;
+
+    internal void Add(long now, T value)
+    {
+        if (last.HasValue && now - last.Value < 60_000) return;
+        while (points.TryPeek(out var p) && now - p.Time > Duration) points.Dequeue();
+        points.Enqueue((now, value));
+        last = now;
+    }
+
+    internal IEnumerable<T> Values(long now, int duration)
+    {
+        foreach (var p in points)
+            if (now - p.Time <= duration) yield return p.Value;
+    }
+
+    internal void Reset()
+    {
+        last = null;
+        points.Clear();
+        points.TrimExcess();
+    }
+}
+
 // Single producer (sensor worker), snapshots on demand by the tray UI.
 internal sealed class TemperatureHistory
 {
@@ -9,7 +39,7 @@ internal sealed class TemperatureHistory
     private readonly int Capacity; // Both endpoints at the fastest (1 s) poll rate.
     internal readonly record struct Sample(long Time, float? Cpu, float? Gpu, int Interval);
     internal static readonly TemperatureHistory Live = new();
-    internal static readonly TemperatureHistory[] Groups = { Live, new(true), new(true), new(true), new(true), new(true) };
+    internal static readonly TemperatureHistory[] Groups = { Live, new(true), new(true), new(true), new(true), new(true), new(true) };
     private readonly bool extended;
     internal TemperatureHistory(bool extended = false, int capacity = 3601)
     {
@@ -18,6 +48,8 @@ internal sealed class TemperatureHistory
     }
     private const int InitialCapacity = 64;
     private readonly Queue<Sample> samples = new(InitialCapacity);
+    private readonly DaySamples<Sample> day = new();
+    private Sample latest;
 
     private float? Valid(float? value) => value is float v && float.IsFinite(v) && v >= 0 &&
         (extended || v <= 150) ? v : null;
@@ -30,7 +62,9 @@ internal sealed class TemperatureHistory
                 samples.Dequeue();
             // Grow only as readings arrive. At the logical limit, release
             // the excess from Queue's geometric growth (once, not per poll).
-            samples.Enqueue(new(now, Valid(cpu), Valid(gpu), interval));
+            latest = new(now, Valid(cpu), Valid(gpu), interval);
+            samples.Enqueue(latest);
+            if (Capacity >= 3601) day.Add(now, latest with { Interval = 60000 });
             if (samples.Count == Capacity && samples.EnsureCapacity(0) > Capacity)
                 samples.TrimExcess();
         }
@@ -57,9 +91,8 @@ internal sealed class TemperatureHistory
             // Merge by sampling time so copy, labels and curves agree for mixed pairs.
             var rows = new SortedDictionary<long, Sample>();
             if (fullA || fullB)
-                foreach (var s in samples)
-                    if (now - s.Time <= duration)
-                        rows[s.Time] = new(s.Time, fullA ? s.Cpu : null, fullB ? s.Gpu : null, s.Interval);
+                foreach (var s in Range(now, duration))
+                    rows[s.Time] = new(s.Time, fullA ? s.Cpu : null, fullB ? s.Gpu : null, s.Interval);
             foreach (var s in recent)
             {
                 if (now - s.Time > duration) continue;
@@ -75,6 +108,7 @@ internal sealed class TemperatureHistory
     {
         lock (samples)
         {
+            day.Reset();
             samples.Clear();
             recent.Clear();
             if (samples.EnsureCapacity(0) > InitialCapacity)
@@ -85,10 +119,23 @@ internal sealed class TemperatureHistory
         }
     }
 
+    private IEnumerable<Sample> Range(long now, int duration)
+    {
+        if (duration <= WindowMs || Capacity < 3601)
+        {
+            foreach (var s in samples)
+                if (now - s.Time <= duration) yield return s;
+            yield break;
+        }
+        foreach (var s in day.Values(now, duration))
+            if (s.Time < latest.Time) yield return s;
+        if (samples.Count != 0 && now - latest.Time <= duration) yield return latest;
+    }
+
     internal Sample[] Snapshot(long now, int duration = WindowMs)
     {
         lock (samples)
-            return samples.Where(s => now - s.Time <= duration).ToArray();
+            return Range(now, duration).ToArray();
     }
 
     // Weight each reading by its scheduled observation interval, bounded by
@@ -153,6 +200,13 @@ internal sealed class TemperatureHistory
         history.Reset();
         if (history.Snapshot(3700000).Length != 0 ||
             history.samples.EnsureCapacity(0) != InitialCapacity) return false;
+        for (int n = 0; n <= 1500; n++) history.Record(n * 60000L, n % 70, null, 1000);
+        history.Record(90001000, 75, null, 1000);
+        var day = history.Snapshot(90001000, DaySamples<Sample>.Duration);
+        if (day.Length != 1441 || day[0].Time != 3660000 || day[^1].Cpu != 75 ||
+            day[^1].Interval != 1000 || day[0].Interval != 60000) return false;
+        history.Reset();
+        if (history.Snapshot(90001000, DaySamples<Sample>.Duration).Length != 0) return false;
         var weighted = Statistics(new Sample[] { new(0, 40, null, 6000), new(6000, 60, null, 2000) }, true);
         if (weighted.Min != 40 || weighted.Max != 60 || weighted.Average != 45) return false;
         long now = Environment.TickCount64;
@@ -231,7 +285,7 @@ internal sealed class TemperatureGraphs : Control
     internal string CopyText()
     {
         long now = Environment.TickCount64;
-        string digits = group == 4 ? "0.######" : "0.#";
+        string digits = group == 4 ? "0.######" : group == 6 ? "0.###" : "0.#";
         var lines = new List<string> { $"Seconds ago\t{First.Name} ({First.Unit})\t{Second.Name} ({Second.Unit})" };
         foreach (var s in Readings(now))
             lines.Add($"{(now - s.Time) / 1000.0:0.0}\t{s.Cpu?.ToString(digits) ?? "N/A"}\t{s.Gpu?.ToString(digits) ?? "N/A"}");
@@ -269,7 +323,7 @@ internal sealed class TemperatureGraphs : Control
             var indicator = cpu ? First : Second;
             string name = group == 0 ? (cpu ? "CPU" : "GPU") : indicator.Name;
             string FormatValue(float? value) => value is float t
-                ? (group == 4 ? Rate(t) : $"{t:0.#} {indicator.Unit}") : "N/A";
+                ? (group == 4 ? Rate(t) : indicator.Unit == "V" ? $"{t:0.000} V" : $"{t:0.#} {indicator.Unit}") : "N/A";
             bool fullHistory = indicator.Enabled && indicator.History;
             bool enabled = LiveTraffic || fullHistory || indicator.Widget;
             Color color = MonitorOptions.FromColorRef(indicator.Widget && !fullHistory ? indicator.WidgetColor : indicator.ColorRef);
@@ -306,7 +360,7 @@ internal sealed class TemperatureGraphs : Control
                 int px = left + (right - left) * i / 5;
                 g.DrawLine(grid, px, top, px, bottom);
                 if (!cpu)
-                    Label(i == 5 ? "Now" : LiveTraffic ? $"{12 * (5 - i)} s" : $"{Minutes * (5 - i) / 5} min", Math.Clamp(px - tickWidth / 2, 0, Math.Max(0, Width - tickWidth)),
+                    Label(i == 5 ? "Now" : LiveTraffic ? $"{12 * (5 - i)} s" : Minutes == 1440 ? $"{24.0 * (5 - i) / 5:0.#} h" : $"{Minutes * (5 - i) / 5} min", Math.Clamp(px - tickWidth / 2, 0, Math.Max(0, Width - tickWidth)),
                         bottom + 6, tickWidth, muted, false, TextFormatFlags.HorizontalCenter);
             }
             if (!stats.Average.HasValue)
@@ -455,7 +509,7 @@ internal sealed class TemperatureHistoryForm : Form
         }
 
         groups.Items.AddRange(new object[] { "CPU / GPU temperatures", "CPU / GPU utilisation",
-            "RAM / VRAM", "CPU / GPU power", "Download / upload", "GPU fan / drive temperature" });
+            "RAM / VRAM", "CPU / GPU power", "Download / upload", "GPU fan / drive temperature", "Board fan / CPU Vcore" });
         toolbar.Controls.Add(groups);
         liveButton = AddButton("Live 60 s", () => ChangeRange(1));
         liveButton.Tag = 1;
@@ -472,9 +526,9 @@ internal sealed class TemperatureHistoryForm : Form
         VisibleChanged += (_, _) => UpdateTraffic();
         SizeChanged += (_, _) => UpdateTraffic();
         groups.SelectedIndex = 0;
-        foreach (int minutes in new[] { 5, 15, 30, 60 })
+        foreach (int minutes in new[] { 5, 15, 30, 60, 1440 })
         {
-            AddButton($"{minutes} min", () => ChangeRange(minutes)).Tag = minutes;
+            AddButton(minutes == 1440 ? "24 h" : minutes == 60 ? "1 h" : $"{minutes} min", () => ChangeRange(minutes)).Tag = minutes;
         }
         AddButton("Copy data", () =>
         {

@@ -33,9 +33,9 @@ function Expand-MenuPackage($File,$Name) {
 }
 $targets = [ordered]@{}
 $up = Get-ReferenceSetup 'Open-Shell/Open-Shell-Menu' 'v4.4.198' 'OpenShellSetup_4_4_198.exe' 'A4D2D4459DE55B5E962BA2A14F7BB794170511649138173DFA72949837B48C3F'
-$base = Get-ReferenceSetup 'legion2000SR/Open-Shell-Menu' 'v0.0.20' 'LegionShell-v0.0.20-Windows-x64.exe' ''
+$base = Get-ReferenceSetup 'legion2000SR/Open-Shell-Menu' 'v0.0.21' 'LegionShell-v0.0.21-Windows-x64.exe' ''
 $targets['Upstream'] = Expand-MenuPackage $up 'Upstream'
-$targets['Beta20'] = Expand-MenuPackage $base 'Beta20'
+$targets['Beta21'] = Expand-MenuPackage $base 'Beta21'
 $targets['Candidate'] = Expand-MenuPackage (Resolve-Path $Candidate).Path 'Candidate'
 $names = @($targets.Keys)
 foreach ($label in $names) {
@@ -72,7 +72,7 @@ $rows | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\menu-comparison.cs
 # Upstream v4.4.198 compiles out -testsettings in BUILD_SETUP. Passing it
 # there would follow normal shell startup. Restrict this isolated editor
 # measurement to versions that implement the switch in the shipped binary.
-$editors = @('Beta20','Candidate')
+$editors = @('Beta21','Candidate')
 $editorRows = foreach ($round in 0..3) {
     foreach ($n in 0..1) {
         $label = $editors[($n+$round)%2]
@@ -109,4 +109,55 @@ foreach ($label in $editors) {
         ($data.$field | Sort-Object)[1]
     }
     Write-Host ('EDITOR {0} n=3 medianVisibleMs={1:F2} privateMiB={2:F2} workingMiB={3:F2} threads={4} cpu5sMs={5:F2}' -f $label,$median[0],$median[1],$median[2],$median[3],$median[4])
+}
+
+# Exercise actual menu opens in a separate process for each extracted DLL.
+# No Explorer hooks or user keyboard events. Compare both run orders.
+$vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (!$vs) { throw 'MSVC x64 unavailable' }
+Push-Location $dir
+try {
+    & cmd.exe /d /c ('call "{0}\VC\Auxiliary\Build\vcvars64.bat" && cl.exe /nologo /O2 /EHsc /std:c++17 "{1}\MenuProbe.cpp" /link user32.lib ole32.lib psapi.lib' -f $vs,$PSScriptRoot)
+    if ($LASTEXITCODE) { throw 'Menu probe build failed' }
+} finally { Pop-Location }
+$attempts = @('Upstream','Candidate','Candidate','Upstream')
+$run = 0
+$opens = foreach ($label in $attempts) {
+    $run += 1
+    $folder = $targets[$label].DirectoryName
+    $probe = Join-Path $folder 'MenuProbe.exe'
+    Copy-Item "$dir\MenuProbe.exe" $probe -Force
+    $output = Join-Path $dir "probe-$run.txt"
+    $proc = Start-Process $probe -WorkingDirectory $folder -PassThru -RedirectStandardOutput $output
+    try {
+        if (!$proc.WaitForExit(65000)) { throw "Menu probe timed out for $label" }
+        $lines = @(Get-Content -LiteralPath $output)
+        if ($proc.ExitCode) {
+            Write-Host ($lines -join [Environment]::NewLine)
+            throw "Menu probe $label failed with code $($proc.ExitCode)"
+        }
+        $timings = @($lines | Where-Object { $_ -match '^OPEN \d+ [0-9.]+$' })
+        $idle = @($lines | Where-Object { $_ -match '^IDLE [0-9.]+ [0-9.]+ [0-9.]+$' })
+        if ($timings.Count -ne 21 -or $idle.Count -ne 1) { throw 'Incomplete menu probe' }
+        $stats = $idle[0] -split ' '
+        foreach ($line in $timings) {
+            $part = $line -split ' '
+            [pscustomobject]@{ Build=$label;Run=$run;Iteration=[int]$part[1];OpenMs=[double]$part[2]
+                PrivateMiB=[double]$stats[1];WorkingMiB=[double]$stats[2];IdleCpu10sMs=[double]$stats[3] }
+        }
+    } finally {
+        if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+        $proc.Dispose()
+    }
+}
+$opens | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\menu-opens.csv"
+foreach ($label in @('Upstream','Candidate')) {
+    $warm = @($opens | Where-Object { $_.Build -eq $label -and $_.Iteration -gt 0 } | Sort-Object OpenMs)
+    $idle = @($opens | Where-Object { $_.Build -eq $label -and $_.Iteration -eq 0 })
+    if ($warm.Count -ne 40 -or $idle.Count -ne 2) { throw 'Incomplete menu comparison' }
+    Write-Host ('PROBE {0} simulated taskbar n=40 warmMedianMs={1:F3} p95Ms={2:F3} meanIdlePrivateMiB={3:F2} workingMiB={4:F2} cpu10sMs={5:F2}' -f $label,
+        (($warm[19].OpenMs+$warm[20].OpenMs)/2),$warm[37].OpenMs,
+        ($idle | Measure-Object PrivateMiB -Average).Average,($idle | Measure-Object WorkingMiB -Average).Average,
+        ($idle | Measure-Object IdleCpu10sMs -Average).Average)
 }

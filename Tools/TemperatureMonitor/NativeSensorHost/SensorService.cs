@@ -165,7 +165,7 @@ internal sealed class SensorService : ServiceBase
     {
         try
         {
-            int groups = mask & 7;
+            int groups = mask & Indicator.AllGroups;
             if (computer == null || activeGroups != groups)
             {
                 CloseComputer();
@@ -179,7 +179,7 @@ internal sealed class SensorService : ServiceBase
             // across a changed mask or after a failed/reopened backend.
             if (cached != null && cachedMask == mask && Environment.TickCount64 - cachedAt < 200)
                 return cached;
-            var sample = recovery.Read(computer, mask >= 128);
+            var sample = recovery.Read(computer, mask >= 128, groups);
             cached = sample;
             cachedMask = mask;
             cachedAt = Environment.TickCount64;

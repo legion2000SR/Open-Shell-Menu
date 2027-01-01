@@ -1598,7 +1598,7 @@ internal sealed partial class TemperatureTray : ApplicationContext
                 // iteration obtains fresh data instead of publishing old data.
                 long dueAt = Environment.TickCount64;
                 int requestedMask = Indicator.Mask(options.Indicators);
-                int requestedGroups = requestedMask & 7;
+                int requestedGroups = requestedMask & Indicator.AllGroups;
                 if (requestedMask != previousMask)
                 {
                     if (requestedGroups == 0)

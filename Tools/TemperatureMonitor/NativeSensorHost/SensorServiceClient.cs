@@ -137,7 +137,7 @@ internal sealed class SensorServiceClient : IDisposable
             timeout.CancelAfter(12000);
             request[0] = (byte)mask;
             pipe.WriteAsync(request, timeout.Token).AsTask().GetAwaiter().GetResult();
-            pipe.ReadExactlyAsync(response.AsMemory(0, mask >= 128 ? response.Length : 8), timeout.Token).AsTask().GetAwaiter().GetResult();
+            pipe.ReadExactlyAsync(response.AsMemory(0, Indicator.Columns(mask) * 4), timeout.Token).AsTask().GetAwaiter().GetResult();
             retry.Reset();
             sample = Indicator.Decode(response, mask);
             return true;

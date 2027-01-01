@@ -220,7 +220,7 @@ private:
 	// The menu thread owns the handles. Grow only for overlapping searches.
 	HANDLE m_SearchThreads[4];
 	unsigned m_WorkerCount=0;
-	DWORD m_SpareIdleMs=30000;
+	DWORD m_SpareIdleMs=10000; // primary remains available for the next request
 	bool EnsureSearchWorker( void );
 	static bool VerifyWorkerLifetime( void );
 	volatile long m_SearchThreadCount;

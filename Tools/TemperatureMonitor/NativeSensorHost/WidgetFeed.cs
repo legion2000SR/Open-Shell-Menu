@@ -2,11 +2,11 @@ using System.IO.MemoryMappedFiles;
 
 // Single writer on the existing sensor worker. No sensor code runs in Explorer.
 // Layout matches HardwareWidgets.h: sequence, version, tick, mask, then
-// 12 rows of COLORREF + 24 readings in tenths (network in 10 B/s steps) (-1 means missing).
+// 14 rows of COLORREF + 24 readings in tenths (network in 10 B/s steps, Vcore in mV) (-1 means missing).
 internal sealed class WidgetFeed : IDisposable
 {
-    internal const string Name = @"Local\LegionShell.StartWidgets.v2";
-    private const int Row = 25, Length = 4 + 12 * Row;
+    internal const string Name = @"Local\LegionShell.StartWidgets.v3";
+    private const int Row = 25, Length = 4 + 14 * Row;
     private readonly string name;
     private MemoryMappedFile? file;
     private MemoryMappedViewAccessor? view;
@@ -18,7 +18,7 @@ internal sealed class WidgetFeed : IDisposable
     private static int Encode(int index, float? sample)
     {
         if (sample is not float v || !float.IsFinite(v) || v < 0) return -1;
-        double scaled = v * (index is 8 or 9 ? 100000.0 : 10.0);
+        double scaled = v * (index is 8 or 9 ? 100000.0 : index == 13 ? 1000.0 : 10.0);
         return scaled > int.MaxValue ? -1 : (int)Math.Round(scaled);
     }
 
@@ -49,7 +49,7 @@ internal sealed class WidgetFeed : IDisposable
                     Array.Copy(data, start + 2, data, start + 1, Row - 2);
                 data[start + Row - 1] = Encode(i, sample.At(i));
             }
-            data[1] = 2;
+            data[1] = 3;
             data[2] = unchecked((int)now);
             data[3] = mask;
             view.Write(0, unchecked(++data[0]));
@@ -95,8 +95,8 @@ internal sealed class WidgetFeed : IDisposable
             using var reader = MemoryMappedFile.OpenExisting(feed.name, MemoryMappedFileRights.Read);
             using var map = reader.CreateViewAccessor(0, Length * 4, MemoryMappedFileAccess.Read);
             int start = (4 + i * Row) * 4;
-            if ((map.ReadInt32(0) & 1) != 0 || map.ReadInt32(12) != (1 << i) ||
-                map.ReadInt32(start) != 123 || map.ReadInt32(start + 92) != (i is 8 or 9 ? 4200000 : 420) ||
+            if (map.ReadInt32(4) != 3 || (map.ReadInt32(0) & 1) != 0 || map.ReadInt32(12) != (1 << i) ||
+                map.ReadInt32(start) != 123 || map.ReadInt32(start + 92) != (i is 8 or 9 ? 4200000 : i == 13 ? 42000 : 420) ||
                 map.ReadInt32(start + 96) != -1) return false;
             config[i] = d;
         }

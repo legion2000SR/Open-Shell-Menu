@@ -2,6 +2,7 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
     int Backend, bool Enabled = false, int Seconds = 0, int Alert = 0x6060FF, bool History = true,
     bool Widget = false, int WidgetColor = 0)
 {
+    internal const int Board = 8, AllGroups = 15;
     internal static readonly Indicator[] Defaults = {
         new("Cpu", "CPU temperature", "°C", 0xf6823b, 85, 1, true),
         new("Gpu", "GPU temperature", "°C", 0x14ff39, 85, 2, true),
@@ -15,11 +16,13 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
         new("Upload", "Network upload", "MB/s", 0xff99ee, 0, 0),
         new("Fan", "GPU fan speed", "RPM", 0xffffff, 0, 2),
         new("Drive", "Hottest drive", "°C", 0x55ddff, 70, 4),
+        new("BoardFan", "Fastest board fan", "RPM", 0xc9f280, 0, Board),
+        new("Vcore", "CPU Vcore", "V", 0xffc380, 0, Board),
     };
     internal bool Live { get; init; }
     internal bool Active => Enabled || Widget || Live;
     internal bool Warn(float? value) => Enabled && Limit > 0 && value is float v &&
-        (Key == "Fan" ? v <= Limit : v >= Limit);
+        (Key is "Fan" or "BoardFan" ? v <= Limit : v >= Limit);
     internal int Period(int normal) => (Seconds == 0 ? normal : Seconds) * 1000;
     internal static int Mask(Indicator[] items)
     {
@@ -31,10 +34,12 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
     }
 
     // Old clients request one or both temperatures and receive exactly two floats.
-    internal static bool ValidRequest(int mask) => mask is >= 1 and <= 3 or >= 129 and <= 135;
+    internal static bool ValidRequest(int mask) => mask is >= 1 and <= 3 or >= 129 and <= 143;
+    // Keep the original two-float and twelve-float contracts byte-for-byte.
+    internal static int Columns(int mask) => mask < 128 ? 2 : (mask & Board) == 0 ? 12 : 14;
     internal static int Encode(SensorSnapshot sample, byte[] bytes, int mask)
     {
-        int count = mask >= 128 ? Defaults.Length : 2;
+        int count = Columns(mask);
         for (int i = 0; i < count; i++)
             BitConverter.TryWriteBytes(bytes.AsSpan(i * 4), sample.At(i) ?? float.NaN);
         return count * 4;
@@ -49,7 +54,7 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
         var sample = new SensorSnapshot(Value(0), Value(1), "CPU", "GPU");
         if (mask < 128) return sample;
         var values = new float?[Defaults.Length];
-        for (int i = 2; i < values.Length; i++) values[i] = Value(i);
+        for (int i = 2; i < Columns(mask); i++) values[i] = Value(i);
         return sample with { Metrics = values };
     }
 
@@ -65,14 +70,14 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
             FullscreenActivity.Covers(0,0,1920,1040,0,0,1920,1080) ||
             FullscreenActivity.Covers(0,0,0,0,0,0,0,0)) return false;
         var only = Defaults.Select(d => d with { Enabled = false }).ToArray();
-        if (Mask(only) != 0 || ValidRequest(128) || ValidRequest(4) || ValidRequest(136)) return false;
+        if (Mask(only) != 0 || ValidRequest(128) || ValidRequest(4) || ValidRequest(144) || !ValidRequest(136) || !BoardReadings.Verify()) return false;
         for (int i = 0; i < only.Length; i++)
         {
             var d = only[i] with { Enabled = true, Limit = 70, Seconds = 5 };
             only[i] = d;
             int expected = d.Backend == 0 ? 0 : d.Backend | (i >= 2 ? 128 : 0);
             if (Mask(only) != expected || (expected != 0 && !ValidRequest(expected)) ||
-                d.Warn(null) || !d.Warn(70) || d.Warn(69) != (i == 10) || d.Period(1) != 5000) return false;
+                d.Warn(null) || !d.Warn(70) || d.Warn(69) != (i is 10 or 12) || d.Period(1) != 5000) return false;
             only[i] = d with { Enabled = false };
         }
         var bytes = new byte[Defaults.Length * 4];
@@ -80,7 +85,10 @@ internal sealed record Indicator(string Key, string Name, string Unit, int Color
         values[6] = 240; values[10] = 1750;
         var sample = new SensorSnapshot(51, null, "CPU", "GPU") { Metrics = values };
         if (Encode(sample, bytes, 3) != 8 || Decode(bytes, 3).At(6) != null ||
-            Encode(sample, bytes, 135) != bytes.Length) return false;
+            Encode(sample, bytes, 135) != 48 || Decode(bytes, 135).At(12) != null) return false;
+        values[12] = 1280; values[13] = 1.234f;
+        if (Encode(sample, bytes, 143) != 56 || Decode(bytes, 143).At(13) != 1.234f ||
+            Decode(bytes, 143).At(12) != 1280 || Decode(bytes, 135).At(13) != null) return false;
         var copy = Decode(bytes, 135);
         // A CPU-only read must not clear the GPU or drive or publish
         // the old CPU temperature after an actual missing reading.
