@@ -1,5 +1,44 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.22 beta — Shortcut Dock](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.22) — 1 January 2027
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.22/LegionShell-v0.0.22-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.22/SHA256SUMS.txt)
+
+**The new Shortcut Dock** gives you a place for favourite apps, games, files and folders on any edge of your screen. It grows as you add shortcuts. The dock is off by default and works independently of Hardware Monitor.
+
+### Set up your dock
+
+1. Right-click **Start** and choose **Show Shortcut Dock**. You can also enable it in **LegionShell Settings → Taskbar** and select **Apply**.
+2. Drag one or more desktop shortcuts onto the dock, or click **+** to browse. Click an icon to open it.
+3. To group shortcuts, right-click the last icon in a group and choose **Add divider after this item** or **Add blank spacer after this item**. Drag the divider or spacer to move it. Right-click it to switch styles or remove it.
+
+For example, put your browser and email together, add a divider, then put your games on the other side. The line turns with the dock when you move it to a different edge.
+
+### Make it fit
+
+- **Position and Display** let you pin the dock to the top, bottom, left or right of your chosen monitor. It follows Windows display scaling and falls back to the primary monitor if a screen disconnects.
+- **Size** offers five presets from Small to Extra large. Try **Compact** for 20 px icons. Standard uses 32 px. For a custom size from 16 to 64 px, drag the short line on the inside edge of the dock. Release to save or press **Esc** to cancel.
+- **Always on top** starts enabled. Clear it to let other windows cover the dock. Both size and window behaviour are also in Taskbar settings.
+- **Reorder** icons by dragging them or using the move commands on the right-click menu. Use the arrows or mouse wheel when the dock fills the available space. **Hide Shortcut Dock** preserves your layout.
+
+The dock keeps private copies of Windows and internet shortcuts (`.lnk` and `.url`). You can remove the desktop shortcut after pinning it. Apps, files and folders added directly stay at their original paths. **Remove from dock** leaves the original alone.
+
+### Other changes since v0.0.21
+
+- Start’s right-click menu now matches the temperature menu’s row height, separators and text size at 100% scaling. The standard dock sits closer around its icons while keeping the resize handle easy to grab.
+- Resize a Start widget with **Ctrl + mouse wheel** or drag it into a gap to reorder it. Live dashboard and Performance History now include a 24-hour view.
+- HAWK can show the highest motherboard fan speed and CPU Vcore when the board identifies those sensors. Each reading can have its own widget, tray indicator and history.
+- Start trims its unused icon cache, retires idle spare search workers after ten seconds and stops cancelled searches earlier.
+- After interactive upgrades, setup checks previously visible secondary taskbars on connected displays. Restarting an unresponsive Explorer still requires consent. **System Information → Windows** shows the taskbar counts.
+
+### Installing the beta
+
+Download **LegionShell-v0.0.22-Windows-x64.exe** below. The Windows x64 installer is unsigned. Compare its SHA-256 hash with the attached **SHA256SUMS.txt** before running it.
+
+Windows runner checks cover the installer, shortcut drops, saved layouts, separators, resizing and menu sizing. Mixed-DPI layouts and drag gestures are simulated. Physical multi-monitor desktops and motherboard sensor availability depend on your hardware.
+
+[Changes since v0.0.21](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.21...v0.0.22)
+
 ## [LegionShell v0.0.21 beta — Happy New Year 2027!](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.21) — 1 January 2027
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.21/LegionShell-v0.0.21-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.21/SHA256SUMS.txt)

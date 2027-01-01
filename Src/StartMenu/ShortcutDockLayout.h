@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <vector>
 
 namespace ShortcutDock
 {
 	enum Edge { Top, Bottom, Left, Right };
+	enum class PinKind { Shortcut, Divider, Spacer };
 	enum Action { None=-1, Add=-2, Previous=-3, Next=-4, Grip=-5 };
 
 	// Size preferences are logical pixels. Keep the standard 32 px icon in
@@ -34,8 +36,12 @@ namespace ShortcutDock
 	struct Layout
 	{
 		int x, y, width, height, step, pad, icon, dpi, edge;
-		int first, visible, count;
+		int first, previous, visible, count;
 		bool vertical, paged;
+		// Exclusive ends of visible slots, shared by painting, tooltips and hit testing.
+		std::vector<int> ends;
+
+		int Begin(int slot) const { return slot?ends[slot-1]:0; }
 
 		int Thickness() const { return vertical?width:height; }
 		int Slots() const { return visible+(paged?3:1); }
@@ -58,11 +64,13 @@ namespace ShortcutDock
 		int Hit(int px,int py) const
 		{
 			if (px<pad || py<pad || px>=width-pad || py>=height-pad) return None;
-			return Item(((vertical?py:px)-pad)/step);
+			const int position=(vertical?py:px)-pad;
+			return Item((int)(std::upper_bound(ends.begin(),ends.end(),position)-ends.begin()));
 		}
 	};
 
-	inline Layout Arrange(int left,int top,int right,int bottom,int dpi,int edge,int count,int offset,int size=StandardIcon)
+	template<typename KindAt>
+	inline Layout Arrange(int left,int top,int right,int bottom,int dpi,int edge,int count,int offset,int size,KindAt kindAt)
 	{
 		Layout out={};
 		out.vertical=edge==Left || edge==Right;
@@ -78,16 +86,54 @@ namespace ShortcutDock
 		// Leave room for one pin, both navigation arrows and the add button.
 		out.step=(std::max)(1,(std::min)({Cell(size,dpi),space/4,across-2*(margin+out.pad)}));
 		out.icon=(std::max)(1,(std::min)(Scale(size,dpi),out.step*5/6));
-		const int capacity=space/out.step;
-		out.paged=count+1>capacity;
-		out.visible=out.paged?(std::max)(1,capacity-3):count;
-		out.first=std::clamp(offset,0,count-out.visible);
-		const int length=out.Slots()*out.step+2*out.pad;
+		auto span=[&](int index)
+		{
+			const auto kind=kindAt(index);
+			if (kind==PinKind::Shortcut) return out.step;
+			return (std::min)(out.step,Scale(kind==PinKind::Divider?12:18,dpi));
+		};
+
+		// A line takes less room than a shortcut. Fit by actual span and
+		// reserve both arrows only if the pins plus the add button overflow.
+		int room=space-out.step;
+		for (int i=0;i<count;++i)
+			if ((room-=span(i))<0) { out.paged=true; break; }
+		int end=count;
+		if (out.paged)
+		{
+			const int capacity=space-3*out.step;
+			out.first=std::clamp(offset,0,count-1);
+			end=out.first;
+			room=capacity;
+			while (end<count && span(end)<=room) room-=span(end++);
+			if (end==count)
+				while (out.first && span(out.first-1)<=room) room-=span(--out.first);
+			// Count backwards in pixels, so the previous page cannot skip
+			// a shortcut when the current page contains several narrow spacers.
+			out.previous=out.first;
+			room=capacity;
+			while (out.previous && span(out.previous-1)<=room) room-=span(--out.previous);
+		}
+		out.visible=end-out.first;
+		out.ends.reserve(out.Slots());
+		int used=0;
+		for (int slot=0;slot<out.Slots();++slot)
+		{
+			const int id=out.Item(slot);
+			used+=id<0?out.step:span(id);
+			out.ends.push_back(used);
+		}
+		const int length=used+2*out.pad;
 		const int thickness=(std::min)(out.step+2*out.pad,out.icon+2*GripDepth(dpi));
 		out.width=out.vertical?thickness:length;
 		out.height=out.vertical?length:thickness;
 		out.x=edge==Left?left+margin:edge==Right?right-margin-out.width:left+(right-left-out.width)/2;
 		out.y=edge==Top?top+margin:edge==Bottom?bottom-margin-out.height:top+(bottom-top-out.height)/2;
 		return out;
+	}
+
+	inline Layout Arrange(int left,int top,int right,int bottom,int dpi,int edge,int count,int offset,int size=StandardIcon)
+	{
+		return Arrange(left,top,right,bottom,dpi,edge,count,offset,size,[](int){return PinKind::Shortcut;});
 	}
 }

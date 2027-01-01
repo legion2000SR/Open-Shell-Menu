@@ -51,8 +51,13 @@ namespace ShortcutDock
 	struct Pin
 	{
 		Path source,copy;
+		PinKind kind=PinKind::Shortcut;
+		bool IsShortcut() const { return kind==PinKind::Shortcut; }
+
 		Path Label() const
 		{
+			if (kind==PinKind::Divider) return L"Divider - drag to move or right-click for options";
+			if (kind==PinKind::Spacer) return L"Blank spacer - drag to move or right-click for options";
 			Path label=PathFindFileNameW(source.c_str());
 			if (IsLink(source) && label.size()>4) label.resize(label.size()-4);
 			return label.empty()?source:label;
@@ -84,7 +89,7 @@ namespace ShortcutDock
 
 		void Discard(const Pin &pin) const
 		{
-			if (!OwnedName(pin.copy) || !SafeFolder()) return;
+			if (!pin.IsShortcut() || !OwnedName(pin.copy) || !SafeFolder()) return;
 			Path path=Target(pin);
 			DWORD attrs=GetFileAttributesW(path.c_str());
 			if (attrs==INVALID_FILE_ATTRIBUTES || (attrs&FILE_ATTRIBUTE_REPARSE_POINT)) return;
@@ -106,9 +111,16 @@ namespace ShortcutDock
 				Path row=p;
 				size_t split=row.find(L'|');
 				if (split==Path::npos || saved.size()>=MaxPins) return false;
-				Pin pin={row.substr(0,split),row.substr(split+1)};
-				if (!LocalPath(pin.source) || (!pin.copy.empty() && (!OwnedName(pin.copy) || !IsLink(pin.source)))) return false;
-				saved.push_back(pin);
+				// Old records start with an absolute path. An empty path is
+				// reserved for the two exact, non-executable section markers.
+				if (row==L"|divider") saved.push_back({{}, {}, PinKind::Divider});
+				else if (row==L"|spacer") saved.push_back({{}, {}, PinKind::Spacer});
+				else
+				{
+					Pin pin={row.substr(0,split),row.substr(split+1)};
+					if (!LocalPath(pin.source) || (!pin.copy.empty() && (!OwnedName(pin.copy) || !IsLink(pin.source)))) return false;
+					saved.push_back(pin);
+				}
 			}
 			pins.swap(saved);
 			return true;
@@ -119,7 +131,8 @@ namespace ShortcutDock
 			Path data;
 			for (auto &pin:next)
 			{
-				data+=pin.source+L"|"+pin.copy;
+				if (pin.IsShortcut()) data+=pin.source+L"|"+pin.copy;
+				else data+=pin.kind==PinKind::Divider?L"|divider":L"|spacer";
 				data.push_back(0);
 			}
 			if (data.empty()) data.push_back(0);
@@ -155,6 +168,22 @@ namespace ShortcutDock
 			if (Commit(next)) return true;
 			for (size_t i=pins.size();i<next.size();++i) Discard(next[i]);
 			return false;
+		}
+
+		bool InsertSeparator(int index,PinKind kind)
+		{
+			if (index<0 || index>(int)pins.size() || pins.size()>=MaxPins || kind==PinKind::Shortcut) return false;
+			auto next=pins;
+			next.insert(next.begin()+index,Pin{{},{},kind});
+			return Commit(next);
+		}
+
+		bool ToggleSeparator(int index)
+		{
+			if (index<0 || index>=(int)pins.size() || pins[index].IsShortcut()) return false;
+			auto next=pins;
+			next[index].kind=next[index].kind==PinKind::Divider?PinKind::Spacer:PinKind::Divider;
+			return Commit(next);
 		}
 
 		bool MoveOrRemove(int index,int destination)
@@ -415,8 +444,9 @@ namespace ShortcutDock
 			job->owner=window;
 			for (int i=layout.first;i<layout.first+layout.visible;++i)
 			{
+				if (!store.pins[i].IsShortcut()) { visible.emplace_back(); continue; }
 				Path path=store.Target(store.pins[i]);
-				auto found=std::find_if(icons.begin(),icons.end(),[&](auto &icon){ return icon->path==path; });
+				auto found=std::find_if(icons.begin(),icons.end(),[&](auto &icon){ return icon && icon->path==path; });
 				if (found!=icons.end()) visible.push_back(*found);
 				else
 				{
@@ -437,10 +467,9 @@ namespace ShortcutDock
 
 		RECT Slot(int i) const
 		{
-			const int x=layout.pad+(layout.vertical?0:i*layout.step);
-			const int y=layout.pad+(layout.vertical?i*layout.step:0);
-			return {x,y,layout.vertical?layout.width-layout.pad:x+layout.step,
-				layout.vertical?y+layout.step:layout.height-layout.pad};
+			const int start=layout.pad+layout.Begin(i),end=layout.pad+layout.ends[i];
+			if (layout.vertical) return {layout.pad,start,layout.width-layout.pad,end};
+			return {start,layout.pad,end,layout.height-layout.pad};
 		}
 
 		void Tooltips()
@@ -466,7 +495,13 @@ namespace ShortcutDock
 			}
 		}
 
-		void Relayout(int offset)
+		Layout ArrangePins(int dpi,int offset,int size) const
+		{
+			return Arrange(work.left,work.top,work.right,work.bottom,dpi,flags&DOCK_EDGE_MASK,
+				(int)store.pins.size(),offset,size,[&](int i){return store.pins[i].kind;});
+		}
+
+		void Relayout(int offset,int reveal=-1)
 		{
 			if (!window) return;
 			DpiScope context;
@@ -481,8 +516,10 @@ namespace ShortcutDock
 			}
 			work=screen->info.rcWork;
 			if (work.right-work.left<8 || work.bottom-work.top<8) return;
-			layout=Arrange(work.left,work.top,work.right,work.bottom,MonitorDpi(screen->monitor),
-				flags&DOCK_EDGE_MASK,(int)store.pins.size(),offset,iconSize);
+			const int dpi=MonitorDpi(screen->monitor);
+			layout=ArrangePins(dpi,offset,iconSize);
+			if (reveal>=0 && (reveal<layout.first || reveal>=layout.first+layout.visible))
+				layout=ArrangePins(dpi,reveal,iconSize);
 			resizing=false;
 			hot=down=None;
 			if (GetCapture()==window) ReleaseCapture();
@@ -547,8 +584,7 @@ namespace ShortcutDock
 			preview=size;
 			// No monitor enumeration, shell icon lookups, tooltip rebuilds
 			// or registry writes on the mouse-move path.
-			layout=Arrange(work.left,work.top,work.right,work.bottom,layout.dpi,layout.edge,
-				(int)store.pins.size(),dragOffset,preview);
+			layout=ArrangePins(layout.dpi,dragOffset,preview);
 			Place();
 		}
 
@@ -592,11 +628,27 @@ namespace ShortcutDock
 					SetDCPenColor(dc,highlight);
 					RoundRect(dc,cell.left,cell.top,cell.right,cell.bottom,step/3,step/3);
 				}
+				if (id>=0 && !store.pins[id].IsShortcut())
+				{
+					// Blank gaps are discoverable on hover without adding a
+					// permanent mark. Lines run across the dock on all four edges.
+					if (store.pins[id].kind==PinKind::Divider)
+					{
+						const int half=(std::max)(1,layout.icon*3/8);
+						const int pen=(std::max)(1,Scale(1,layout.dpi));
+						RECT bar=layout.vertical?RECT{x-half,y-pen/2,x+half,y-pen/2+pen}:
+							RECT{x-pen/2,y-half,x-pen/2+pen,y+half};
+						SetDCBrushColor(dc,active?ink:RGB((GetRValue(ink)+GetRValue(canvas))/2,
+							(GetGValue(ink)+GetGValue(canvas))/2,(GetBValue(ink)+GetBValue(canvas))/2));
+						FillRect(dc,&bar,(HBRUSH)GetStockObject(DC_BRUSH));
+					}
+					continue;
+				}
 				if (id>=0)
 				{
 					// A resize preview can temporarily reveal uncached pins.
 					const int index=id-iconFirst;
-					HICON icon=index>=0 && index<(int)icons.size()?icons[index]->image.load():NULL;
+					HICON icon=index>=0 && index<(int)icons.size() && icons[index]?icons[index]->image.load():NULL;
 					if (!icon) icon=LoadIcon(NULL,IDI_APPLICATION);
 					const int size=active?(std::min)(layout.icon+Scale(5,layout.dpi),step):layout.icon;
 					DrawIconEx(dc,x-size/2,y-size/2,icon,size,size,0,NULL,DI_NORMAL);
@@ -648,7 +700,7 @@ namespace ShortcutDock
 		{
 			if (id==Previous || id==Next)
 			{
-				int offset=layout.first+(id==Previous?-layout.visible:layout.visible);
+				int offset=id==Previous?layout.previous:layout.first+layout.visible;
 				if (offset>=layout.count || (id==Previous && layout.first==0)) return;
 				Relayout(offset);
 			}
@@ -668,7 +720,7 @@ namespace ShortcutDock
 					else MessageBoxW(window,L"Choose a local item that is not already on the dock.",L"Shortcut Dock",MB_ICONINFORMATION);
 				}
 			}
-			else if (id>=0 && id<(int)store.pins.size())
+			else if (id>=0 && id<(int)store.pins.size() && store.pins[id].IsShortcut())
 			{
 				// The only launch path. Let the shell honour the shortcut, its
 				// working directory, arguments, associations and security prompts.
@@ -686,20 +738,28 @@ namespace ShortcutDock
 			POINT local=pt;
 			ScreenToClient(window,&local);
 			const int id=Hit(local);
-			enum { OpenItem=1, Earlier, Later, Remove, Pick, Hide, ToggleTop, EdgeBase=10, SizeBase=14, ScreenBase=20 };
+			enum { OpenItem=1, Earlier, Later, Remove, Pick, Hide, ToggleTop, AddDivider, AddSpacer,
+				EdgeBase=10, SizeBase=14, ChangeSeparator=19, ScreenBase=20 };
 			constexpr int sizes[]={MinIcon,CompactIcon,StandardIcon,LargeIcon,MaxIcon};
 			const wchar_t *names[]={L"Small (16 px)",L"Compact (20 px)",L"Standard (32 px)",L"Large (48 px)",L"Extra large (64 px)"};
 			HMENU menu=CreatePopupMenu();
 			if (!menu) return;
 			if (id>=0)
 			{
-				AppendMenuW(menu,MF_STRING,OpenItem,L"Open shortcut");
+				if (store.pins[id].IsShortcut())
+					AppendMenuW(menu,MF_STRING,OpenItem,L"Open shortcut");
+				else
+					AppendMenuW(menu,MF_STRING,ChangeSeparator,store.pins[id].kind==PinKind::Divider?
+						L"Change to blank spacer":L"Change to divider line");
 				AppendMenuW(menu,id==0?MF_GRAYED:MF_STRING,Earlier,layout.vertical?L"Move up":L"Move left");
 				AppendMenuW(menu,id+1==layout.count?MF_GRAYED:MF_STRING,Later,layout.vertical?L"Move down":L"Move right");
 				AppendMenuW(menu,MF_STRING,Remove,L"Remove from dock");
 				AppendMenuW(menu,MF_SEPARATOR,0,NULL);
 			}
 			AppendMenuW(menu,MF_STRING,Pick,L"Add shortcut...");
+			const UINT addFlags=store.pins.size()<MaxPins?MF_STRING:MF_GRAYED;
+			AppendMenuW(menu,addFlags,AddDivider,id>=0?L"Add divider after this item":L"Add divider");
+			AppendMenuW(menu,addFlags,AddSpacer,id>=0?L"Add blank spacer after this item":L"Add blank spacer");
 			HMENU sizing=CreatePopupMenu();
 			for (int i=0;i<(int)_countof(sizes);++i)
 				AppendMenuW(sizing,iconSize==sizes[i]?MF_CHECKED:MF_STRING,SizeBase+i,names[i]);
@@ -738,11 +798,21 @@ namespace ShortcutDock
 			PostMessage(window,WM_NULL,0,0);
 			if (command==Pick) Activate(Add);
 			else if (command==OpenItem) Activate(id);
+			else if (command==AddDivider || command==AddSpacer)
+			{
+				const int index=id>=0?id+1:(int)store.pins.size();
+				if (store.InsertSeparator(index,command==AddDivider?PinKind::Divider:PinKind::Spacer))
+					Relayout(layout.first,index);
+			}
+			else if (command==ChangeSeparator)
+			{
+				if (store.ToggleSeparator(id)) Relayout(layout.first,id);
+			}
 			else if (command>=Earlier && command<=Remove)
 			{
 				int destination=command==Remove?-1:id+(command==Earlier?-1:1);
 				if (store.MoveOrRemove(id,destination))
-					Relayout(destination<0?layout.first:std::clamp(layout.first,destination-layout.visible+1,destination));
+					Relayout(layout.first,destination);
 			}
 			else if (command>=ScreenBase && command<=ScreenBase+(int)screens.size())
 			{
@@ -858,7 +928,7 @@ namespace ShortcutDock
 					down=None;
 					if (GetCapture()==window) ReleaseCapture();
 					if (start==stop) Activate(start);
-					else if (start>=0 && stop>=0 && store.MoveOrRemove(start,stop)) Relayout(layout.first);
+					else if (start>=0 && stop>=0 && store.MoveOrRemove(start,stop)) Relayout(layout.first,stop);
 					return 0;
 				}
 				case WM_CLOSE: return 0; // the controller owns the lifetime
@@ -923,6 +993,27 @@ namespace ShortcutDock
 					full.Item(full.Slots()-2)!=Next || full.Item(full.Slots()-1)!=Add) return 11;
 				if ((edge==Top && two.y>=-520) || (edge==Bottom && two.y<=-520) ||
 					(edge==Left && two.x>=-640) || (edge==Right && two.x<=-640)) return 12;
+				// Mixed-width pages must not skip a shortcut in either direction.
+				auto mixed=[&](int offset)
+				{
+					return Arrange(-1280,-1000,0,-40,dpi,edge,100,offset,StandardIcon,[](int i)
+					{
+						return i%5==1?PinKind::Divider:i%5==3?PinKind::Spacer:PinKind::Shortcut;
+					});
+				};
+				auto page=mixed(0);
+				while (page.first+page.visible<page.count)
+				{
+					auto next=mixed(page.first+page.visible);
+					if (next.first<=page.first || next.first>page.first+page.visible) return 38;
+					page=next;
+				}
+				while (page.first)
+				{
+					auto prev=mixed(page.previous);
+					if (prev.first>=page.first || prev.first+prev.visible<page.first) return 39;
+					page=prev;
+				}
 				auto compact=Arrange(-1280,-1000,0,-40,dpi,edge,2,0,CompactIcon);
 				if (compact.width>=two.width || compact.height>=two.height ||
 					compact.icon!=Scale(CompactIcon,dpi) || two.step!=Scale(46,dpi)) return 27;
@@ -995,6 +1086,33 @@ namespace ShortcutDock
 				!PathFileExistsW(second.c_str())) return 20;
 			data.Release();
 			items.Release();
+
+			// Start with the original two-link format, round-trip both section
+			// styles, and verify that neither marker can resolve to a file.
+			const auto firstTarget=store.Target(store.pins[0]),secondTarget=store.Target(store.pins[1]);
+			if (!store.Load() || store.pins.size()!=2 ||
+				!store.InsertSeparator(1,PinKind::Divider) || !store.InsertSeparator(2,PinKind::Spacer) ||
+				!store.Load() || store.pins.size()!=4 || store.pins[1].kind!=PinKind::Divider ||
+				store.pins[2].kind!=PinKind::Spacer || !store.Target(store.pins[1]).empty() ||
+				!store.Target(store.pins[2]).empty() || store.ToggleSeparator(0)) return 40;
+			for (int edge=Top;edge<=Right;++edge)
+			{
+				dock->Apply(MAKELONG(DOCK_SHOW|edge,CompactIcon),RGB(224,63,72));
+				if (dock->icons.size()!=4 || dock->icons[1] || dock->icons[2]) return 41;
+				for (int i=0;i<4;++i)
+				{
+					RECT slot=dock->Slot(i);
+					POINT centre={(slot.left+slot.right)/2,(slot.top+slot.bottom)/2};
+					if (dock->Hit(centre)!=i) return 42;
+				}
+			}
+			if (!store.MoveOrRemove(1,2) || !store.ToggleSeparator(1) || !store.Load() ||
+				store.pins.size()!=4 || store.pins[1].kind!=PinKind::Divider ||
+				!store.MoveOrRemove(2,-1) || !store.MoveOrRemove(1,-1) || !store.Load() ||
+				store.pins.size()!=2 || store.Target(store.pins[0])!=firstTarget ||
+				store.Target(store.pins[1])!=secondTarget || !PathFileExistsW(firstTarget.c_str()) ||
+				!PathFileExistsW(secondTarget.c_str())) return 43;
+			dock->Apply(DOCK_SHOW,RGB(224,63,72));
 
 			// Change the real window style, then check a routine layout pass
 			// cannot promote the dock. Exercise capture, cancellation and a
