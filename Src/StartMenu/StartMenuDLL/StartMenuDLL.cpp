@@ -4256,6 +4256,11 @@ static LRESULT CALLBACK HookDesktopThread( int code, WPARAM wParam, LPARAM lPara
 					if (msg->lParam==0 || msg->lParam==1)
 						SaveDockPreference(L"ShortcutDockCorners",(int)msg->lParam);
 				}
+				else if (msg->wParam==MSG_DOCK_CONTENTS_LOCKED)
+				{
+					if (msg->lParam==0 || msg->lParam==1)
+						SaveDockPreference(L"ShortcutDockLocked",(int)msg->lParam);
+				}
 				else if (msg->wParam==MSG_SHORTCUT_DOCK)
 				{
 					if (msg->lParam==-1) SaveDockPreference(L"EnableShortcutDock",0);

@@ -738,11 +738,12 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 	constexpr wchar_t dockCheckPrefix[]=L"--verify-dock-settings ";
 	if (wcsncmp(lpstrCmdLine,dockCheckPrefix,_countof(dockCheckPrefix)-1)==0)
 	{
-		int expectedOpacity=0,expectedCorners=0;
-		if (swscanf_s(lpstrCmdLine+_countof(dockCheckPrefix)-1,L"%d %d",&expectedOpacity,&expectedCorners)!=2) return 1;
+		int expectedOpacity=0,expectedCorners=0,expectedLocked=0;
+		if (swscanf_s(lpstrCmdLine+_countof(dockCheckPrefix)-1,L"%d %d %d",&expectedOpacity,&expectedCorners,&expectedLocked)!=3) return 1;
 		WaitDllInitThread();
 		return DllGetSettingInt(L"ShortcutDockOpacity")==expectedOpacity &&
-			DllGetSettingInt(L"ShortcutDockCorners")==expectedCorners?0:1;
+			DllGetSettingInt(L"ShortcutDockCorners")==expectedCorners &&
+			DllGetSettingBool(L"ShortcutDockLocked")==!!expectedLocked?0:1;
 	}
 	if (wcscmp(lpstrCmdLine,L"--verify-shortcut-dock")==0)
 	{

@@ -109,6 +109,7 @@ enum DockPreference : UINT
 	DOCK_EDGE_MASK=3, DOCK_SHOW=4, DOCK_LOCK_SHOW=8, DOCK_LOCK_EDGE=16,
 	DOCK_TOPMOST=32, DOCK_LOCK_TOPMOST=64, DOCK_LOCK_SIZE=128,
 	DOCK_SQUARE_CORNERS=256, DOCK_LOCK_CORNERS=512, DOCK_LOCK_OPACITY=1024,
+	DOCK_CONTENTS_LOCKED=2048, DOCK_LOCK_CONTENTS_SETTING=4096,
 };
 
 enum TMenuMsgParam // wParam for the OpenShellMenu.StartMenuMsg message
@@ -134,6 +135,7 @@ enum TMenuMsgParam // wParam for the OpenShellMenu.StartMenuMsg message
 	MSG_DOCK_TOPMOST, // 0 or 1
 	MSG_DOCK_OPACITY, // percent
 	MSG_DOCK_CORNERS, // 0 rounded, 1 square
+	MSG_DOCK_CONTENTS_LOCKED, // 0 unlocked, 1 locked
 };
 
 STARTMENUAPI extern enum _MINIDUMP_TYPE MiniDumpType;

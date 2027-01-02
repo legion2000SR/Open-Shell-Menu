@@ -4512,6 +4512,8 @@ void NotifyShortcutDock()
 		const int size=std::clamp(GetSettingInt(L"ShortcutDockIconSize"),ShortcutDock::MinIcon,ShortcutDock::MaxIcon);
 		flags=MAKELONG(flags,size);
 		if (GetSettingBool(L"ShortcutDockTopmost")) flags|=DOCK_TOPMOST;
+		if (GetSettingBool(L"ShortcutDockLocked")) flags|=DOCK_CONTENTS_LOCKED;
+		if (IsSettingLocked(L"ShortcutDockLocked") || IsSettingForcedDefault(L"ShortcutDockLocked")) flags|=DOCK_LOCK_CONTENTS_SETTING;
 		if (IsSettingLocked(L"ShortcutDockTopmost") || IsSettingForcedDefault(L"ShortcutDockTopmost")) flags|=DOCK_LOCK_TOPMOST;
 		if (IsSettingLocked(L"ShortcutDockIconSize") || IsSettingForcedDefault(L"ShortcutDockIconSize")) flags|=DOCK_LOCK_SIZE;
 		if (IsSettingLocked(L"EnableShortcutDock") || IsSettingForcedDefault(L"EnableShortcutDock")) flags|=DOCK_LOCK_SHOW;
@@ -4869,6 +4871,7 @@ CSetting g_Settings[]={
 
 {L"Dock",CSetting::TYPE_GROUP,IDS_DOCK_SETTINGS,0,0,CSetting::FLAG_BASIC},
 	{L"EnableShortcutDock",CSetting::TYPE_BOOL,IDS_DOCK_SHOW,IDS_DOCK_SHOW_TIP,0,CSetting::FLAG_BASIC},
+	{L"ShortcutDockLocked",CSetting::TYPE_BOOL,IDS_DOCK_LOCKED,IDS_DOCK_LOCKED_TIP,0,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
 	{L"ShortcutDockEdge",CSetting::TYPE_INT,IDS_DOCK_EDGE,IDS_DOCK_EDGE_TIP,0,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
 		{L"DockTop",CSetting::TYPE_RADIO,IDS_DOCK_TOP,IDS_DOCK_EDGE_TIP},
 		{L"DockBottom",CSetting::TYPE_RADIO,IDS_DOCK_BOTTOM,IDS_DOCK_EDGE_TIP},

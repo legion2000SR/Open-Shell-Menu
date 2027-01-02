@@ -36,7 +36,7 @@ public static class ApplyTest {
 '@
 $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\OpenShell\StartMenu\Settings')
 $saved = @{}
-foreach ($name in 'TempShowRam','EnableTemperatureMonitor','EnableShortcutDock') { $saved[$name] = $key.GetValue($name) }
+foreach ($name in 'TempShowRam','EnableTemperatureMonitor','EnableShortcutDock','ShortcutDockLocked') { $saved[$name] = $key.GetValue($name) }
 $editor = $null
 function Wait-SettingsWindow($process) {
     for ($i=0; $i -lt 150; $i++) {
@@ -74,25 +74,38 @@ try {
     # Select the new section through the same native initial-tab ID used
     # by the editor. Verify its tree and Apply even when the dock is hidden.
     $key.SetValue('EnableShortcutDock',0)
+    $key.SetValue('ShortcutDockLocked',0)
     $editor = Start-Process $Executable -ArgumentList '-testsettings dock' -PassThru
     $window = Wait-SettingsWindow $editor
     $tree = [ApplyTest]::Child($window,236)
     $apply = [ApplyTest]::Child($window,1012)
-    if ([ApplyTest]::Send($tree,0x1105) -ne 12) { throw 'Expected dedicated Dock page with six settings and six radio choices' }
+    if ([ApplyTest]::Send($tree,0x1105) -ne 13) { throw 'Expected dedicated Dock page with seven settings and six radio choices' }
     [void][ApplyTest]::Send($tree,0x100,0x24)
     foreach ($value in 1,0,1) {
         [void][ApplyTest]::Send($tree,0x100,0x20)
         [void][ApplyTest]::Send($apply,0xf5)
         if ($key.GetValue('EnableShortcutDock',0) -ne $value) { throw "Dock Apply did not commit $value" }
-        if ([ApplyTest]::Child($window,236) -ne $tree -or [ApplyTest]::Send($tree,0x1105) -ne 12) {
+        if ([ApplyTest]::Child($window,236) -ne $tree -or [ApplyTest]::Send($tree,0x1105) -ne 13) {
             throw 'Apply changed the dedicated Dock page'
         }
     }
+    # Lock dock is the second root item. Verify Apply in both directions,
+    # and confirm a later unapplied unlock is discarded by Cancel.
+    foreach ($value in 1,0,1) {
+        [void][ApplyTest]::Send($tree,0x100,0x24) # Home
+        [void][ApplyTest]::Send($tree,0x100,0x28) # Down
+        [void][ApplyTest]::Send($tree,0x100,0x20) # Space
+        [void][ApplyTest]::Send($apply,0xf5)
+        if ($key.GetValue('ShortcutDockLocked',0) -ne $value) { throw "Dock lock Apply did not commit $value" }
+    }
+    [void][ApplyTest]::Send($tree,0x100,0x24)
+    [void][ApplyTest]::Send($tree,0x100,0x28)
+    [void][ApplyTest]::Send($tree,0x100,0x20)
     [void][ApplyTest]::Send([ApplyTest]::Child($window,2),0xf5)
-    if (!$editor.WaitForExit(10000) -or $editor.ExitCode -ne 0 -or $key.GetValue('EnableShortcutDock') -ne 1) {
+    if (!$editor.WaitForExit(10000) -or $editor.ExitCode -ne 0 -or $key.GetValue('EnableShortcutDock') -ne 1 -or $key.GetValue('ShortcutDockLocked') -ne 1) {
         throw 'Cancel after Dock Apply did not preserve the saved setting'
     }
-    Write-Host 'DEDICATED DOCK SETTINGS PAGE VERIFIED: all twelve items, toggle, Apply and Cancel'
+    Write-Host 'DEDICATED DOCK SETTINGS PAGE VERIFIED: all thirteen items, lock toggle, Apply and Cancel'
 
 } finally {
     if ($editor -and !$editor.HasExited) { $editor.Kill(); $editor.WaitForExit() }

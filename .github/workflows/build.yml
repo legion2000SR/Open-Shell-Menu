@@ -894,6 +894,7 @@ jobs:
           Write-Host "SHORTCUT DOCK OPACITY, CORNER REGIONS, TOPMOST AND RESIZING VERIFIED"
           Write-Host "SHORTCUT DOCK INSERTION DRAG, CANCELLATION AND EVEN PLUS GLYPH VERIFIED"
           Write-Host "EXTERNAL SHORTCUT DROP AT POINTER, MULTI-SELECTION AND DUPLICATE DROP VERIFIED"
+          Write-Host "DOCK CONTENT LOCK BLOCKS ADD, REMOVE, REORDER AND DROP; UNLOCK RESTORES EDITING"
           & ./Tools/Performance/Test-DockAppearance.ps1 -Executable (Join-Path $appFolder 'StartMenu.exe')
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }

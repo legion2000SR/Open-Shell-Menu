@@ -8,7 +8,8 @@
 
 ### Shortcut Dock
 
-- Added a dedicated Dock page in settings, available without Show all settings. Moved the six preferences from Taskbar, preserving saved values. Apply updates the running dock and Cancel discards unapplied changes.
+- Added a dedicated Dock page in settings, available without Show all settings. Moved the six existing preferences from Taskbar, preserving saved values. Apply updates the running dock and Cancel discards unapplied changes.
+- Added a persistent, optional Lock dock setting and checked context-menu entry. Locks shortcut/separator additions, removals, reordering and changes until unlocked; retains launch, navigation and appearance controls. Off by default.
 - Added persistent opacity from 20–100% and rounded or square corners in settings and the dock menu. The defaults retain the solid, rounded appearance. High contrast keeps the dock opaque.
 - Newly dropped desktop and File Explorer shortcuts now insert at the pointer's indicated boundary, including between dividers or spacers. Multiple selected shortcuts stay together in source order; the add button still appends. Duplicate, cancelled, outside-window and move-only drops leave the existing order unchanged.
 - Improved internal dock reordering with a visible insertion line, before/after placement, slight end overrun, dragging to the end, mouse-wheel paging during a drag and cancellation. Corrected the add button's symmetrical plus glyph.
@@ -17,7 +18,7 @@
 ### Documentation and validation
 
 - Updated the README, release notes and changelog to cover the complete dock and existing Start, monitoring, performance, recovery and update features. Published beta uses a direct x64 EXE with SHA-256 checksum.
-- Expanded Windows regression coverage for external file drops, multi-selection placement, duplicate and cancelled drops, saved settings, drag reordering, window opacity and corner styles. Added drop-boundary checks at multiple DPI scales and all four edges.
+- Expanded Windows regression coverage for external file drops, multi-selection placement, duplicate and cancelled drops, lock/unlock, saved settings, drag reordering, window opacity and corner styles. Added drop-boundary checks at multiple DPI scales and all four edges.
 
 ## v0.0.22 beta — Shortcut Dock (1 January 2027)
 

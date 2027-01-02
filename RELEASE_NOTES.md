@@ -4,12 +4,13 @@
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/LegionShell-v0.0.23-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/SHA256SUMS.txt)
 
-The optional **Shortcut Dock**, introduced in v0.0.22, now has its own settings page, adjustable opacity, selectable corners, and much more precise drag-and-drop placement. Organise favourite apps, games, files and folders into groups on any edge of your chosen display.
+The optional **Shortcut Dock**, introduced in v0.0.22, now has its own settings page, adjustable opacity, selectable corners, a content lock and much more precise drag-and-drop placement. Organise favourite apps, games, files and folders into groups on any edge of your chosen display.
 
 ### New in Dock Edition
 
-- **Dedicated Dock settings:** open **LegionShell Settings → Dock** without enabling Show all settings. Enable or disable the dock, set its edge, icon size, always-on-top behaviour, opacity and corner style. Apply saves changes and updates the running dock; Cancel discards unapplied edits. Previously saved preferences and shortcuts are retained.
+- **Dedicated Dock settings:** open **LegionShell Settings → Dock** without enabling Show all settings. Enable or disable the dock, set its edge, icon size, always-on-top behaviour, opacity, corner style and Lock dock. Apply saves changes and updates the running dock; Cancel discards unapplied edits. Previously saved preferences and shortcuts are retained.
 - **Opacity:** choose 20–100% in settings or a preset in the dock's right-click menu. Transparency applies to the entire dock, including icons. Windows high contrast keeps it opaque.
+- **Lock dock:** protect your layout against accidental additions, removals, reordering or separator changes. Check it in the dock context menu or Dock settings and clear it when you want to edit. The setting persists and defaults to unlocked. Existing shortcuts still launch; size, position, navigation and appearance remain available.
 - **Rounded or square corners:** choose either style in settings or the dock menu. Appearance choices persist across restarts and display changes.
 - **Precise drag-and-drop:** drag new desktop or File Explorer shortcuts directly between existing icons, dividers and spacers. The insertion line follows your pointer. Multiple shortcuts are inserted together in selection order. Drop on **+** to append. Existing shortcuts are not duplicated or moved by an external drop.
 - **Reorder your dock:** drag existing icons, dividers or spacers before or after other items, including slightly past the last item. The insertion line shows the destination; wheel through long lists while dragging, or press Esc to cancel. The **+** button has a balanced, symmetrical glyph.
@@ -41,7 +42,7 @@ These are included capabilities from earlier betas; the changes unique to v0.0.2
 
 Download **LegionShell-v0.0.23-Windows-x64.exe**, the direct Windows x64 installer, and compare its SHA-256 hash with **SHA256SUMS.txt** before running it. The installer is unsigned. Back up your settings before upgrading.
 
-Windows runner checks cover the installer, saved dock settings, window styles, shortcut drops and placement, multi-selection, reordering, separators, resizing and upgrade/recovery paths. Layout and gesture tests exercise simulated inputs and real Windows test windows; physical mixed-DPI multi-monitor operation and hardware sensor readings still depend on device testing.
+Windows runner checks cover the installer, saved dock settings, window styles, shortcut drops and placement, multi-selection, lock/unlock, reordering, separators, resizing and upgrade/recovery paths. Layout and gesture tests exercise simulated inputs and real Windows test windows; physical mixed-DPI multi-monitor operation and hardware sensor readings still depend on device testing.
 
 [README](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.23/README.md) · [Changelog](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.23/CHANGELOG.md) · [Changes since v0.0.22](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.22...v0.0.23)
 

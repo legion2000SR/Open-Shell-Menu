@@ -78,6 +78,7 @@ namespace ShortcutDock
 	{
 		Path key,folder;
 		std::vector<Pin> pins;
+		bool locked=false;
 
 		Path Target(const Pin &pin) const { return pin.copy.empty()?pin.source:folder+L"\\"+pin.copy; }
 
@@ -146,7 +147,7 @@ namespace ShortcutDock
 
 		bool Insert(const std::vector<Path> &paths,int index)
 		{
-			if (index<0 || index>(int)pins.size()) return false;
+			if (locked || index<0 || index>(int)pins.size()) return false;
 			auto next=pins;
 			int end=index;
 			for (auto &source:paths)
@@ -178,7 +179,7 @@ namespace ShortcutDock
 
 		bool InsertSeparator(int index,PinKind kind)
 		{
-			if (index<0 || index>(int)pins.size() || pins.size()>=MaxPins || kind==PinKind::Shortcut) return false;
+			if (locked || index<0 || index>(int)pins.size() || pins.size()>=MaxPins || kind==PinKind::Shortcut) return false;
 			auto next=pins;
 			next.insert(next.begin()+index,Pin{{},{},kind});
 			return Commit(next);
@@ -186,7 +187,7 @@ namespace ShortcutDock
 
 		bool ToggleSeparator(int index)
 		{
-			if (index<0 || index>=(int)pins.size() || pins[index].IsShortcut()) return false;
+			if (locked || index<0 || index>=(int)pins.size() || pins[index].IsShortcut()) return false;
 			auto next=pins;
 			next[index].kind=next[index].kind==PinKind::Divider?PinKind::Spacer:PinKind::Divider;
 			return Commit(next);
@@ -194,7 +195,7 @@ namespace ShortcutDock
 
 		bool MoveOrRemove(int index,int destination)
 		{
-			if (index<0 || index>=(int)pins.size() || index==destination || destination>=(int)pins.size()) return false;
+			if (locked || index<0 || index>=(int)pins.size() || index==destination || destination>=(int)pins.size()) return false;
 			auto next=pins;
 			next.erase(next.begin()+index);
 			if (destination>=0) next.insert(next.begin()+destination,pins[index]);
@@ -398,6 +399,7 @@ namespace ShortcutDock
 		void Apply(UINT options,UINT appearance)
 		{
 			flags=LOWORD(options);
+			store.locked=(flags&DOCK_CONTENTS_LOCKED)!=0;
 			const int requested=HIWORD(options);
 			iconSize=requested?std::clamp(requested,MinIcon,MaxIcon):StandardIcon;
 			accent=appearance&0xffffff;
@@ -415,7 +417,7 @@ namespace ShortcutDock
 		{
 			DpiScope context;
 			POINT pt={screen.x,screen.y};
-			const DWORD chosen=window && dragOver?Effect(offered):DROPEFFECT_NONE;
+			const DWORD chosen=window && dragOver && !store.locked?Effect(offered):DROPEFFECT_NONE;
 			const int boundary=chosen && ScreenToClient(window,&pt)?layout.DropBoundary(pt.x,pt.y):None;
 			if (boundary!=dropAt)
 			{
@@ -427,7 +429,7 @@ namespace ShortcutDock
 
 		bool AddFiles(HDROP files,int boundary)
 		{
-			if (boundary<0 || boundary>(int)store.pins.size()) return false;
+			if (store.locked || boundary<0 || boundary>(int)store.pins.size()) return false;
 			std::vector<Path> paths;
 			UINT count=DragQueryFileW(files,0xffffffff,NULL,0);
 			for (UINT i=0;i<count && i<MaxPins;++i)
@@ -537,7 +539,7 @@ namespace ShortcutDock
 			for (int i=0;i<layout.Slots();++i)
 			{
 				int id=layout.Item(i);
-				tips.push_back(id>=0?store.pins[id].Label():id==Add?L"Add shortcut or drop desktop icons here":
+				tips.push_back(id>=0?store.pins[id].Label():id==Add?(store.locked?L"Dock locked - right-click to unlock":L"Add shortcut or drop desktop icons here"):
 					id==Next?L"Next shortcuts":L"Previous shortcuts");
 				TOOLINFOW tool={sizeof(tool)};
 				tool.uFlags=TTF_SUBCLASS;
@@ -648,7 +650,7 @@ namespace ShortcutDock
 				if (!testing) SetForegroundWindow(window);
 				if (GetCapture()!=window) { ResetPress(); return; }
 			}
-			int boundary=layout.InsertionBoundary(pt.x,pt.y,down);
+			int boundary=store.locked?None:layout.InsertionBoundary(pt.x,pt.y,down);
 			if (MoveDestination(down,boundary,layout.count)==None) boundary=None;
 			if (starting || boundary!=insertAt)
 			{
@@ -738,7 +740,7 @@ namespace ShortcutDock
 				RECT cell=Slot(i);
 				const int x=(cell.left+cell.right)/2,y=(cell.top+cell.bottom)/2;
 				const bool active=(dropAt==layout.count && id==Add &&
-					dropAt>layout.first+layout.visible) || (!dragOver && id==hot);
+					dropAt>layout.first+layout.visible) || (!dragOver && id==hot && !(store.locked && id==Add));
 				if (active)
 				{
 					SetDCBrushColor(dc,highlight);
@@ -778,7 +780,7 @@ namespace ShortcutDock
 					const auto glyph=PlusGlyph(layout.icon,layout.dpi);
 					const RECT horizontal={x-glyph.before-glyph.arm,y-glyph.before,x+glyph.after+glyph.arm,y+glyph.after};
 					const RECT vertical={x-glyph.before,y-glyph.before-glyph.arm,x+glyph.after,y+glyph.after+glyph.arm};
-					SetDCBrushColor(dc,ink);
+					SetDCBrushColor(dc,store.locked?border:ink);
 					FillRect(dc,&horizontal,(HBRUSH)GetStockObject(DC_BRUSH));
 					FillRect(dc,&vertical,(HBRUSH)GetStockObject(DC_BRUSH));
 				}
@@ -841,6 +843,7 @@ namespace ShortcutDock
 			}
 			else if (id==Add)
 			{
+				if (store.locked) return;
 				std::vector<wchar_t> file(32768);
 				OPENFILENAMEW dialog={sizeof(dialog)};
 				dialog.hwndOwner=window;
@@ -849,7 +852,7 @@ namespace ShortcutDock
 				dialog.lpstrFile=file.data();
 				dialog.nMaxFile=(DWORD)file.size();
 				dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_NODEREFERENCELINKS;
-				if (GetOpenFileNameW(&dialog) && window)
+				if (GetOpenFileNameW(&dialog) && window && !store.locked)
 				{
 					if (store.Append({file.data()})) Relayout((int)store.pins.size());
 					else MessageBoxW(window,L"Choose a local item that is not already on the dock.",L"Shortcut Dock",MB_ICONINFORMATION);
@@ -874,7 +877,7 @@ namespace ShortcutDock
 			ScreenToClient(window,&local);
 			const int id=Hit(local);
 			enum { OpenItem=1, Earlier, Later, Remove, Pick, Hide, ToggleTop, AddDivider, AddSpacer,
-				EdgeBase=10, SizeBase=14, ChangeSeparator=19, OpacityBase=20, CornersBase=30, ScreenBase=1000 };
+				EdgeBase=10, SizeBase=14, ChangeSeparator=19, OpacityBase=20, CornersBase=30, ToggleLock=32, ScreenBase=1000 };
 			constexpr int sizes[]={MinIcon,CompactIcon,StandardIcon,LargeIcon,MaxIcon};
 			constexpr int opacities[]={MinOpacity,40,60,75,85,90,DefaultOpacity};
 			const wchar_t *names[]={L"Small (16 px)",L"Compact (20 px)",L"Standard (32 px)",L"Large (48 px)",L"Extra large (64 px)"};
@@ -885,15 +888,15 @@ namespace ShortcutDock
 				if (store.pins[id].IsShortcut())
 					AppendMenuW(menu,MF_STRING,OpenItem,L"Open shortcut");
 				else
-					AppendMenuW(menu,MF_STRING,ChangeSeparator,store.pins[id].kind==PinKind::Divider?
+					AppendMenuW(menu,store.locked?MF_GRAYED:MF_STRING,ChangeSeparator,store.pins[id].kind==PinKind::Divider?
 						L"Change to blank spacer":L"Change to divider line");
-				AppendMenuW(menu,id==0?MF_GRAYED:MF_STRING,Earlier,layout.vertical?L"Move up":L"Move left");
-				AppendMenuW(menu,id+1==layout.count?MF_GRAYED:MF_STRING,Later,layout.vertical?L"Move down":L"Move right");
-				AppendMenuW(menu,MF_STRING,Remove,L"Remove from dock");
+				AppendMenuW(menu,store.locked || id==0?MF_GRAYED:MF_STRING,Earlier,layout.vertical?L"Move up":L"Move left");
+				AppendMenuW(menu,store.locked || id+1==layout.count?MF_GRAYED:MF_STRING,Later,layout.vertical?L"Move down":L"Move right");
+				AppendMenuW(menu,store.locked?MF_GRAYED:MF_STRING,Remove,L"Remove from dock");
 				AppendMenuW(menu,MF_SEPARATOR,0,NULL);
 			}
-			AppendMenuW(menu,MF_STRING,Pick,L"Add shortcut...");
-			const UINT addFlags=store.pins.size()<MaxPins?MF_STRING:MF_GRAYED;
+			AppendMenuW(menu,store.locked?MF_GRAYED:MF_STRING,Pick,L"Add shortcut...");
+			const UINT addFlags=!store.locked && store.pins.size()<MaxPins?MF_STRING:MF_GRAYED;
 			AppendMenuW(menu,addFlags,AddDivider,id>=0?L"Add divider after this item":L"Add divider");
 			AppendMenuW(menu,addFlags,AddSpacer,id>=0?L"Add blank spacer after this item":L"Add blank spacer");
 			HMENU sizing=CreatePopupMenu();
@@ -902,6 +905,7 @@ namespace ShortcutDock
 			Path sizeLabel=L"Size ("+std::to_wstring(iconSize)+L" px)";
 			AppendMenuW(menu,MF_POPUP|((flags&DOCK_LOCK_SIZE)?MF_GRAYED:0),(UINT_PTR)sizing,sizeLabel.c_str());
 			AppendMenuW(menu,((flags&DOCK_TOPMOST)?MF_CHECKED:0)|((flags&DOCK_LOCK_TOPMOST)?MF_GRAYED:0),ToggleTop,L"Always on top");
+			AppendMenuW(menu,(store.locked?MF_CHECKED:0)|((flags&DOCK_LOCK_CONTENTS_SETTING)?MF_GRAYED:0),ToggleLock,L"Lock dock");
 			HMENU opacityMenu=CreatePopupMenu();
 			if (opacityMenu)
 			{
@@ -990,6 +994,7 @@ namespace ShortcutDock
 				if (!(flags&DOCK_LOCK_CORNERS)) Request(MSG_DOCK_CORNERS,command-CornersBase);
 			}
 			else if (command==ToggleTop) Request(MSG_DOCK_TOPMOST,(flags&DOCK_TOPMOST)?0:1);
+			else if (command==ToggleLock && !(flags&DOCK_LOCK_CONTENTS_SETTING)) Request(MSG_DOCK_CONTENTS_LOCKED,store.locked?0:1);
 			else if (command>=SizeBase && command<SizeBase+(int)_countof(sizes))
 				Request(MSG_DOCK_ICON_SIZE,sizes[command-SizeBase]);
 			else if (command==Hide || (command>=EdgeBase && command<EdgeBase+4))
@@ -1473,6 +1478,25 @@ namespace ShortcutDock
 			CoTaskMemFree(d);
 			CComPtr<IDataObject> newData;
 			if (FAILED(newHr) || FAILED(newItems->BindToHandler(NULL,BHID_DataObject,IID_PPV_ARGS(&newData)))) return 59;
+			// The Shell may enumerate a selection in a different order from
+			// the supplied PIDLs. Check the order actually offered in CF_HDROP.
+			FORMATETC dropFormat={CF_HDROP,NULL,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+			STGMEDIUM dropMedium={};
+			if (FAILED(newData->GetData(&dropFormat,&dropMedium))) return 76;
+			Path sourceOrder[2];
+			if (dropMedium.tymed==TYMED_HGLOBAL && dropMedium.hGlobal)
+			{
+				HDROP files=(HDROP)dropMedium.hGlobal;
+				if (DragQueryFileW(files,0xffffffff,NULL,0)==2)
+					for (UINT i=0;i<2;++i)
+					{
+						wchar_t path[MAX_PATH]={};
+						if (DragQueryFileW(files,i,path,_countof(path))) sourceOrder[i]=path;
+					}
+			}
+			ReleaseStgMedium(&dropMedium);
+			if (!((sourceOrder[0]==third && sourceOrder[1]==fourth) ||
+				(sourceOrder[0]==fourth && sourceOrder[1]==third))) return 77;
 			for (int edge=Top;edge<=Right;++edge)
 			{
 				dock->Apply(MAKELONG(DOCK_SHOW|edge,CompactIcon),0);
@@ -1487,6 +1511,34 @@ namespace ShortcutDock
 					ClientToScreen(dock->window,&pt);
 					return POINTL{pt.x,pt.y};
 				};
+				// Lock protects the store itself, not just disabled commands.
+				// Verify a direct removal, reorder, separator change, and add are
+				// rejected; exercise the real OLE target and mouse capture too.
+				dock->Apply(MAKELONG(DOCK_SHOW|edge|DOCK_CONTENTS_LOCKED,CompactIcon),0);
+				if (!store.locked || store.MoveOrRemove(0,-1) || store.MoveOrRemove(0,2) ||
+					store.ToggleSeparator(1) || store.InsertSeparator(1,PinKind::Spacer) ||
+					store.Insert({third},1) || store.Append({fourth}) || !store.Load() ||
+					store.pins.size()!=3 || store.Target(store.pins[0])!=firstTarget ||
+					store.pins[1].kind!=PinKind::Divider || store.Target(store.pins[2])!=secondTarget) return 70;
+				const auto lockedPoint=screenPoint(1,3);
+				DWORD blocked=DROPEFFECT_COPY|DROPEFFECT_MOVE;
+				dock->DragEnter(newData,0,lockedPoint,&blocked);
+				if (blocked!=DROPEFFECT_NONE || dock->dropAt!=None) return 71;
+				blocked=DROPEFFECT_COPY|DROPEFFECT_MOVE;
+				dock->Drop(newData,0,lockedPoint,&blocked);
+				if (blocked!=DROPEFFECT_NONE || store.pins.size()!=3) return 72;
+				const RECT from=dock->Slot(0),to=dock->Slot(2);
+				const LPARAM fromPos=MAKELPARAM((from.left+from.right)/2,(from.top+from.bottom)/2);
+				const LPARAM toPos=MAKELPARAM((to.left+to.right)/2,(to.top+to.bottom)/2);
+				SendMessage(dock->window,WM_LBUTTONDOWN,MK_LBUTTON,fromPos);
+				SendMessage(dock->window,WM_MOUSEMOVE,MK_LBUTTON,toPos);
+				if (!dock->moving || dock->insertAt!=None) return 73;
+				SendMessage(dock->window,WM_LBUTTONUP,0,toPos);
+				if (dock->moving || GetCapture()==dock->window || !store.Load() ||
+					store.Target(store.pins[0])!=firstTarget || store.Target(store.pins[2])!=secondTarget) return 74;
+				dock->Apply(MAKELONG(DOCK_SHOW|edge,CompactIcon),0);
+				if (store.locked) return 75;
+				// Unlock immediately restores normal insertion.
 				const auto start=screenPoint(0,1),middle=screenPoint(1,3),end=screenPoint(3,2);
 				DWORD effect=DROPEFFECT_COPY|DROPEFFECT_MOVE;
 				dock->DragEnter(newData,0,start,&effect);
@@ -1508,13 +1560,13 @@ namespace ShortcutDock
 				if (effect!=DROPEFFECT_COPY || dock->dropAt!=3) return 66;
 				dock->Drop(newData,0,middle,&effect);
 				if (effect!=DROPEFFECT_COPY || dock->dropAt!=None || dock->dragOver ||
-					!store.Load() || store.pins.size()!=5 ||
-					store.Target(store.pins[0])!=firstTarget || store.pins[1].kind!=PinKind::Divider ||
-					store.pins[2].source!=third || store.pins[3].source!=fourth ||
-					store.Target(store.pins[4])!=secondTarget ||
-					!PathFileExistsW(third.c_str()) || !PathFileExistsW(fourth.c_str()) ||
+					!store.Load() || store.pins.size()!=5) return 67;
+				if (store.Target(store.pins[0])!=firstTarget || store.pins[1].kind!=PinKind::Divider ||
+					store.pins[2].source!=sourceOrder[0] || store.pins[3].source!=sourceOrder[1] ||
+					store.Target(store.pins[4])!=secondTarget) return 78;
+				if (!PathFileExistsW(third.c_str()) || !PathFileExistsW(fourth.c_str()) ||
 					!PathFileExistsW(store.Target(store.pins[2]).c_str()) ||
-					!PathFileExistsW(store.Target(store.pins[3]).c_str())) return 67;
+					!PathFileExistsW(store.Target(store.pins[3]).c_str())) return 79;
 				// Re-dropping existing pins does not duplicate or move them.
 				effect=DROPEFFECT_COPY;
 				dock->DragEnter(newData,0,screenPoint(0,1),&effect);

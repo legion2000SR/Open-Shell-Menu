@@ -13,7 +13,7 @@ A classic Windows Start menu, Explorer enhancements, customisable Shortcut Dock 
 
 **[Download Windows x64 installer (.exe)](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/LegionShell-v0.0.23-Windows-x64.exe)** · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/SHA256SUMS.txt) · [Release page](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.23)
 
-Dock Edition expands the optional [Shortcut Dock](#shortcut-dock) with a dedicated Dock settings page, adjustable opacity, rounded or square corners, precise placement of newly dropped shortcuts, improved internal drag reordering and a symmetrical add button. It retains the dock's desktop drag-and-drop, separators, custom sizing, positioning and display selection from v0.0.22.
+Dock Edition expands the optional [Shortcut Dock](#shortcut-dock) with a dedicated Dock settings page, adjustable opacity, rounded or square corners, a dock content lock, precise placement of newly dropped shortcuts, improved internal drag reordering and a symmetrical add button. It retains the dock's desktop drag-and-drop, separators, custom sizing, positioning and display selection from v0.0.22.
 
 LegionShell also includes [classic Start layouts and Explorer enhancements](#features), compact Start context menus, [resizable live widgets](#start-menu-widgets-x64), [HAWK hardware monitoring](#hardware-monitor-x64), 24-hour graphs, [System Information](#system-information-viewer-windows-11), [optional verified updates](#l2k-release-update-checker), [fullscreen low-resource mode](#gaming-and-fullscreen-low-resource-mode), and Windows 11 taskbar recovery. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md) for the full development history. LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
 
@@ -23,7 +23,7 @@ LegionShell also includes [classic Start layouts and Explorer enhancements](#fea
 
 Right-click **Start** and choose **Show Shortcut Dock**, or open **LegionShell Settings → Dock → Show Shortcut Dock** and select **Apply**. The dock is off by default and works independently of Hardware Monitor.
 
-The dedicated **Dock** settings page is visible without Show all settings. It groups the enable switch, edge, icon size, always-on-top toggle, opacity and corner style. Click Apply to update the running dock or Cancel to discard unapplied changes. Display selection and shortcut organisation are available from the dock menu.
+The dedicated **Dock** settings page is visible without Show all settings. It groups the enable switch, edge, icon size, always-on-top toggle, opacity, corner style and **Lock dock**. Click Apply to update the running dock or Cancel to discard unapplied changes. Display selection and shortcut organisation are available from the dock menu.
 
 - Drag one or more local desktop or File Explorer shortcuts directly to the position you want. The insertion line shows the boundary before or after an icon, divider or spacer. Multiple shortcuts are inserted together in selection order; existing pins are not duplicated. Drop on **+** to append, or click **+** to browse. Click a pinned icon to open it.
 - The dock keeps its own copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Dropping an app, file or folder directly pins its original path, so keep that item in place.
@@ -34,6 +34,7 @@ The dedicated **Dock** settings page is visible without Show all settings. It gr
 - Clear **Always on top** in the dock menu to let app windows cover it. This starts enabled. You can also change the icon size and always-on-top setting in **Settings → Dock**.
 - Choose **Opacity** in the dock menu for common percentages, or enter any value from 20 to 100 in **Settings → Dock → Shortcut Dock opacity**. This adjusts the whole dock, including icons. The dock stays opaque in Windows high contrast mode.
 - Choose **Corner style → Rounded** or **Square**, also available in Dock settings. Both appearance preferences are saved and apply to every dock position.
+- Check **Lock dock** in its right-click menu or **Settings → Dock** to prevent accidental additions, removals, reordering or separator changes. Clear the option to edit again. The lock is off by default and persists when enabled. Existing shortcuts still launch, and size, position and appearance remain adjustable.
 - Drag a shortcut, divider or spacer towards either side of another item. The insertion line shows where it will go. Release at the indicated boundary to save, including slightly beyond the last item, use the mouse wheel while dragging to navigate longer lists, or press **Esc** to cancel. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
 
 ## Gaming and fullscreen low-resource mode
