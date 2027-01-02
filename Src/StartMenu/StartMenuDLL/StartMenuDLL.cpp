@@ -1828,6 +1828,7 @@ static void RemoveTaskbarTint( TaskbarInfo &bar )
 	HWND layer=bar.tintWindow;
 	bar.tintWindow=NULL;
 	bar.tintPixels.valid=false;
+	bar.tintNeedsRetry=false;
 	if (layer && IsWindow(layer) && GetParent(layer)==bar.taskBar &&
 		GetProp(layer,L"LegionShell.TintOwner")==bar.taskBar)
 		DestroyWindow(layer);
@@ -2051,7 +2052,8 @@ static void CheckDynamicTint( bool force )
 		bool stateChanged=bar.tintState!=state;
 		changed=changed || stateChanged || barGeometryChanged;
 		if (!force && !geometryDirty && !barGeometryChanged && !stateChanged &&
-			(!bar.tintPixels.valid || (bar.tintWindow && IsWindow(bar.tintWindow)))) continue;
+			!TaskbarRenderPolicy::RetryOverlay(scan,bar.tintNeedsRetry,bar.tintPixels.valid,
+				bar.tintWindow && IsWindow(bar.tintWindow))) continue;
 		bar.tintState=state;
 		UpdateTaskbarTint(bar,false);
 	}
@@ -2173,10 +2175,12 @@ static void UpdateTaskbarTint( TaskbarInfo &bar, bool clear )
 	{
 		bar.tintPixels=wanted;
 		bar.tintPixels.valid=pixelsComplete;
+		bar.tintNeedsRetry=!pixelsComplete;
 	}
 	else
 	{
 		RemoveTaskbarTint(bar);
+		bar.tintNeedsRetry=true;
 		LogToFile(STARTUP_LOG,L"LegionShell: taskbar tint unavailable");
 	}
 }

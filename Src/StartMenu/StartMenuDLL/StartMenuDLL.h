@@ -74,6 +74,7 @@ struct TaskbarInfo
 	BYTE tintAlpha=255;
 	int tintState=0;
 	TaskbarRenderPolicy::PixelKey tintPixels;
+	bool tintNeedsRetry=false;
 	// Cached geometry is refreshed on taskbar notifications and bounded rescans.
 	HWND tintGeometryWindow=NULL;
 	RECT tintRect={};

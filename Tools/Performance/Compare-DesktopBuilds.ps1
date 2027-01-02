@@ -28,9 +28,9 @@ function Expand-MenuPackage($File,$Name) {
 }
 $targets = [ordered]@{}
 $up = Get-ReferenceSetup 'Open-Shell/Open-Shell-Menu' 'v4.4.198' 'OpenShellSetup_4_4_198.exe' 'A4D2D4459DE55B5E962BA2A14F7BB794170511649138173DFA72949837B48C3F'
-$base = Get-ReferenceSetup 'legion2000SR/Open-Shell-Menu' 'v0.0.21' 'LegionShell-v0.0.21-Windows-x64.exe' 'C05A7F0C895F10662C9A6BA9D1C2C7E213123130DD5CB1DAD033134A6D5C8B5B'
+$base = Get-ReferenceSetup 'legion2000SR/Open-Shell-Menu' 'v0.0.23' 'LegionShell-v0.0.23-Windows-x64.exe' '95ebff465115a7912fa1e498c702234cb8d23d6572efc89f0edbee0c9f1475c8'
 $targets['Upstream'] = Expand-MenuPackage $up 'Upstream'
-$targets['Beta21'] = Expand-MenuPackage $base 'Beta21'
+$targets['Beta23'] = Expand-MenuPackage $base 'Beta23'
 $targets['Candidate'] = Expand-MenuPackage (Resolve-Path $Candidate).Path 'Candidate'
 $names = @($targets.Keys)
 foreach ($label in $names) {
@@ -67,7 +67,7 @@ $rows | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\menu-comparison.cs
 # Upstream v4.4.198 compiles out -testsettings in BUILD_SETUP. Passing it
 # there would follow normal shell startup. Restrict this isolated editor
 # measurement to versions that implement the switch in the shipped binary.
-$editors = @('Beta21','Candidate')
+$editors = @('Beta23','Candidate')
 $editorRows = foreach ($round in 0..3) {
     foreach ($n in 0..1) {
         $label = $editors[($n+$round)%2]
@@ -116,7 +116,7 @@ try {
     & cmd.exe /d /c ('call "{0}\VC\Auxiliary\Build\vcvars64.bat" && cl.exe /nologo /O2 /EHsc /std:c++17 "{1}\MenuProbe.cpp" /link user32.lib ole32.lib psapi.lib' -f $vs,$PSScriptRoot)
     if ($LASTEXITCODE) { throw 'Menu probe build failed' }
 } finally { Pop-Location }
-$attempts = @('Upstream','Candidate','Candidate','Upstream')
+$attempts = @('Upstream','Beta23','Candidate','Candidate','Beta23','Upstream')
 $run = 0
 # Set only the first-run marker on this disposable runner. Otherwise the
 # first ToggleStartMenu call can open the style chooser instead of Start.
@@ -132,7 +132,7 @@ try {
         $output = Join-Path $dir "probe-$run.txt"
         $proc = Start-Process $probe -WorkingDirectory $folder -PassThru -RedirectStandardOutput $output
         try {
-            if (!$proc.WaitForExit(65000)) { throw "Menu probe timed out for $label" }
+            if (!$proc.WaitForExit(85000)) { throw "Menu probe timed out for $label" }
             $lines = @(Get-Content -LiteralPath $output)
             if ($proc.ExitCode) {
                 Write-Host ($lines -join [Environment]::NewLine)
@@ -140,12 +140,20 @@ try {
             }
             $timings = @($lines | Where-Object { $_ -match '^OPEN \d+ [0-9.]+$' })
             $idle = @($lines | Where-Object { $_ -match '^IDLE [0-9.]+ [0-9.]+ [0-9.]+$' })
-            if ($timings.Count -ne 21 -or $idle.Count -ne 1) { throw 'Incomplete menu probe' }
+            $warmResources = @($lines | Where-Object { $_ -match '^WARM [0-9.]+ \d+ \d+ \d+$' })
+            $endResources = @($lines | Where-Object { $_ -match '^END [0-9.]+ \d+ \d+ \d+$' })
+            if ($timings.Count -ne 51 -or $idle.Count -ne 1 -or $warmResources.Count -ne 1 -or $endResources.Count -ne 1) { throw 'Incomplete menu probe' }
+            $before = $warmResources[0] -split ' '
+            $after = $endResources[0] -split ' '
             $stats = $idle[0] -split ' '
             foreach ($line in $timings) {
                 $part = $line -split ' '
                 [pscustomobject]@{ Build=$label;Run=$run;Iteration=[int]$part[1];OpenMs=[double]$part[2]
-                    PrivateMiB=[double]$stats[1];WorkingMiB=[double]$stats[2];IdleCpu10sMs=[double]$stats[3] }
+                    PrivateMiB=[double]$stats[1];WorkingMiB=[double]$stats[2];IdleCpu10sMs=[double]$stats[3]
+                    WarmPrivateMiB=[double]$before[1]; EndPrivateMiB=[double]$after[1]
+                    WarmHandles=[int]$before[2]; EndHandles=[int]$after[2]
+                    WarmGdi=[int]$before[3]; EndGdi=[int]$after[3]
+                    WarmUser=[int]$before[4]; EndUser=[int]$after[4] }
             }
         } finally {
             if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
@@ -157,12 +165,18 @@ try {
     $profileKey.Dispose()
 }
 $opens | Export-Csv -NoTypeInformation -Path "$env:RUNNER_TEMP\menu-opens.csv"
-foreach ($label in @('Upstream','Candidate')) {
+foreach ($label in $names) {
     $warm = @($opens | Where-Object { $_.Build -eq $label -and $_.Iteration -gt 0 } | Sort-Object OpenMs)
     $idle = @($opens | Where-Object { $_.Build -eq $label -and $_.Iteration -eq 0 })
-    if ($warm.Count -ne 40 -or $idle.Count -ne 2) { throw 'Incomplete menu comparison' }
-    Write-Host ('PROBE {0} simulated taskbar n=40 warmMedianMs={1:F3} p95Ms={2:F3} meanIdlePrivateMiB={3:F2} workingMiB={4:F2} cpu10sMs={5:F2}' -f $label,
-        (($warm[19].OpenMs+$warm[20].OpenMs)/2),$warm[37].OpenMs,
+    if ($warm.Count -ne 100 -or $idle.Count -ne 2) { throw 'Incomplete menu comparison' }
+    Write-Host ('PROBE {0} simulated taskbar n=100 warmMedianMs={1:F3} p95Ms={2:F3} meanIdlePrivateMiB={3:F2} workingMiB={4:F2} cpu10sMs={5:F2}' -f $label,
+        (($warm[49].OpenMs+$warm[50].OpenMs)/2),$warm[94].OpenMs,
         ($idle | Measure-Object PrivateMiB -Average).Average,($idle | Measure-Object WorkingMiB -Average).Average,
         ($idle | Measure-Object IdleCpu10sMs -Average).Average)
+}
+
+foreach ($entry in ($opens | Where-Object Iteration -eq 0)) {
+    Write-Host ('ENDURANCE {0} run={1} afterWarmup=40 additionalOpens privateDeltaMiB={2:F3} handleDelta={3} gdiDelta={4} userDelta={5}' -f
+        $entry.Build,$entry.Run,($entry.EndPrivateMiB-$entry.WarmPrivateMiB),($entry.EndHandles-$entry.WarmHandles),
+        ($entry.EndGdi-$entry.WarmGdi),($entry.EndUser-$entry.WarmUser))
 }

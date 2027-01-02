@@ -1782,10 +1782,10 @@ internal sealed partial class TemperatureTray : ApplicationContext
                         historyDemand, temperatureMask, options.WarningThreshold, raw.Cpu, raw.Gpu, now)
                     : Timeout.Infinite;
                 var graphFeed = feed != null && sampler.DashboardDue(options.Indicators, dueAt) ? feed : null;
-                var published = sampler.Publish(options, raw, now, adaptiveDelay, out int delay, gaming, dueAt);
+                var published = sampler.Publish(options, raw, now, adaptiveDelay, out int delay, out int updatedMask, gaming, dueAt);
                 graphFeed?.Publish(now, published);
                 delay = service.LimitDelay(localRetry.LimitDelay(delay, now), now);
-                widgets.Publish(options.Indicators, published, now);
+                widgets.Publish(options.Indicators, published, now, updatedMask);
                 Volatile.Write(ref latest, published);
                 QueueDisplayRefresh();
                 int wake = WaitHandle.WaitAny(waits, delay);
