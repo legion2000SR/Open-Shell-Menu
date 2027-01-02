@@ -33,6 +33,14 @@ namespace TaskbarRenderPolicy
 		return eventsReady && !interactive && now-lastActivity>=5000?(gaming?GamingScanMs:IdleScanMs):ActiveScanMs;
 	}
 
+	// Explorer can recreate a Windows 11 taskbar child or temporarily reject
+	// a layered upload. Retry failed uploads on bounded scans, not every
+	// active timer tick. A deliberately disabled overlay needs no work.
+	inline bool RetryOverlay(bool scan, bool failed, bool valid, bool alive)
+	{
+		return (failed && scan) || (valid && !alive);
+	}
+
 	// Retain only a small key; the compositor owns the uploaded pixels.
 	struct PixelKey
 	{
@@ -49,6 +57,9 @@ namespace TaskbarRenderPolicy
 
 	inline bool Verify( void )
 	{
+		if (RetryOverlay(false,true,false,false) || !RetryOverlay(true,true,false,false) ||
+			RetryOverlay(true,false,false,false) || !RetryOverlay(false,false,true,false) ||
+			RetryOverlay(true,false,true,true)) return false;
 		if (Interval(6000,1000,false,true,false,true)!=2000 ||
 			Interval(6000,1000,false,false,false,true)!=LegacyIdleMs ||
 			Interval(6000,1000,true,true,false,true)!=ActiveMs ||

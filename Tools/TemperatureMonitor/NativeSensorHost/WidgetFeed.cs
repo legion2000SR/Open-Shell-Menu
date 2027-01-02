@@ -11,7 +11,7 @@ internal sealed class WidgetFeed : IDisposable
     private MemoryMappedFile? file;
     private MemoryMappedViewAccessor? view;
     private int[]? frame;
-    private long retry;
+    private long retry, lastPublished;
 
     internal WidgetFeed(string name = Name) => this.name = name;
 
@@ -22,7 +22,7 @@ internal sealed class WidgetFeed : IDisposable
         return scaled > int.MaxValue ? -1 : (int)Math.Round(scaled);
     }
 
-    internal void Publish(Indicator[] config, SensorSnapshot sample, long now)
+    internal void Publish(Indicator[] config, SensorSnapshot sample, long now, int updatedMask = -1)
     {
         int mask = 0;
         for (int i = 0; i < config.Length; i++)
@@ -38,17 +38,31 @@ internal sealed class WidgetFeed : IDisposable
                 frame = new int[Length];
             }
             var data = frame!;
+            bool changed = data[3] != mask;
             for (int i = 0; i < config.Length; i++)
             {
                 int start = 4 + i * Row;
-                if (!config[i].Widget) { Array.Clear(data, start, Row); continue; }
+                int bit = 1 << i;
+                bool wasEnabled = (data[3] & bit) != 0;
+                if (!config[i].Widget)
+                {
+                    if (wasEnabled) Array.Clear(data, start, Row);
+                    continue;
+                }
+                if (data[start] != config[i].WidgetColor) changed = true;
                 data[start] = config[i].WidgetColor;
-                if ((data[3] & (1 << i)) == 0)
+                if (!wasEnabled)
                     Array.Fill(data, -1, start + 1, Row - 2);
-                else
+                else if ((updatedMask & bit) != 0)
                     Array.Copy(data, start + 2, data, start + 1, Row - 2);
+                else continue;
                 data[start + Row - 1] = Encode(i, sample.At(i));
+                changed = true;
             }
+            // Keep the existing reader freshness contract (65 seconds),
+            // but don't write the shared frame on unrelated worker wakes.
+            if (!changed && now - lastPublished < 30_000) return;
+            lastPublished = now;
             data[1] = 3;
             data[2] = unchecked((int)now);
             data[3] = mask;
@@ -102,6 +116,23 @@ internal sealed class WidgetFeed : IDisposable
             config[i] = d;
         }
         feed.Publish(config, SensorSnapshot.Unavailable, 3000);
-        return feed.file == null;
+        if (feed.file != null) return false;
+        config[0] = config[0] with { Widget = true };
+        config[2] = config[2] with { Widget = true };
+        var values = new float?[config.Length];
+        values[2] = 10;
+        feed.Publish(config, new SensorSnapshot(42, null, "", "") { Metrics = values }, 4000, 5);
+        values[2] = 20;
+        feed.Publish(config, new SensorSnapshot(42, null, "", "") { Metrics = values }, 5000, 4);
+        var frame = feed.frame!;
+        int cpu = 4, load = 4 + 2 * Row;
+        if (frame[cpu + 23] != -1 || frame[cpu + 24] != 420 ||
+            frame[load + 23] != 100 || frame[load + 24] != 200) return false;
+        int sequence = frame[0];
+        feed.Publish(config, SensorSnapshot.Unavailable, 6000, 0);
+        if (frame[0] != sequence || frame[2] != 5000) return false;
+        feed.Publish(config, SensorSnapshot.Unavailable, 35000, 0);
+        return frame[0] != sequence && frame[2] == 35000 && frame[cpu + 24] == 420 &&
+            frame[load + 24] == 200;
     }
 }

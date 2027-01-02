@@ -35,6 +35,19 @@ static ULONGLONG Cpu()
     return value(kernel)+value(user);
 }
 
+// Capture resources after warm-up and after the repeated-open run so caching
+// during initialisation is distinguishable from later resource growth.
+static bool Resources(const char *label)
+{
+    PROCESS_MEMORY_COUNTERS_EX memory={};
+    DWORD handles=0;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&memory,sizeof(memory)) ||
+        !GetProcessHandleCount(GetCurrentProcess(),&handles)) return false;
+    printf("%s %.3f %lu %lu %lu\n",label,memory.PrivateUsage/1048576.,handles,
+        GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS),GetGuiResources(GetCurrentProcess(),GR_USEROBJECTS));
+    return true;
+}
+
 int wmain()
 {
     wchar_t env[64]={};
@@ -67,7 +80,7 @@ int wmain()
     if (!bar || find(GetCurrentProcessId())!=bar) return 7;
     LARGE_INTEGER freq;
     QueryPerformanceFrequency(&freq);
-    for (int i=0;i<=20;i++)
+    for (int i=0;i<=50;i++)
     {
         LARGE_INTEGER start,finish;
         QueryPerformanceCounter(&start);
@@ -83,6 +96,11 @@ int wmain()
         if (IsWindow(menu)) SendMessage(menu,WM_CLOSE,0,0);
         Pump(170);
         if (IsWindow(menu)) return 9;
+        if (i==10)
+        {
+            Pump(5000);
+            if (!Resources("WARM")) return 10;
+        }
     }
     Pump(5000);
     ULONGLONG start=Cpu();
@@ -92,6 +110,7 @@ int wmain()
     if (!GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&memory,sizeof(memory)) ||
         !start || finish<start) return 10;
     printf("IDLE %.3f %.3f %.3f\n",memory.PrivateUsage/1048576.,memory.WorkingSetSize/1048576.,(finish-start)/10000.);
+    if (!Resources("END")) return 10;
     fflush(stdout);
     close(true);
     DestroyWindow(bar);

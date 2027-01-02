@@ -19,6 +19,10 @@ internal sealed class DashboardFeed
 // indicators is updated together. Publish each reading at its own cadence.
 internal sealed class IndicatorSampler
 {
+    private readonly TemperatureHistory[] histories;
+    internal IndicatorSampler(TemperatureHistory[]? histories = null) =>
+        this.histories = histories ?? TemperatureHistory.Groups;
+
     private readonly long[] due = new long[Indicator.Defaults.Length];
     private readonly float?[] values = new float?[Indicator.Defaults.Length];
     private readonly Dictionary<string,(long Rx,long Tx,long Time)> previous = new();
@@ -151,10 +155,42 @@ internal sealed class IndicatorSampler
         sampler.due[2] = sampler.due[3] = sampler.due[4] = sampler.due[8] = sampler.due[9] = 1000;
         if (sampler.DashboardDue(live, 999) || !sampler.DashboardDue(live, 1000)) return false;
         sampler.due[9] = 1100;
-        return !sampler.DashboardDue(live, 1000);
+        return !sampler.DashboardDue(live, 1000) && VerifyHistoryCadence();
+    }
+
+    private static bool VerifyHistoryCadence()
+    {
+        var histories = Enumerable.Range(0, Indicator.Defaults.Length / 2)
+            .Select(_ => new TemperatureHistory(true)).ToArray();
+        var sampler = new IndicatorSampler(histories);
+        var options = new MonitorOptions().ForDashboard();
+        var config = options.Indicators;
+        for (int i = 0; i < config.Length; i++)
+            config[i] = config[i] with { Enabled = false, Widget = false, Live = false };
+        config[0] = config[0] with { Enabled = true, Seconds = 10 };
+        config[1] = config[1] with { Widget = true, Seconds = 10 };
+        config[2] = config[2] with { Enabled = true, Seconds = 1 };
+        var metrics = new float?[config.Length];
+        metrics[2] = 12;
+        var raw = new SensorSnapshot(42, 55, "", "") { Metrics = metrics };
+        for (long t = 0; t <= 60_000; t += 1000)
+        {
+            sampler.Publish(options, raw, t, 0, out int delay, out int updated);
+            if (delay != 1000 || updated != (t % 10_000 == 0 ? 7 : 4)) return false;
+        }
+        var slow = histories[0].Snapshot(60_000);
+        var mixed = histories[0].GraphData(60_000, 60_000, config[0], config[1]);
+        var fast = histories[1].Snapshot(60_000);
+        if (slow.Length != 7 || mixed.Length != 7 || fast.Length != 61 ||
+            slow.Any(s => s.Interval != 10_000 || s.Cpu != 42 || s.Gpu != null) ||
+            mixed.Any(s => s.Gpu != 55) || fast.Any(s => s.Interval != 1000)) return false;
+        // A retry/early wake with no eligible reading must not add history.
+        sampler.Publish(options, raw, 60_001, 0, out _, out int early);
+        return early == 0 && histories[0].Snapshot(60_001).Length == 7 &&
+            histories[1].Snapshot(60_001).Length == 61;
     }
     internal SensorSnapshot Publish(MonitorOptions options, SensorSnapshot raw, long now,
-        int adaptiveDelay, out int delay, bool gaming = false, long? dueAt = null)
+        int adaptiveDelay, out int delay, out int updatedMask, bool gaming = false, long? dueAt = null)
     {
         long eligible = dueAt ?? now;
         var config = options.Indicators;
@@ -164,12 +200,14 @@ internal sealed class IndicatorSampler
         if (IsDue(8, config, eligible) || IsDue(9, config, eligible))
             network = Network(now);
         delay = Timeout.Infinite;
+        updatedMask = 0;
         for (int i = 0; i < config.Length; i++)
         {
             var d = config[i];
             if (!d.Active) { values[i] = null; due[i] = 0; continue; }
             if (eligible >= due[i])
             {
+                updatedMask |= 1 << i;
                 values[i] = i switch { 4 => Memory(), 8 => network.Rx, 9 => network.Tx, _ => raw.At(i) };
                 int period = GamingPeriod(i, d.Period(options.RefreshSeconds), gaming);
                 if (d.Backend == Indicator.Board) period = Math.Max(period, BoardReadings.Period);
@@ -183,13 +221,20 @@ internal sealed class IndicatorSampler
         {
             bool first = config[i].Enabled && config[i].History;
             bool second = config[i+1].Enabled && config[i+1].History;
-            var history = TemperatureHistory.Groups[i / 2];
-            if (first || second)
-                history.Record(now, first ? values[i] : null, second ? values[i+1] : null, delay);
-            // A tile alone never enables full history or alerts.
+            // A tile alone never enables full history or alerts. Paired series
+            // share timestamps, but unrelated fast indicators must not fill
+            // or shorten this pair's history. Use its own next deadline.
             bool shortA = !first && config[i].Widget, shortB = !second && config[i+1].Widget;
+            bool trackA = first || shortA, trackB = second || shortB;
+            int mask = (trackA ? 1 << i : 0) | (trackB ? 1 << (i+1) : 0);
+            if ((updatedMask & mask) == 0) continue;
+            int interval = Math.Min(trackA ? WaitUntil(due[i], now) : int.MaxValue,
+                trackB ? WaitUntil(due[i+1], now) : int.MaxValue);
+            var history = histories[i / 2];
+            if (first || second)
+                history.Record(now, first ? values[i] : null, second ? values[i+1] : null, interval);
             if (shortA || shortB)
-                history.RecordRecent(now, shortA ? values[i] : null, shortB ? values[i+1] : null, delay);
+                history.RecordRecent(now, shortA ? values[i] : null, shortB ? values[i+1] : null, interval);
         }
         return new SensorSnapshot(values[0], values[1], raw.CpuName, raw.GpuName)
             { Metrics = config.Skip(2).Any(d => d.Active) ? (float?[])values.Clone() : null };

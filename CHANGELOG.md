@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Windows 11 compatibility and resource endurance
+
+- Coalesce folder changes without repeatedly rearming already-dirty directory watches during the same debounce window. Changes during indexing trigger the next scan; Exit remains immediately responsive.
+- Hardware graph groups retain their own sample cadence; Start widget sparklines advance only when their metric is sampled. Shared widget frames remain fresh without writing on unrelated worker wakes. The existing HAWK backend and sampling/alert settings remain unchanged.
+- Recover transient Windows 11 taskbar tint upload failures on the existing bounded fallback scan, without repeatedly allocating surfaces on active timer ticks or retrying intentionally disabled overlays.
+- Compare against the preceding v0.0.23 Dock Edition beta and upstream using 100 warm menu opens per build, idle CPU and memory, and before/after resource counts in the isolated Windows runner.
+
 ## v0.0.23 beta — Dock Edition (2 January 2027)
 
 [Release notes](docs/releases/v0.0.23.md) · [Changes since v0.0.22](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.22...v0.0.23)

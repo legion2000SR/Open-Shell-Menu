@@ -67,9 +67,9 @@ Run the profiler with `-SignIn -CloseAfterTest` to exercise the controller's `-s
 
 ## Isolated comparison on Windows runners
 
-Same-repository desktop feature PRs run Compare-DesktopBuilds.ps1. The script verifies pinned SHA-256 digests for upstream 4.4.198 and the v0.0.21 beta, then extracts the packages beside the candidate. It collects settings export results for all three builds and editor results for the two LegionShell builds.
+Same-repository desktop feature PRs run Compare-DesktopBuilds.ps1. The script verifies pinned SHA-256 digests for upstream 4.4.198 and the v0.0.23 beta, then extracts the packages beside the candidate. It collects settings export results for all three builds and editor results for the two LegionShell builds.
 
-MenuProbe.cpp loads each extracted upstream and candidate menu DLL in a new process with an in-process taskbar window. It uses the no-hook menu path. Each of two runs per build records a first open and 20 subsequent opens. The timer starts before ToggleStartMenu and stops after confirming a visible menu window and calling UpdateWindow. Order is upstream, candidate, candidate, upstream. The runner reports the median and nearest-rank p95 of 40 warm opens per build.
+MenuProbe.cpp loads each extracted upstream, beta and candidate menu DLL in a new process with an in-process taskbar window. It uses the no-hook menu path. Each of two runs per build records a first open and 50 subsequent opens. The timer starts before ToggleStartMenu and stops after confirming a visible menu window and calling UpdateWindow. Order is upstream, beta, candidate, candidate, beta, upstream. The runner reports median and nearest-rank p95 of 100 warm opens per build. After 10 warm opens and again after the remaining 40 opens, it measures private memory and process, GDI and USER handles. These paired snapshots help identify resource growth rather than treating expected warm-up caching as a leak. They report growth; they are not a leak detector or a hard performance gate.
 
 After the last close, the probe waits five seconds, then measures ten seconds of process CPU time and samples private memory and working set. The repeated idle values in menu-opens.csv describe the whole run. Average once per run. Idle CPU is process time in milliseconds, so a zero can reflect timer resolution.
 

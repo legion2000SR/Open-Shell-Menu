@@ -3014,6 +3014,58 @@ static struct
 
 const int NUM_WATCHED_DIRS=7;
 
+// A signalled directory needs only one rescan, regardless of how many
+// more changes arrive before it. Leave it signalled until the scan is due.
+static bool CollectChangedFolders( HANDLE exitEvent, const HANDLE *handles, const DWORD *masks,
+	int count, DWORD debounceMs, DWORD &dirty )
+{
+	HANDLE pending[NUM_WATCHED_DIRS+1]={exitEvent};
+	DWORD pendingMasks[NUM_WATCHED_DIRS+1]={0};
+	for (int i=0;i<count;i++)
+	{
+		pending[i+1]=handles[i];
+		pendingMasks[i+1]=masks[i];
+	}
+	int remaining=count+1;
+	dirty=0;
+	DWORD wait=WaitForMultipleObjects(remaining,pending,FALSE,INFINITE);
+	const ULONGLONG deadline=GetTickCount64()+debounceMs;
+	for (;;)
+	{
+		if (wait==WAIT_TIMEOUT) return true;
+		// Exit takes priority over any already signalled directory.
+		if (wait<=WAIT_OBJECT_0 || wait>=WAIT_OBJECT_0+remaining) return false;
+		int index=wait-WAIT_OBJECT_0;
+		dirty|=pendingMasks[index];
+		--remaining;
+		pending[index]=pending[remaining];
+		pendingMasks[index]=pendingMasks[remaining];
+		const ULONGLONG now=GetTickCount64();
+		wait=WaitForMultipleObjects(remaining,pending,FALSE,
+			now>=deadline ? 0 : (DWORD)(deadline-now));
+	}
+}
+
+static bool VerifyFolderDebounce( void )
+{
+	HANDLE events[]={CreateEvent(NULL,TRUE,FALSE,NULL),
+		CreateEvent(NULL,TRUE,TRUE,NULL),CreateEvent(NULL,TRUE,TRUE,NULL)};
+	bool ok=false;
+	if (events[0] && events[1] && events[2])
+	{
+		const DWORD masks[]={1,4};
+		DWORD dirty=0;
+		// Both manual-reset signals stay set: collecting them must finish
+		// rather than repeatedly processing the same signalled handle.
+		ok=CollectChangedFolders(events[0],events+1,masks,2,0,dirty) && dirty==5 &&
+			WaitForSingleObject(events[1],0)==WAIT_OBJECT_0;
+		SetEvent(events[0]);
+		ok=ok && !CollectChangedFolders(events[0],events+1,masks,2,0,dirty) && dirty==0;
+	}
+	for (HANDLE event:events) if (event) CloseHandle(event);
+	return ok;
+}
+
 void CItemManager::PreloadItemsThread( void )
 {
 	int dirCount=0;
@@ -3092,43 +3144,21 @@ void CItemManager::PreloadItemsThread( void )
 			SetEvent(m_DoneEvent);
 		if (dirCount==0)
 			break;
-		handles[dirCount]=m_ExitEvent;
-		DWORD wait=WaitForMultipleObjects(dirCount+1,handles,FALSE,INFINITE);
-		if (wait<WAIT_OBJECT_0 || wait>WAIT_OBJECT_0+dirCount-1)
-			break;
-
-		// Collect all changed folders in one bounded debounce window. Keep
-		// the exit event in the wait set so shutdown never waits out a sleep.
-		dirMask=0;
-		auto collect=[&](int dir)
+		if (!CollectChangedFolders(m_ExitEvent,handles,dirMasks,dirCount,1000,dirMask)) break;
+		// Rearm immediately before scanning so changes during the actual
+		// reload trigger another scan; failed notifications are retired.
+		for (int i=0;i<dirCount;)
 		{
-			dirMask|=dirMasks[dir];
-			if (!FindNextChangeNotification(handles[dir]))
+			if ((dirMask&dirMasks[i]) && !FindNextChangeNotification(handles[i]))
 			{
-				FindCloseChangeNotification(handles[dir]);
+				FindCloseChangeNotification(handles[i]);
 				--dirCount;
-				handles[dir]=handles[dirCount];
-				dirMasks[dir]=dirMasks[dirCount];
-				handles[dirCount]=m_ExitEvent;
+				handles[i]=handles[dirCount];
+				dirMasks[i]=dirMasks[dirCount];
 			}
-		};
-		collect(wait-WAIT_OBJECT_0);
-		const ULONGLONG deadline=GetTickCount64()+1000;
-		bool stop=false;
-		while (dirCount)
-		{
-			const ULONGLONG now=GetTickCount64();
-			if (now>=deadline) break;
-			wait=WaitForMultipleObjects(dirCount+1,handles,FALSE,(DWORD)(deadline-now));
-			if (wait==WAIT_TIMEOUT) break;
-			if (wait<WAIT_OBJECT_0 || wait>=WAIT_OBJECT_0+dirCount)
-			{
-				stop=true;
-				break;
-			}
-			collect(wait-WAIT_OBJECT_0);
+			else i++;
 		}
-		if (stop || WaitForSingleObject(m_ExitEvent,0)==WAIT_OBJECT_0) break;
+		if (WaitForSingleObject(m_ExitEvent,0)==WAIT_OBJECT_0) break;
 	}
 	for (int i=0;i<dirCount;i++)
 		FindCloseChangeNotification(handles[i]);
@@ -3501,7 +3531,7 @@ bool CItemManager::VerifyIdleEviction( void )
 
 bool CItemManager::VerifyIconOptimisation( void )
 {
-	if (!VerifyIdleEviction()) return false;
+	if (!VerifyIdleEviction() || !VerifyFolderDebounce()) return false;
 	// Cache limits must not accept corrupt/oversized dimensions or wrap.
 	if (CacheBitmapBytes(16,16)!=1024 || CacheBitmapBytes(0,16) ||
 		CacheBitmapBytes(-1,16) || CacheBitmapBytes(513,16) ||
