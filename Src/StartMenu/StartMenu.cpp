@@ -1023,8 +1023,9 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		SetUnhandledExceptionFilter(TopLevelFilter);
 
 	// Allow the installed editor to be exercised without attaching to Explorer.
+	const bool testDockSettings=wcscmp(lpstrCmdLine,L"-testsettings dock")==0;
 #ifdef BUILD_SETUP
-	if (wcscmp(lpstrCmdLine,L"-testsettings")==0)
+	if (testDockSettings || wcscmp(lpstrCmdLine,L"-testsettings")==0)
 #else
 	if (wcsstr(lpstrCmdLine,L"-testsettings")!=NULL || GetKeyState(VK_SHIFT)<0)
 #endif
@@ -1032,7 +1033,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		WaitDllInitThread();
 		CoInitialize(NULL);
 		InitManagers(true);
-		EditSettings(true,0);
+		EditSettings(true,testDockSettings?IDS_DOCK_SETTINGS:0);
 		CloseManagers(true);
 		CoUninitialize();
 #ifdef TRACK_GDI_RESOURCES

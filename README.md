@@ -15,18 +15,20 @@ The latest [v0.0.22 beta](https://github.com/legion2000SR/Open-Shell-Menu/releas
 
 ## Shortcut Dock
 
-Right-click **Start** and choose **Show Shortcut Dock**, or open **LegionShell Settings → Taskbar → Show Shortcut Dock** and select **Apply**. The dock is off by default and works independently of Hardware Monitor.
+Right-click **Start** and choose **Show Shortcut Dock**, or open **LegionShell Settings → Dock → Show Shortcut Dock** and select **Apply**. The dock is off by default and works independently of Hardware Monitor.
+
+The dedicated **Dock** settings page is available in development builds after v0.0.22. In the v0.0.22 beta, use the Taskbar page.
 
 - Drag one or more local desktop shortcuts onto the **+** or anywhere on the dock. You can also click **+** to browse. Click a pinned icon to open it.
 - The dock keeps its own copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Dropping an app, file or folder directly pins its original path, so keep that item in place.
 - Right-click the last shortcut in a group and select **Add divider after this item** or **Add blank spacer after this item**. You can also add either at the end by right-clicking **+**. Drag a separator to move it, or right-click it to switch styles or remove it.
-- Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Taskbar settings. By default the dock sits at the top of the primary display, inside the usable desktop.
+- Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Dock settings. By default the dock sits at the top of the primary display, inside the usable desktop.
 - Right-click the dock and select **Size** to choose Small (16 px), Compact (20 px), Standard (32 px), Large (48 px) or Extra large (64 px). Standard is the default. These sizes scale with the display.
 - For a custom size, drag the short line on the edge facing the desktop. Pull towards the centre of the screen to enlarge the dock or towards the screen edge to shrink it. Release to save or press **Esc** to cancel.
-- Clear **Always on top** in the dock menu to let app windows cover it. This starts enabled. You can also change the icon size and always-on-top setting in **Settings → Taskbar**.
-- Choose **Opacity** in the dock menu for common percentages, or enter any value from 20 to 100 in **Settings → Taskbar → Shortcut Dock opacity**. This adjusts the whole dock, including icons. The dock stays opaque in Windows high contrast mode.
-- Choose **Corner style → Rounded** or **Square**, also available in Taskbar settings. Both appearance preferences are saved and apply to every dock position.
-- Drag a pinned icon onto another to reorder them. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
+- Clear **Always on top** in the dock menu to let app windows cover it. This starts enabled. You can also change the icon size and always-on-top setting in **Settings → Dock**.
+- Choose **Opacity** in the dock menu for common percentages, or enter any value from 20 to 100 in **Settings → Dock → Shortcut Dock opacity**. This adjusts the whole dock, including icons. The dock stays opaque in Windows high contrast mode.
+- Choose **Corner style → Rounded** or **Square**, also available in Dock settings. Both appearance preferences are saved and apply to every dock position.
+- Drag a shortcut, divider or spacer towards either side of another item. The insertion line shows where it will go. Release at the line to save, use the mouse wheel while dragging to navigate longer lists, or press **Esc** to cancel. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
 
 ## Gaming and fullscreen low-resource mode
 

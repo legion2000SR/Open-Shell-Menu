@@ -4867,7 +4867,7 @@ CSetting g_Settings[]={
 	{L"StartButtonIconSize",CSetting::TYPE_INT,IDS_BUTTON_ICON_SIZE,IDS_BUTTON_ICON_SIZE_TIP,0,0,L"#StartButtonType=1",L"ClasicButton"},
 	{L"StartButtonText",CSetting::TYPE_STRING,IDS_BUTTON_TEXT,IDS_BUTTON_TEXT_TIP,L"$Menu.Start",0,L"#StartButtonType=1",L"ClasicButton"},
 
-{L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
+{L"Dock",CSetting::TYPE_GROUP,IDS_DOCK_SETTINGS,0,0,CSetting::FLAG_BASIC},
 	{L"EnableShortcutDock",CSetting::TYPE_BOOL,IDS_DOCK_SHOW,IDS_DOCK_SHOW_TIP,0,CSetting::FLAG_BASIC},
 	{L"ShortcutDockEdge",CSetting::TYPE_INT,IDS_DOCK_EDGE,IDS_DOCK_EDGE_TIP,0,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
 		{L"DockTop",CSetting::TYPE_RADIO,IDS_DOCK_TOP,IDS_DOCK_EDGE_TIP},
@@ -4880,6 +4880,8 @@ CSetting g_Settings[]={
 	{L"ShortcutDockCorners",CSetting::TYPE_INT,IDS_DOCK_CORNERS,IDS_DOCK_CORNERS_TIP,0,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
 		{L"DockRounded",CSetting::TYPE_RADIO,IDS_DOCK_ROUNDED,IDS_DOCK_CORNERS_TIP},
 		{L"DockSquare",CSetting::TYPE_RADIO,IDS_DOCK_SQUARE,IDS_DOCK_CORNERS_TIP},
+
+{L"Taskbar",CSetting::TYPE_GROUP,IDS_TASKBAR_SETTINGS,0,0,CSetting::FLAG_BASIC},
 	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuIconSize",CSetting::TYPE_INT,IDS_LS_FOLDER_ICON,IDS_LS_FOLDER_ICON_TIP,24,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuSpacing",CSetting::TYPE_INT,IDS_LS_FOLDER_GAP,IDS_LS_FOLDER_GAP_TIP,4,CSetting::FLAG_BASIC,L"EnableExplorer"},

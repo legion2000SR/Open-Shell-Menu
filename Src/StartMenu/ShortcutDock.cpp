@@ -274,8 +274,9 @@ namespace ShortcutDock
 		bool registered=false,dragOver=false,testing=false,highContrast=false;
 		UINT flags=0;
 		int hot=None,down=None,iconSize=StandardIcon,iconFirst=0,opacity=DefaultOpacity;
-		bool resizing=false;
-		POINT dragOrigin={};
+		bool resizing=false,moving=false;
+		POINT dragOrigin={},pressOrigin={};
+		int insertAt=None;
 		int preview=StandardIcon,dragOffset=0;
 		RECT work={};
 		COLORREF accent=0,canvas=0,ink=0,border=0,highlight=0;
@@ -377,6 +378,8 @@ namespace ShortcutDock
 		void Close()
 		{
 			resizing=false;
+			ResetPress();
+			if (window && GetCapture()==window) ReleaseCapture();
 			if (registered) RevokeDragDrop(window);
 			if (window) DestroyWindow(window);
 			window=nullptr;
@@ -547,7 +550,8 @@ namespace ShortcutDock
 			if (reveal>=0 && (reveal<layout.first || reveal>=layout.first+layout.visible))
 				layout=ArrangePins(dpi,reveal,iconSize);
 			resizing=false;
-			hot=down=None;
+			ResetPress();
+			hot=None;
 			if (GetCapture()==window) ReleaseCapture();
 			Palette();
 			ApplyOpacity();
@@ -583,6 +587,63 @@ namespace ShortcutDock
 		void ResizeCursor() const
 		{
 			SetCursor(LoadCursor(NULL,layout.vertical?IDC_SIZEWE:IDC_SIZENS));
+		}
+
+		void ResetPress()
+		{
+			down=None;
+			insertAt=None;
+			if (moving)
+			{
+				moving=false;
+				hot=None;
+				if (tooltip) SendMessage(tooltip,TTM_ACTIVATE,TRUE,0);
+				if (window) InvalidateRect(window,NULL,FALSE);
+			}
+		}
+
+		void CancelPress()
+		{
+			ResetPress();
+			if (window && GetCapture()==window) ReleaseCapture();
+		}
+
+		void UpdateMove(POINT pt)
+		{
+			if (down<0 || GetCapture()!=window) return;
+			const bool starting=!moving;
+			if (starting)
+			{
+				if ((std::max)(std::abs(pt.x-pressOrigin.x),std::abs(pt.y-pressOrigin.y))<Scale(4,layout.dpi)) return;
+				moving=true;
+				hot=down;
+				if (tooltip) SendMessage(tooltip,TTM_ACTIVATE,FALSE,0);
+				// Capture beyond the exposed dock only during the user's drag.
+				if (!testing) SetForegroundWindow(window);
+				if (GetCapture()!=window) { ResetPress(); return; }
+			}
+			int boundary=layout.InsertionBoundary(pt.x,pt.y,down);
+			if (MoveDestination(down,boundary,layout.count)==None) boundary=None;
+			if (starting || boundary!=insertAt)
+			{
+				insertAt=boundary;
+				InvalidateRect(window,NULL,FALSE);
+			}
+		}
+
+		void MovePage(int id,POINT screen)
+		{
+			int offset=id==Previous?layout.previous:layout.first+layout.visible;
+			if (offset>=layout.count || (id==Previous && layout.first==0)) return;
+			// Only reconfigure the visible page. Keep the original drag index,
+			// capture and saved order until the button is released.
+			layout=ArrangePins(layout.dpi,offset,iconSize);
+			insertAt=None;
+			LoadIcons();
+			Tooltips();
+			if (tooltip) SendMessage(tooltip,TTM_ACTIVATE,FALSE,0);
+			Place();
+			if (ScreenToClient(window,&screen)) UpdateMove(screen);
 		}
 
 		void BeginResize(POINT pt)
@@ -685,24 +746,40 @@ namespace ShortcutDock
 					continue;
 				}
 				bool disabled=(id==Previous && !layout.first) || (id==Next && layout.first+layout.visible==layout.count);
-				HPEN stroke=CreatePen(PS_SOLID,(std::max)(2,step/17),disabled?border:ink);
-				auto saved=SelectObject(dc,stroke);
-				int span=step/5;
 				if (id==Add)
 				{
-					MoveToEx(dc,x-span,y,NULL); LineTo(dc,x+span+1,y);
-					MoveToEx(dc,x,y-span,NULL); LineTo(dc,x,y+span+1);
+					const auto glyph=PlusGlyph(layout.icon,layout.dpi);
+					const RECT horizontal={x-glyph.before-glyph.arm,y-glyph.before,x+glyph.after+glyph.arm,y+glyph.after};
+					const RECT vertical={x-glyph.before,y-glyph.before-glyph.arm,x+glyph.after,y+glyph.after+glyph.arm};
+					SetDCBrushColor(dc,ink);
+					FillRect(dc,&horizontal,(HBRUSH)GetStockObject(DC_BRUSH));
+					FillRect(dc,&vertical,(HBRUSH)GetStockObject(DC_BRUSH));
 				}
 				else
 				{
+					HPEN stroke=CreatePen(PS_SOLID,(std::max)(2,step/17),disabled?border:ink);
+					auto saved=SelectObject(dc,stroke);
+					int span=step/5;
 					int sign=id==Next?1:-1, delta=sign*span/2;
 					POINT points[]={{x-delta,y-span},{x+delta,y},{x-delta,y+span}};
 					if (layout.vertical)
 						for (auto &point:points) point={x+point.y-y,y+point.x-x};
 					Polyline(dc,points,3);
+					SelectObject(dc,saved);
+					DeleteObject(stroke);
 				}
-				SelectObject(dc,saved);
-				DeleteObject(stroke);
+			}
+			if (moving && insertAt>=0)
+			{
+				const int position=layout.InsertionPixel(insertAt);
+				if (position!=None)
+				{
+					int line=(std::max)(1,Scale(3,layout.dpi)),half=(std::max)(1,layout.icon*2/5);
+					RECT mark=layout.vertical?RECT{width/2-half,position-line/2,width/2+half,position-line/2+line}:
+						RECT{position-line/2,height/2-half,position-line/2+line,height/2+half};
+					SetDCBrushColor(dc,ink);
+					FillRect(dc,&mark,(HBRUSH)GetStockObject(DC_BRUSH));
+				}
 			}
 			if (!(flags&DOCK_LOCK_SIZE) && layout.pad>=2)
 			{
@@ -934,17 +1011,28 @@ namespace ShortcutDock
 					}
 					break;
 				case WM_KEYDOWN:
-					if (resizing && w==VK_ESCAPE) { EndResize(false); return 0; }
+					if (w==VK_ESCAPE)
+					{
+						if (resizing) { EndResize(false); return 0; }
+						if (down!=None || moving) { CancelPress(); return 0; }
+					}
 					break;
 				case WM_CANCELMODE:
-					EndResize(false);
+					if (resizing) EndResize(false);
+					else CancelPress();
 					break;
 				case WM_CONTEXTMENU:
 					if (resizing) EndResize(false);
+					else if (moving) CancelPress();
 					else Menu(pt);
 					return 0;
 				case WM_MOUSEWHEEL:
-					if (!resizing && layout.paged) Activate(GET_WHEEL_DELTA_WPARAM(w)>0?Previous:Next);
+					if (!resizing && layout.paged)
+					{
+						int id=GET_WHEEL_DELTA_WPARAM(w)>0?Previous:Next;
+						if (moving) MovePage(id,pt);
+						else Activate(id);
+					}
 					return 0;
 				case WM_MOUSEMOVE: case WM_MOUSELEAVE:
 				{
@@ -953,6 +1041,8 @@ namespace ShortcutDock
 						if (msg==WM_MOUSEMOVE) PreviewResize(pt);
 						return 0;
 					}
+					if (msg==WM_MOUSEMOVE && down>=0 && (w&MK_LBUTTON)) UpdateMove(pt);
+					if (moving) return 0;
 					int id=msg==WM_MOUSELEAVE?None:Hit(pt);
 					if (id!=hot)
 					{
@@ -967,12 +1057,18 @@ namespace ShortcutDock
 					return 0;
 				}
 				case WM_LBUTTONDOWN:
+					ResetPress();
 					down=Hit(pt);
+					pressOrigin=pt;
 					if (down==Grip) BeginResize(pt);
-					else if (down!=None) SetCapture(window);
+					else if (down!=None)
+					{
+						SetCapture(window);
+						if (GetCapture()!=window) ResetPress();
+					}
 					return 0;
 				case WM_CAPTURECHANGED:
-					down=None;
+					ResetPress();
 					EndResize(false);
 					return 0;
 				case WM_LBUTTONUP:
@@ -983,11 +1079,19 @@ namespace ShortcutDock
 						EndResize(true);
 						return 0;
 					}
-					int start=down,stop=Hit(pt);
-					down=None;
-					if (GetCapture()==window) ReleaseCapture();
-					if (start==stop) Activate(start);
-					else if (start>=0 && stop>=0 && store.MoveOrRemove(start,stop)) Relayout(layout.first,stop);
+					// Also handle a quick press-and-release with no intermediate
+					// move message. Once a drag begins, it never launches a pin.
+					if (down>=0) UpdateMove(pt);
+					const int start=down,stop=Hit(pt);
+					const bool dragged=moving;
+					const int destination=MoveDestination(start,insertAt,layout.count);
+					CancelPress();
+					if (dragged)
+					{
+						if (destination>=0 && store.MoveOrRemove(start,destination))
+							Relayout(layout.first,destination);
+					}
+					else if (start!=None && start==stop) Activate(start);
 					return 0;
 				}
 				case WM_CLOSE: return 0; // the controller owns the lifetime
@@ -1164,6 +1268,70 @@ namespace ShortcutDock
 					POINT centre={(slot.left+slot.right)/2,(slot.top+slot.bottom)/2};
 					if (dock->Hit(centre)!=i) return 42;
 				}
+				auto point=[&](int i,int quarter)
+				{
+					RECT cell=dock->Slot(i);
+					return dock->layout.vertical?POINT{(cell.left+cell.right)/2,cell.top+(cell.bottom-cell.top)*quarter/4}:
+						POINT{cell.left+(cell.right-cell.left)*quarter/4,(cell.top+cell.bottom)/2};
+				};
+				auto send=[&](UINT msg,POINT p)
+				{
+					SendMessage(dock->window,msg,msg==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(p.x,p.y));
+				};
+				// Move the first pin beyond the last icon (over the add area).
+				send(WM_LBUTTONDOWN,point(0,2));
+				send(WM_MOUSEMOVE,point(4,2));
+				if (!dock->moving || dock->insertAt!=4 || store.Target(store.pins[0])!=firstTarget) return 48;
+				send(WM_LBUTTONUP,point(4,2));
+				if (dock->moving || GetCapture()==dock->window || !store.Load() ||
+					store.Target(store.pins[3])!=firstTarget || store.Target(store.pins[2])!=secondTarget) return 49;
+				// Move it back just before the first divider with the marker.
+				send(WM_LBUTTONDOWN,point(3,2));
+				send(WM_MOUSEMOVE,point(0,1));
+				if (!dock->moving || dock->insertAt!=0) return 50;
+				send(WM_LBUTTONUP,point(0,1));
+				if (!store.Load() || store.Target(store.pins[0])!=firstTarget ||
+					store.pins[1].kind!=PinKind::Divider || store.pins[2].kind!=PinKind::Spacer ||
+					store.Target(store.pins[3])!=secondTarget) return 51;
+				// Escape and dropping away from the dock cannot change the
+				// saved order or activate a shortcut.
+				send(WM_LBUTTONDOWN,point(0,2));
+				send(WM_MOUSEMOVE,point(3,3));
+				SendMessage(dock->window,WM_KEYDOWN,VK_ESCAPE,0);
+				send(WM_LBUTTONUP,point(3,3));
+				if (dock->moving || dock->down!=None || GetCapture()==dock->window ||
+					store.Target(store.pins[0])!=firstTarget) return 52;
+				send(WM_LBUTTONDOWN,point(3,2));
+				send(WM_MOUSEMOVE,point(0,1));
+				const POINT away=dock->layout.vertical?POINT{-20,20}:POINT{20,-20};
+				send(WM_LBUTTONUP,away);
+				if (dock->moving || !store.Load() || store.Target(store.pins[0])!=firstTarget ||
+					store.Target(store.pins[3])!=secondTarget) return 53;
+
+				// Inspect actual GDI output for the add glyph. Both arms have
+				// matching lengths and the four diagonals remain background.
+				dock->hot=None;
+				const auto glyph=PlusGlyph(dock->layout.icon,dock->layout.dpi);
+				const POINT c=point(4,2);
+				HDC screen=GetDC(NULL),dc=CreateCompatibleDC(screen);
+				HBITMAP bmp=CreateCompatibleBitmap(screen,dock->layout.width,dock->layout.height);
+				ReleaseDC(NULL,screen);
+				bool plus=false;
+				if (dc && bmp)
+				{
+					HGDIOBJ old=SelectObject(dc,bmp);
+					dock->Paint(dc);
+					const int loX=c.x-glyph.before-glyph.arm,hiX=c.x+glyph.after+glyph.arm-1;
+					const int loY=c.y-glyph.before-glyph.arm,hiY=c.y+glyph.after+glyph.arm-1;
+					plus=GetPixel(dc,c.x,c.y)==dock->ink &&
+						GetPixel(dc,loX,c.y)==dock->ink && GetPixel(dc,hiX,c.y)==dock->ink &&
+						GetPixel(dc,c.x,loY)==dock->ink && GetPixel(dc,c.x,hiY)==dock->ink &&
+						GetPixel(dc,loX,loY)==dock->canvas && GetPixel(dc,hiX,hiY)==dock->canvas;
+					SelectObject(dc,old);
+				}
+				if (bmp) DeleteObject(bmp);
+				if (dc) DeleteDC(dc);
+				if (!plus) return 54;
 			}
 			if (!store.MoveOrRemove(1,2) || !store.ToggleSeparator(1) || !store.Load() ||
 				store.pins.size()!=4 || store.pins[1].kind!=PinKind::Divider ||

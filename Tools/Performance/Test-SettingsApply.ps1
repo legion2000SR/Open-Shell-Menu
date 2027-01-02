@@ -36,20 +36,22 @@ public static class ApplyTest {
 '@
 $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\OpenShell\StartMenu\Settings')
 $saved = @{}
-foreach ($name in 'TempShowRam','EnableTemperatureMonitor') { $saved[$name] = $key.GetValue($name) }
+foreach ($name in 'TempShowRam','EnableTemperatureMonitor','EnableShortcutDock') { $saved[$name] = $key.GetValue($name) }
 $editor = $null
+function Wait-SettingsWindow($process) {
+    for ($i=0; $i -lt 150; $i++) {
+        $process.Refresh()
+        if ($process.HasExited) { throw 'Settings closed during launch' }
+        if ($process.MainWindowHandle -ne 0) { return $process.MainWindowHandle }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'No settings window'
+}
 try {
     $key.SetValue('EnableTemperatureMonitor',1)
     $key.SetValue('TempShowRam',0)
     $editor = Start-Process $Executable -ArgumentList '-testsettings' -PassThru
-    for ($i=0; $i -lt 150; $i++) {
-        $editor.Refresh()
-        if ($editor.HasExited) { throw 'Settings closed during launch' }
-        $window = $editor.MainWindowHandle
-        if ($window -ne 0) { break }
-        Start-Sleep -Milliseconds 100
-    }
-    if ($window -eq 0) { throw 'No settings window' }
+    $window = Wait-SettingsWindow $editor
     $apply = [ApplyTest]::Child($window,1012)
     [ApplyTest]::Search($window)
     $tree = [ApplyTest]::Child($window,236)
@@ -68,6 +70,30 @@ try {
         throw 'Cancel after Apply did not preserve the saved setting'
     }
     Write-Host 'SETTINGS APPLY VERIFIED: repeated toggle, saved values, retained search and clean Cancel'
+
+    # Select the new section through the same native initial-tab ID used
+    # by the editor. Verify its tree and Apply even when the dock is hidden.
+    $key.SetValue('EnableShortcutDock',0)
+    $editor = Start-Process $Executable -ArgumentList '-testsettings dock' -PassThru
+    $window = Wait-SettingsWindow $editor
+    $tree = [ApplyTest]::Child($window,236)
+    $apply = [ApplyTest]::Child($window,1012)
+    if ([ApplyTest]::Send($tree,0x1105) -ne 12) { throw 'Expected dedicated Dock page with six settings and six radio choices' }
+    [void][ApplyTest]::Send($tree,0x100,0x24)
+    foreach ($value in 1,0,1) {
+        [void][ApplyTest]::Send($tree,0x100,0x20)
+        [void][ApplyTest]::Send($apply,0xf5)
+        if ($key.GetValue('EnableShortcutDock',0) -ne $value) { throw "Dock Apply did not commit $value" }
+        if ([ApplyTest]::Child($window,236) -ne $tree -or [ApplyTest]::Send($tree,0x1105) -ne 12) {
+            throw 'Apply changed the dedicated Dock page'
+        }
+    }
+    [void][ApplyTest]::Send([ApplyTest]::Child($window,2),0xf5)
+    if (!$editor.WaitForExit(10000) -or $editor.ExitCode -ne 0 -or $key.GetValue('EnableShortcutDock') -ne 1) {
+        throw 'Cancel after Dock Apply did not preserve the saved setting'
+    }
+    Write-Host 'DEDICATED DOCK SETTINGS PAGE VERIFIED: all twelve items, toggle, Apply and Cancel'
+
 } finally {
     if ($editor -and !$editor.HasExited) { $editor.Kill(); $editor.WaitForExit() }
     foreach ($name in $saved.Keys) {

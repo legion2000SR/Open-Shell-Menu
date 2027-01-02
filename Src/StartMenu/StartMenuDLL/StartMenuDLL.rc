@@ -1584,6 +1584,7 @@ BEGIN
     IDS_LS_WIN_AUTO "Small when the taskbar is full"
     IDS_LS_WIN_ERROR "Windows could not save the taskbar button preference."
     IDS_LS_FOLDERS_MIDDLE_TIP "Open your folder and app shortcuts instead of the normal middle-click action. Right-click Start for layout controls."
+    IDS_DOCK_SETTINGS "Dock"
     IDS_DOCK_SHOW "Show Shortcut Dock"
     IDS_DOCK_SHOW_TIP "Drag desktop shortcuts onto the dock or click + to add one. Hiding the dock keeps your shortcuts."
     IDS_DOCK_EDGE "Shortcut Dock position"

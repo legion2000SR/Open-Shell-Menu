@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Added persistent Shortcut Dock opacity (20–100%) and rounded or square corners in Taskbar settings and the dock's right-click menu. The defaults keep the existing solid, rounded appearance. High contrast keeps the dock opaque.
+- Added a dedicated Dock page in settings, available without Show all settings. Moved the six existing preferences from Taskbar, preserving saved values.
+- Improved dock reordering with a visible insertion line, before/after placement, dragging to the end, mouse-wheel paging during a drag and cancellation. The add button uses a symmetrical plus glyph.
+- Added persistent Shortcut Dock opacity (20–100%) and rounded or square corners in Dock settings and the dock's right-click menu. The defaults keep the existing solid, rounded appearance. High contrast keeps the dock opaque.
 
 ## v0.0.22 beta — Shortcut Dock (1 January 2027)
 
