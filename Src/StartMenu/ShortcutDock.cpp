@@ -1490,13 +1490,34 @@ namespace ShortcutDock
 				if (DragQueryFileW(files,0xffffffff,NULL,0)==2)
 					for (UINT i=0;i<2;++i)
 					{
-						wchar_t path[MAX_PATH]={};
-						if (DragQueryFileW(files,i,path,_countof(path))) sourceOrder[i]=path;
+						const UINT length=DragQueryFileW(files,i,NULL,0);
+						if (!length || length>=32768) continue;
+						Path path(length+1,0);
+						if (DragQueryFileW(files,i,path.data(),length+1)==length)
+						{
+							path.resize(length);
+							sourceOrder[i]=std::move(path);
+						}
 					}
 			}
 			ReleaseStgMedium(&dropMedium);
-			if (!((sourceOrder[0]==third && sourceOrder[1]==fourth) ||
-				(sourceOrder[0]==fourth && sourceOrder[1]==third))) return 77;
+			auto sameFile=[](const Path &a,const Path &b)
+			{
+				auto info=[](const Path &path,BY_HANDLE_FILE_INFORMATION &result)
+				{
+					HANDLE h=CreateFileW(path.c_str(),FILE_READ_ATTRIBUTES,
+						FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,0,NULL);
+					if (h==INVALID_HANDLE_VALUE) return false;
+					const bool ok=GetFileInformationByHandle(h,&result)!=FALSE;
+					CloseHandle(h);
+					return ok;
+				};
+				BY_HANDLE_FILE_INFORMATION x={},y={};
+				return info(a,x) && info(b,y) && x.dwVolumeSerialNumber==y.dwVolumeSerialNumber &&
+					x.nFileIndexHigh==y.nFileIndexHigh && x.nFileIndexLow==y.nFileIndexLow;
+			};
+			if (!((sameFile(sourceOrder[0],third) && sameFile(sourceOrder[1],fourth)) ||
+				(sameFile(sourceOrder[0],fourth) && sameFile(sourceOrder[1],third)))) return 77;
 			for (int edge=Top;edge<=Right;++edge)
 			{
 				dock->Apply(MAKELONG(DOCK_SHOW|edge,CompactIcon),0);
@@ -1562,7 +1583,7 @@ namespace ShortcutDock
 				if (effect!=DROPEFFECT_COPY || dock->dropAt!=None || dock->dragOver ||
 					!store.Load() || store.pins.size()!=5) return 67;
 				if (store.Target(store.pins[0])!=firstTarget || store.pins[1].kind!=PinKind::Divider ||
-					store.pins[2].source!=sourceOrder[0] || store.pins[3].source!=sourceOrder[1] ||
+					!sameFile(store.pins[2].source,sourceOrder[0]) || !sameFile(store.pins[3].source,sourceOrder[1]) ||
 					store.Target(store.pins[4])!=secondTarget) return 78;
 				if (!PathFileExistsW(third.c_str()) || !PathFileExistsW(fourth.c_str()) ||
 					!PathFileExistsW(store.Target(store.pins[2]).c_str()) ||
