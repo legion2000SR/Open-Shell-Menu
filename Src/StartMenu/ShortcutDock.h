@@ -2,6 +2,6 @@
 
 namespace ShortcutDock
 {
-	void Configure(UINT flags,COLORREF accent);
+	void Configure(UINT flags,UINT appearance);
 	int Verify();
 }

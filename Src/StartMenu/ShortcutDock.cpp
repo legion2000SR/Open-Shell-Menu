@@ -271,9 +271,9 @@ namespace ShortcutDock
 	{
 		LONG refs=1;
 		HWND window=nullptr,tooltip=nullptr;
-		bool registered=false,dragOver=false,testing=false;
+		bool registered=false,dragOver=false,testing=false,highContrast=false;
 		UINT flags=0;
-		int hot=None,down=None,iconSize=StandardIcon,iconFirst=0;
+		int hot=None,down=None,iconSize=StandardIcon,iconFirst=0,opacity=DefaultOpacity;
 		bool resizing=false;
 		POINT dragOrigin={};
 		int preview=StandardIcon,dragOffset=0;
@@ -382,12 +382,13 @@ namespace ShortcutDock
 			window=nullptr;
 		}
 
-		void Apply(UINT options,COLORREF color)
+		void Apply(UINT options,UINT appearance)
 		{
 			flags=LOWORD(options);
 			const int requested=HIWORD(options);
 			iconSize=requested?std::clamp(requested,MinIcon,MaxIcon):StandardIcon;
-			accent=color;
+			accent=appearance&0xffffff;
+			opacity=ReadOpacity(appearance);
 			// Change bands once. Subsequent layout, theme and page changes
 			// must leave a covered dock behind the user's open applications.
 			const bool topmost=(flags&DOCK_TOPMOST)!=0;
@@ -418,7 +419,8 @@ namespace ShortcutDock
 		void Palette()
 		{
 			HIGHCONTRASTW contrast={sizeof(contrast)};
-			if (SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON))
+			highContrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON);
+			if (highContrast)
 			{
 				canvas=GetSysColor(COLOR_WINDOW);
 				border=ink=GetSysColor(COLOR_WINDOWTEXT);
@@ -435,6 +437,30 @@ namespace ShortcutDock
 			border=light?RGB(205,205,211):RGB(76,76,82);
 			auto mix=[](int a,int b) { return (a*3+b)/4; };
 			highlight=RGB(mix(GetRValue(canvas),GetRValue(accent)),mix(GetGValue(canvas),GetGValue(accent)),mix(GetBValue(canvas),GetBValue(accent)));
+		}
+
+		void ApplyOpacity()
+		{
+			const BYTE alpha=(BYTE)OpacityAlpha(opacity,highContrast);
+			const LONG_PTR style=GetWindowLongPtr(window,GWL_EXSTYLE);
+			if (alpha<255)
+			{
+				if (!(style&WS_EX_LAYERED))
+					SetWindowLongPtr(window,GWL_EXSTYLE,style|WS_EX_LAYERED);
+				BYTE previous=0;
+				DWORD mode=0;
+				if ((style&WS_EX_LAYERED) && GetLayeredWindowAttributes(window,NULL,&previous,&mode) &&
+					mode==LWA_ALPHA && previous==alpha) return;
+				// A constant nonzero alpha retains input for the entire dock.
+				// If compositing fails, fall back to an opaque usable window.
+				if (SetLayeredWindowAttributes(window,0,alpha,LWA_ALPHA)) return;
+			}
+			const LONG_PTR current=GetWindowLongPtr(window,GWL_EXSTYLE);
+			if (current&WS_EX_LAYERED)
+			{
+				SetWindowLongPtr(window,GWL_EXSTYLE,current&~(LONG_PTR)WS_EX_LAYERED);
+				RedrawWindow(window,NULL,NULL,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
+			}
 		}
 
 		void LoadIcons()
@@ -524,6 +550,7 @@ namespace ShortcutDock
 			hot=down=None;
 			if (GetCapture()==window) ReleaseCapture();
 			Palette();
+			ApplyOpacity();
 			LoadIcons();
 			Tooltips();
 			Place();
@@ -532,7 +559,8 @@ namespace ShortcutDock
 		void Place()
 		{
 			int radius=layout.step/2;
-			HRGN region=CreateRoundRectRgn(0,0,layout.width+1,layout.height+1,radius,radius);
+			HRGN region=(flags&DOCK_SQUARE_CORNERS)?CreateRectRgn(0,0,layout.width,layout.height):
+				CreateRoundRectRgn(0,0,layout.width+1,layout.height+1,radius,radius);
 			if (region && !SetWindowRgn(window,region,FALSE)) DeleteObject(region);
 			SetWindowPos(window,NULL,layout.x,layout.y,layout.width,layout.height,
 				SWP_NOACTIVATE|SWP_NOZORDER|(testing?0:SWP_SHOWWINDOW));
@@ -615,7 +643,8 @@ namespace ShortcutDock
 			RECT full={0,0,width,height};
 			FillRect(dc,&full,(HBRUSH)GetStockObject(DC_BRUSH));
 			SetDCPenColor(dc,dragOver?accent:border);
-			RoundRect(dc,0,0,width,height,step/2,step/2);
+			if (flags&DOCK_SQUARE_CORNERS) Rectangle(dc,0,0,width,height);
+			else RoundRect(dc,0,0,width,height,step/2,step/2);
 			for (int i=0;i<layout.Slots();++i)
 			{
 				int id=layout.Item(i);
@@ -626,7 +655,8 @@ namespace ShortcutDock
 				{
 					SetDCBrushColor(dc,highlight);
 					SetDCPenColor(dc,highlight);
-					RoundRect(dc,cell.left,cell.top,cell.right,cell.bottom,step/3,step/3);
+					if (flags&DOCK_SQUARE_CORNERS) Rectangle(dc,cell.left,cell.top,cell.right,cell.bottom);
+					else RoundRect(dc,cell.left,cell.top,cell.right,cell.bottom,step/3,step/3);
 				}
 				if (id>=0 && !store.pins[id].IsShortcut())
 				{
@@ -739,8 +769,9 @@ namespace ShortcutDock
 			ScreenToClient(window,&local);
 			const int id=Hit(local);
 			enum { OpenItem=1, Earlier, Later, Remove, Pick, Hide, ToggleTop, AddDivider, AddSpacer,
-				EdgeBase=10, SizeBase=14, ChangeSeparator=19, ScreenBase=20 };
+				EdgeBase=10, SizeBase=14, ChangeSeparator=19, OpacityBase=20, CornersBase=30, ScreenBase=1000 };
 			constexpr int sizes[]={MinIcon,CompactIcon,StandardIcon,LargeIcon,MaxIcon};
+			constexpr int opacities[]={MinOpacity,40,60,75,85,90,DefaultOpacity};
 			const wchar_t *names[]={L"Small (16 px)",L"Compact (20 px)",L"Standard (32 px)",L"Large (48 px)",L"Extra large (64 px)"};
 			HMENU menu=CreatePopupMenu();
 			if (!menu) return;
@@ -766,6 +797,26 @@ namespace ShortcutDock
 			Path sizeLabel=L"Size ("+std::to_wstring(iconSize)+L" px)";
 			AppendMenuW(menu,MF_POPUP|((flags&DOCK_LOCK_SIZE)?MF_GRAYED:0),(UINT_PTR)sizing,sizeLabel.c_str());
 			AppendMenuW(menu,((flags&DOCK_TOPMOST)?MF_CHECKED:0)|((flags&DOCK_LOCK_TOPMOST)?MF_GRAYED:0),ToggleTop,L"Always on top");
+			HMENU opacityMenu=CreatePopupMenu();
+			if (opacityMenu)
+			{
+				for (int i=0;i<(int)_countof(opacities);++i)
+				{
+					Path label=std::to_wstring(opacities[i])+L"%";
+					AppendMenuW(opacityMenu,opacity==opacities[i]?MF_CHECKED:MF_STRING,OpacityBase+i,label.c_str());
+				}
+				Path label=L"Opacity ("+std::to_wstring(opacity)+L"%)";
+				if (!AppendMenuW(menu,MF_POPUP|((flags&DOCK_LOCK_OPACITY)?MF_GRAYED:0),(UINT_PTR)opacityMenu,label.c_str()))
+					DestroyMenu(opacityMenu);
+			}
+			HMENU cornersMenu=CreatePopupMenu();
+			if (cornersMenu)
+			{
+				AppendMenuW(cornersMenu,(flags&DOCK_SQUARE_CORNERS)?MF_STRING:MF_CHECKED,CornersBase,L"Rounded");
+				AppendMenuW(cornersMenu,(flags&DOCK_SQUARE_CORNERS)?MF_CHECKED:MF_STRING,CornersBase+1,L"Square");
+				if (!AppendMenuW(menu,MF_POPUP|((flags&DOCK_LOCK_CORNERS)?MF_GRAYED:0),(UINT_PTR)cornersMenu,L"Corner style"))
+					DestroyMenu(cornersMenu);
+			}
 			HMENU positions=CreatePopupMenu();
 			const wchar_t *edges[]={L"Top",L"Bottom",L"Left",L"Right"};
 			for (UINT i=0;i<_countof(edges);++i)
@@ -824,6 +875,14 @@ namespace ShortcutDock
 					device=name;
 					Relayout(layout.first);
 				}
+			}
+			else if (command>=OpacityBase && command<OpacityBase+(int)_countof(opacities))
+			{
+				if (!(flags&DOCK_LOCK_OPACITY)) Request(MSG_DOCK_OPACITY,opacities[command-OpacityBase]);
+			}
+			else if (command==CornersBase || command==CornersBase+1)
+			{
+				if (!(flags&DOCK_LOCK_CORNERS)) Request(MSG_DOCK_CORNERS,command-CornersBase);
 			}
 			else if (command==ToggleTop) Request(MSG_DOCK_TOPMOST,(flags&DOCK_TOPMOST)?0:1);
 			else if (command>=SizeBase && command<SizeBase+(int)_countof(sizes))
@@ -937,7 +996,7 @@ namespace ShortcutDock
 		}
 	};
 
-	void Configure(UINT flags,COLORREF accent)
+	void Configure(UINT flags,UINT appearance)
 	{
 		static Dock *active=nullptr;
 		if (!(flags&DOCK_SHOW))
@@ -962,7 +1021,7 @@ namespace ShortcutDock
 				return;
 			}
 		}
-		active->Apply(flags,accent);
+		active->Apply(flags,appearance);
 	}
 
 	// Exercise the installed controller with a hidden real OLE target and a Shell
@@ -1119,11 +1178,45 @@ namespace ShortcutDock
 			// single save on release without sending commands to Explorer.
 			HWND hwnd=dock->window;
 			auto topmost=[&](){ return (GetWindowLongPtr(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0; };
+			auto corner=[&](bool square)
+			{
+				HRGN r=CreateRectRgn(0,0,0,0);
+				if (!r) return false;
+				const bool valid=GetWindowRgn(hwnd,r)!=ERROR &&
+					(PtInRegion(r,0,0)!=FALSE)==square &&
+					PtInRegion(r,dock->layout.width/2,dock->layout.height/2);
+				DeleteObject(r);
+				return valid;
+			};
+			auto checkOpacity=[&](int percent)
+			{
+				const BYTE expected=(BYTE)OpacityAlpha(percent,dock->highContrast);
+				const LONG_PTR style=GetWindowLongPtr(hwnd,GWL_EXSTYLE);
+				if (dock->opacity!=percent || (style&WS_EX_TRANSPARENT)) return false;
+				if (expected==255) return !(style&WS_EX_LAYERED);
+				BYTE alpha=0;
+				DWORD mode=0;
+				return (style&WS_EX_LAYERED) && GetLayeredWindowAttributes(hwnd,NULL,&alpha,&mode) &&
+					alpha==expected && mode==LWA_ALPHA;
+			};
+			for (int edge=Top;edge<=Right;++edge)
+			{
+				dock->Apply(MAKELONG(DOCK_SHOW|edge|DOCK_SQUARE_CORNERS,CompactIcon),PackAppearance(RGB(224,63,72),75));
+				const auto square=dock->layout;
+				if (topmost() || !checkOpacity(75) || !corner(true) || dock->accent!=RGB(224,63,72)) return 44;
+				dock->Apply(MAKELONG(DOCK_SHOW|edge,CompactIcon),PackAppearance(0,MinOpacity));
+				if (!checkOpacity(MinOpacity) || !corner(false) || dock->layout.width!=square.width ||
+					dock->layout.height!=square.height || topmost() || store.pins.size()!=2) return 45;
+				dock->Relayout(0);
+				if (!checkOpacity(MinOpacity) || !corner(false) || topmost()) return 46;
+				dock->Apply(MAKELONG(DOCK_SHOW|edge|DOCK_TOPMOST|DOCK_SQUARE_CORNERS,CompactIcon),PackAppearance(0,DefaultOpacity));
+				if (!checkOpacity(DefaultOpacity) || !corner(true) || !topmost()) return 47;
+			}
 			dock->Apply(MAKELONG(DOCK_SHOW|DOCK_TOPMOST,CompactIcon),0);
-			if (!topmost() || dock->iconSize!=CompactIcon) return 30;
-			dock->Apply(MAKELONG(DOCK_SHOW,StandardIcon),0);
+			if (!topmost() || dock->iconSize!=CompactIcon || !checkOpacity(DefaultOpacity) || !corner(false)) return 30;
+			dock->Apply(MAKELONG(DOCK_SHOW|DOCK_SQUARE_CORNERS,StandardIcon),PackAppearance(0,85));
 			dock->Relayout(0);
-			if (topmost() || dock->iconSize!=StandardIcon) return 31;
+			if (topmost() || dock->iconSize!=StandardIcon || !checkOpacity(85) || !corner(true)) return 31;
 			const auto standard=dock->layout;
 			const int delta=Scale(CompactIcon,standard.dpi)-standard.icon;
 			auto gesture=[&]()
@@ -1140,7 +1233,7 @@ namespace ShortcutDock
 				PeekMessage(&pending,hwnd,notice,notice,PM_REMOVE)) return 33;
 			gesture();
 			SendMessage(hwnd,WM_LBUTTONUP,0,MAKELPARAM(dock->layout.width/2,dock->layout.height-1));
-			if (dock->resizing || topmost() || dock->iconSize!=CompactIcon ||
+			if (dock->resizing || topmost() || dock->iconSize!=CompactIcon || !checkOpacity(85) || !corner(true) ||
 				!PeekMessage(&pending,hwnd,notice,notice,PM_REMOVE) || pending.wParam!=MSG_DOCK_ICON_SIZE ||
 				pending.lParam!=CompactIcon || PeekMessage(&pending,hwnd,notice,notice,PM_REMOVE)) return 34;
 			dock->Apply(MAKELONG(DOCK_SHOW|DOCK_LOCK_SIZE|DOCK_TOPMOST,LargeIcon),0);

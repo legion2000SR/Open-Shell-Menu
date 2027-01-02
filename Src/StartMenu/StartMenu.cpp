@@ -355,10 +355,10 @@ protected:
 	//  LRESULT MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 	//  LRESULT CommandHandler(WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled);
 	//  LRESULT NotifyHandler(int idCtrl, LPNMHDR pnmh, BOOL& bHandled);
-	LRESULT OnDock(UINT, WPARAM flags, LPARAM accent, BOOL&)
+	LRESULT OnDock(UINT, WPARAM flags, LPARAM appearance, BOOL&)
 	{
 		if (!m_Exiting && m_RecoveryEnabled && m_DllInitialized)
-			ShortcutDock::Configure((UINT)flags,(COLORREF)accent&0xffffff);
+			ShortcutDock::Configure((UINT)flags,(UINT)appearance);
 		return 0;
 	}
 	LRESULT OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
@@ -733,6 +733,16 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		bool enabled=DllReadStartupOptions(delay);
 		WaitDllInitThread();
 		return enabled==DllGetSettingBool(L"AutoStart") && delay==DllGetSettingInt(L"AutoStartDelay")?0:1;
+	}
+	// Read the committed settings through the real DLL loader in a fresh process.
+	constexpr wchar_t dockCheckPrefix[]=L"--verify-dock-settings ";
+	if (wcsncmp(lpstrCmdLine,dockCheckPrefix,_countof(dockCheckPrefix)-1)==0)
+	{
+		int expectedOpacity=0,expectedCorners=0;
+		if (swscanf_s(lpstrCmdLine+_countof(dockCheckPrefix)-1,L"%d %d",&expectedOpacity,&expectedCorners)!=2) return 1;
+		WaitDllInitThread();
+		return DllGetSettingInt(L"ShortcutDockOpacity")==expectedOpacity &&
+			DllGetSettingInt(L"ShortcutDockCorners")==expectedCorners?0:1;
 	}
 	if (wcscmp(lpstrCmdLine,L"--verify-shortcut-dock")==0)
 	{

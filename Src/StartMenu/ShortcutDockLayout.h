@@ -13,6 +13,23 @@ namespace ShortcutDock
 	// Size preferences are logical pixels. Keep the standard 32 px icon in
 	// its original 46 px cell, and reduce the gaps for compact icons.
 	constexpr int MinIcon=16, CompactIcon=20, StandardIcon=32, LargeIcon=48, MaxIcon=64;
+	constexpr int MinOpacity=20, DefaultOpacity=100;
+	inline int ClampOpacity(int percent) { return std::clamp(percent,MinOpacity,DefaultOpacity); }
+	// The high byte of the packed accent carries the opacity percentage.
+	// A zero high byte preserves the solid appearance of older controllers.
+	inline unsigned int PackAppearance(unsigned int accent,int percent)
+	{
+		return (accent&0xffffffu)|(static_cast<unsigned int>(ClampOpacity(percent))<<24);
+	}
+	inline int ReadOpacity(unsigned int appearance)
+	{
+		const int percent=appearance>>24;
+		return percent?ClampOpacity(percent):DefaultOpacity;
+	}
+	inline int OpacityAlpha(int percent,bool highContrast)
+	{
+		return highContrast?255:(ClampOpacity(percent)*255+50)/100;
+	}
 	inline int Scale(int value,int dpi) { return (value*dpi+48)/96; }
 	inline int Cell(int icon,int dpi)
 	{

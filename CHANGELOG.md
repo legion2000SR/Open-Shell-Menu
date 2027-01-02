@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added persistent Shortcut Dock opacity (20–100%) and rounded or square corners in Taskbar settings and the dock's right-click menu. The defaults keep the existing solid, rounded appearance. High contrast keeps the dock opaque.
+
 ## v0.0.22 beta — Shortcut Dock (1 January 2027)
 
 [Release notes](docs/releases/v0.0.22.md) · [Changes since v0.0.21](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.21...v0.0.22)

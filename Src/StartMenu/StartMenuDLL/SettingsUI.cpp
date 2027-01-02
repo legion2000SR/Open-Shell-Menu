@@ -4504,7 +4504,7 @@ void NotifyShortcutDock()
 	HWND controller=FindWindow(L"OpenShellMenu.CStartHookWindow",L"StartHookWindow");
 	if (!controller) return;
 	UINT flags=0;
-	COLORREF accent=0;
+	UINT appearance=0;
 	if (GetSettingBool(L"EnableShortcutDock"))
 	{
 		const int edge=GetSettingInt(L"ShortcutDockEdge");
@@ -4516,9 +4516,12 @@ void NotifyShortcutDock()
 		if (IsSettingLocked(L"ShortcutDockIconSize") || IsSettingForcedDefault(L"ShortcutDockIconSize")) flags|=DOCK_LOCK_SIZE;
 		if (IsSettingLocked(L"EnableShortcutDock") || IsSettingForcedDefault(L"EnableShortcutDock")) flags|=DOCK_LOCK_SHOW;
 		if (IsSettingLocked(L"ShortcutDockEdge") || IsSettingForcedDefault(L"ShortcutDockEdge")) flags|=DOCK_LOCK_EDGE;
-		accent=GetSettingInt(L"LegionAccentColor")&0xffffff;
+		if (GetSettingInt(L"ShortcutDockCorners")==1) flags|=DOCK_SQUARE_CORNERS;
+		if (IsSettingLocked(L"ShortcutDockCorners") || IsSettingForcedDefault(L"ShortcutDockCorners")) flags|=DOCK_LOCK_CORNERS;
+		if (IsSettingLocked(L"ShortcutDockOpacity") || IsSettingForcedDefault(L"ShortcutDockOpacity")) flags|=DOCK_LOCK_OPACITY;
+		appearance=ShortcutDock::PackAppearance(GetSettingInt(L"LegionAccentColor"),GetSettingInt(L"ShortcutDockOpacity"));
 	}
-	PostMessage(controller,WM_SHORTCUT_DOCK,flags,accent);
+	PostMessage(controller,WM_SHORTCUT_DOCK,flags,appearance);
 }
 
 bool SaveDockPreference(const wchar_t *name,int value)
@@ -4873,6 +4876,10 @@ CSetting g_Settings[]={
 		{L"DockRight",CSetting::TYPE_RADIO,IDS_DOCK_RIGHT,IDS_DOCK_EDGE_TIP},
 	{L"ShortcutDockIconSize",CSetting::TYPE_INT,IDS_DOCK_SIZE,IDS_DOCK_SIZE_TIP,ShortcutDock::StandardIcon,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
 	{L"ShortcutDockTopmost",CSetting::TYPE_BOOL,IDS_DOCK_TOPMOST,IDS_DOCK_TOPMOST_TIP,1,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
+	{L"ShortcutDockOpacity",CSetting::TYPE_INT,IDS_DOCK_OPACITY,IDS_DOCK_OPACITY_TIP,ShortcutDock::DefaultOpacity,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
+	{L"ShortcutDockCorners",CSetting::TYPE_INT,IDS_DOCK_CORNERS,IDS_DOCK_CORNERS_TIP,0,CSetting::FLAG_BASIC,L"EnableShortcutDock",L"EnableShortcutDock"},
+		{L"DockRounded",CSetting::TYPE_RADIO,IDS_DOCK_ROUNDED,IDS_DOCK_CORNERS_TIP},
+		{L"DockSquare",CSetting::TYPE_RADIO,IDS_DOCK_SQUARE,IDS_DOCK_CORNERS_TIP},
 	{L"FolderMenuMiddle",CSetting::TYPE_BOOL,IDS_LS_FOLDERS_MIDDLE,IDS_LS_FOLDERS_MIDDLE_TIP,0,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuIconSize",CSetting::TYPE_INT,IDS_LS_FOLDER_ICON,IDS_LS_FOLDER_ICON_TIP,24,CSetting::FLAG_BASIC,L"EnableExplorer"},
 	{L"FolderMenuSpacing",CSetting::TYPE_INT,IDS_LS_FOLDER_GAP,IDS_LS_FOLDER_GAP_TIP,4,CSetting::FLAG_BASIC,L"EnableExplorer"},
