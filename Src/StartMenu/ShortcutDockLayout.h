@@ -13,7 +13,43 @@ namespace ShortcutDock
 	// Size preferences are logical pixels. Keep the standard 32 px icon in
 	// its original 46 px cell, and reduce the gaps for compact icons.
 	constexpr int MinIcon=16, CompactIcon=20, StandardIcon=32, LargeIcon=48, MaxIcon=64;
+	constexpr int MinOpacity=20, DefaultOpacity=100;
+	inline int ClampOpacity(int percent) { return std::clamp(percent,MinOpacity,DefaultOpacity); }
+	// The high byte of the packed accent carries the opacity percentage.
+	// A zero high byte preserves the solid appearance of older controllers.
+	inline unsigned int PackAppearance(unsigned int accent,int percent)
+	{
+		return (accent&0xffffffu)|(static_cast<unsigned int>(ClampOpacity(percent))<<24);
+	}
+	inline int ReadOpacity(unsigned int appearance)
+	{
+		const int percent=appearance>>24;
+		return percent?ClampOpacity(percent):DefaultOpacity;
+	}
+	inline int OpacityAlpha(int percent,bool highContrast)
+	{
+		return highContrast?255:(ClampOpacity(percent)*255+50)/100;
+	}
 	inline int Scale(int value,int dpi) { return (value*dpi+48)/96; }
+	// Rectangles with the same centre and length form a crisp plus at
+	// fractional display scales, including even-pixel stroke widths.
+	struct PlusMetrics
+	{
+		int before,after,arm;
+	};
+	inline PlusMetrics PlusGlyph(int icon,int dpi)
+	{
+		const int stroke=std::clamp(Scale(2,dpi),1,(std::max)(1,icon/3));
+		return {stroke/2,stroke-stroke/2,(std::max)(0,(icon*3/5-stroke)/2)};
+	}
+	// Translate a boundary in the old list into an index after erasing
+	// the source. A no-op must never be sent to the removal operation.
+	inline int MoveDestination(int source,int boundary,int count)
+	{
+		if (source<0 || source>=count || boundary<0 || boundary>count) return None;
+		const int destination=boundary-(boundary>source?1:0);
+		return destination==source?None:destination;
+	}
 	inline int Cell(int icon,int dpi)
 	{
 		return Scale(icon+std::clamp((icon*7+8)/16,8,14),dpi);
@@ -66,6 +102,49 @@ namespace ShortcutDock
 			if (px<pad || py<pad || px>=width-pad || py>=height-pad) return None;
 			const int position=(vertical?py:px)-pad;
 			return Item((int)(std::upper_bound(ends.begin(),ends.end(),position)-ends.begin()));
+		}
+
+		// Insertion boundaries include narrow divider/spacer cells and the
+		// add area on the last page. Accept a small overrun along the long
+		// axis at the ends, while dropping away from the dock cancels.
+		int InsertionBoundary(int px,int py,int source) const
+		{
+			const int across=vertical?px:py;
+			if (ends.empty() || across<pad || across>=Thickness()-pad) return None;
+			const int pos=(vertical?py:px)-pad;
+			const int tolerance=pad+Scale(8,dpi);
+			if (pos<0) return first==0 && pos>=-tolerance?0:None;
+			if (pos>=ends.back())
+				return first+visible==count && pos<ends.back()+tolerance?count:None;
+			const int slot=(int)(std::upper_bound(ends.begin(),ends.end(),pos)-ends.begin());
+			const int id=Item(slot);
+			if (id==Add && first+visible==count) return count;
+			if (id<0) return None;
+			// On the exact centre, favour the direction a dragged icon
+			// travels. Otherwise the nearest boundary wins.
+			const int centre=Begin(slot)+(ends[slot]-Begin(slot))/2;
+			return id+(pos>centre || (pos==centre && id>source)?1:0);
+		}
+		// External copies use the same before/after boundaries, including
+		// separators. Unlike a captured reorder, the whole drop surface
+		// (including padding and grip) is valid. The + always appends;
+		// navigation cells insert at the visible page's adjacent boundary.
+		int DropBoundary(int px,int py) const
+		{
+			if (ends.empty() || px<0 || py<0 || px>=width || py>=height) return None;
+			const int pos=std::clamp((vertical?py:px)-pad,0,ends.back()-1);
+			const int slot=(int)(std::upper_bound(ends.begin(),ends.end(),pos)-ends.begin());
+			const int id=Item(slot);
+			if (id==Add) return count;
+			if (id==Previous) return first;
+			if (id==Next) return first+visible;
+			if (id<0) return None;
+			return id+(pos>=Begin(slot)+(ends[slot]-Begin(slot))/2?1:0);
+		}
+		int InsertionPixel(int boundary) const
+		{
+			if (ends.empty() || boundary<first || boundary>first+visible) return None;
+			return pad+Begin(boundary-first+(paged?1:0));
 		}
 	};
 

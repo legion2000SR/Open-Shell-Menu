@@ -355,10 +355,10 @@ protected:
 	//  LRESULT MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled);
 	//  LRESULT CommandHandler(WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL& bHandled);
 	//  LRESULT NotifyHandler(int idCtrl, LPNMHDR pnmh, BOOL& bHandled);
-	LRESULT OnDock(UINT, WPARAM flags, LPARAM accent, BOOL&)
+	LRESULT OnDock(UINT, WPARAM flags, LPARAM appearance, BOOL&)
 	{
 		if (!m_Exiting && m_RecoveryEnabled && m_DllInitialized)
-			ShortcutDock::Configure((UINT)flags,(COLORREF)accent&0xffffff);
+			ShortcutDock::Configure((UINT)flags,(UINT)appearance);
 		return 0;
 	}
 	LRESULT OnOpen( UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled );
@@ -734,6 +734,17 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		WaitDllInitThread();
 		return enabled==DllGetSettingBool(L"AutoStart") && delay==DllGetSettingInt(L"AutoStartDelay")?0:1;
 	}
+	// Read the committed settings through the real DLL loader in a fresh process.
+	constexpr wchar_t dockCheckPrefix[]=L"--verify-dock-settings ";
+	if (wcsncmp(lpstrCmdLine,dockCheckPrefix,_countof(dockCheckPrefix)-1)==0)
+	{
+		int expectedOpacity=0,expectedCorners=0,expectedLocked=0;
+		if (swscanf_s(lpstrCmdLine+_countof(dockCheckPrefix)-1,L"%d %d %d",&expectedOpacity,&expectedCorners,&expectedLocked)!=3) return 1;
+		WaitDllInitThread();
+		return DllGetSettingInt(L"ShortcutDockOpacity")==expectedOpacity &&
+			DllGetSettingInt(L"ShortcutDockCorners")==expectedCorners &&
+			DllGetSettingBool(L"ShortcutDockLocked")==!!expectedLocked?0:1;
+	}
 	if (wcscmp(lpstrCmdLine,L"--verify-shortcut-dock")==0)
 	{
 		if (FAILED(OleInitialize(NULL))) return 1;
@@ -1013,8 +1024,9 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		SetUnhandledExceptionFilter(TopLevelFilter);
 
 	// Allow the installed editor to be exercised without attaching to Explorer.
+	const bool testDockSettings=wcscmp(lpstrCmdLine,L"-testsettings dock")==0;
 #ifdef BUILD_SETUP
-	if (wcscmp(lpstrCmdLine,L"-testsettings")==0)
+	if (testDockSettings || wcscmp(lpstrCmdLine,L"-testsettings")==0)
 #else
 	if (wcsstr(lpstrCmdLine,L"-testsettings")!=NULL || GetKeyState(VK_SHIFT)<0)
 #endif
@@ -1022,7 +1034,7 @@ int WINAPI wWinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPTSTR lpstrC
 		WaitDllInitThread();
 		CoInitialize(NULL);
 		InitManagers(true);
-		EditSettings(true,0);
+		EditSettings(true,testDockSettings?IDS_DOCK_SETTINGS:0);
 		CloseManagers(true);
 		CoUninitialize();
 #ifdef TRACK_GDI_RESOURCES

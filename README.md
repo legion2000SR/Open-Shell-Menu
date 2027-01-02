@@ -2,29 +2,40 @@
 
 # LegionShell
 
-A classic Windows Start menu, Explorer enhancements and integrated CPU/GPU monitoring, modernised for Windows 11.
+A classic Windows Start menu, Explorer enhancements, customisable Shortcut Dock and integrated hardware monitoring, modernised for Windows 11.
 
 **Built on the work of Classic Shell and Open-Shell.** Classic Shell was created by [Ivo Beltchev](https://sourceforge.net/u/ibeltchev/profile/) ([original site](http://www.classicshell.net)); its development was continued by the [Open-Shell team](https://github.com/Open-Shell/Open-Shell-Menu). **LegionShell** is an independent community fork maintained by `legion2000SR`, not an official Classic Shell or Open-Shell release. Original authorship, licence terms and acknowledgements remain intact; see [LICENSE](LICENSE) and [heritage](#heritage-and-compatibility).
 
 [![Windows build](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/legion2000SR/Open-Shell-Menu/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/legion2000SR/Open-Shell-Menu)](LICENSE)
 
-The latest [v0.0.22 beta](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.22) introduces the [Shortcut Dock](#shortcut-dock) with desktop drag and drop, dividers, blank spacers and per-display positioning. It also brings a smaller Start right-click menu, resizable widgets and 24-hour hardware history. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md). LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
+## LegionShell v0.0.23 beta — Dock Edition
+
+**[Download Windows x64 installer (.exe)](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/LegionShell-v0.0.23-Windows-x64.exe)** · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/SHA256SUMS.txt) · [Release page](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.23)
+
+Dock Edition expands the optional [Shortcut Dock](#shortcut-dock) with a dedicated Dock settings page, adjustable opacity, rounded or square corners, a dock content lock, precise placement of newly dropped shortcuts, improved internal drag reordering and a symmetrical add button. It retains the dock's desktop drag-and-drop, separators, custom sizing, positioning and display selection from v0.0.22.
+
+LegionShell also includes [classic Start layouts and Explorer enhancements](#features), compact Start context menus, [resizable live widgets](#start-menu-widgets-x64), [HAWK hardware monitoring](#hardware-monitor-x64), 24-hour graphs, [System Information](#system-information-viewer-windows-11), [optional verified updates](#l2k-release-update-checker), [fullscreen low-resource mode](#gaming-and-fullscreen-low-resource-mode), and Windows 11 taskbar recovery. See the [release notes](RELEASE_NOTES.md) and [changelog](CHANGELOG.md) for the full development history. LegionShell releases are published as GitHub pre-releases. Development installers are available from [GitHub Actions](https://github.com/legion2000SR/Open-Shell-Menu/actions).
 
 **Links:** [Fork source](https://github.com/legion2000SR/Open-Shell-Menu) · [CI builds](https://github.com/legion2000SR/Open-Shell-Menu/actions) · [Fork releases](https://github.com/legion2000SR/Open-Shell-Menu/releases) · [Changelog](CHANGELOG.md) · [Issues](https://github.com/legion2000SR/Open-Shell-Menu/issues)
 
 ## Shortcut Dock
 
-Right-click **Start** and choose **Show Shortcut Dock**, or open **LegionShell Settings → Taskbar → Show Shortcut Dock** and select **Apply**. The dock is off by default and works independently of Hardware Monitor.
+Right-click **Start** and choose **Show Shortcut Dock**, or open **LegionShell Settings → Dock → Show Shortcut Dock** and select **Apply**. The dock is off by default and works independently of Hardware Monitor.
 
-- Drag one or more local desktop shortcuts onto the **+** or anywhere on the dock. You can also click **+** to browse. Click a pinned icon to open it.
+The dedicated **Dock** settings page is visible without Show all settings. It groups the enable switch, edge, icon size, always-on-top toggle, opacity, corner style and **Lock dock**. Click Apply to update the running dock or Cancel to discard unapplied changes. Display selection and shortcut organisation are available from the dock menu.
+
+- Drag one or more local desktop or File Explorer shortcuts directly to the position you want. The insertion line shows the boundary before or after an icon, divider or spacer. Multiple shortcuts are inserted together in selection order; existing pins are not duplicated. Drop on **+** to append, or click **+** to browse. Click a pinned icon to open it.
 - The dock keeps its own copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Dropping an app, file or folder directly pins its original path, so keep that item in place.
 - Right-click the last shortcut in a group and select **Add divider after this item** or **Add blank spacer after this item**. You can also add either at the end by right-clicking **+**. Drag a separator to move it, or right-click it to switch styles or remove it.
-- Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Taskbar settings. By default the dock sits at the top of the primary display, inside the usable desktop.
+- Right-click the dock to choose **Position → Top, Bottom, Left or Right**, select **Display** on a multi-monitor desktop, or hide it. You can also change the position in Dock settings. By default the dock sits at the top of the primary display, inside the usable desktop.
 - Right-click the dock and select **Size** to choose Small (16 px), Compact (20 px), Standard (32 px), Large (48 px) or Extra large (64 px). Standard is the default. These sizes scale with the display.
 - For a custom size, drag the short line on the edge facing the desktop. Pull towards the centre of the screen to enlarge the dock or towards the screen edge to shrink it. Release to save or press **Esc** to cancel.
-- Clear **Always on top** in the dock menu to let app windows cover it. This starts enabled. You can also change the icon size and always-on-top setting in **Settings → Taskbar**.
-- Drag a pinned icon onto another to reorder them. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
+- Clear **Always on top** in the dock menu to let app windows cover it. This starts enabled. You can also change the icon size and always-on-top setting in **Settings → Dock**.
+- Choose **Opacity** in the dock menu for common percentages, or enter any value from 20 to 100 in **Settings → Dock → Shortcut Dock opacity**. This adjusts the whole dock, including icons. The dock stays opaque in Windows high contrast mode.
+- Choose **Corner style → Rounded** or **Square**, also available in Dock settings. Both appearance preferences are saved and apply to every dock position.
+- Check **Lock dock** in its right-click menu or **Settings → Dock** to prevent accidental additions, removals, reordering or separator changes. Clear the option to edit again. The lock is off by default and persists when enabled. Existing shortcuts still launch, and size, position and appearance remain adjustable.
+- Drag a shortcut, divider or spacer towards either side of another item. The insertion line shows where it will go. Release at the indicated boundary to save, including slightly beyond the last item, use the mouse wheel while dragging to navigate longer lists, or press **Esc** to cancel. Right-click an icon for move commands or **Remove from dock**. Removing a pin leaves the original untouched. The strip grows with your shortcuts, then offers arrows and mouse-wheel navigation. Hiding it preserves the list.
 
 ## Gaming and fullscreen low-resource mode
 
@@ -81,11 +92,11 @@ Prioritise Windows 11 Explorer recovery, multi-monitor and mixed-DPI correctness
 
 These improvements are merged. Windows CI validates compilation and installer packaging, while the Explorer-restart, auto-hide, multi-monitor and mixed-DPI behaviours still need the interactive checks in [the Windows 11 checklist](Src/Tests/Windows11-MultiMonitor-Regression.md). No unmeasured speedup or universal compatibility is claimed.
 
-### Start-button right-click quick tools (new development feature)
+### Start-button right-click quick tools
 
 Right-click the **LegionShell Start button** to open its custom context menu. In addition to the existing Open-Shell commands, the menu provides **Run...** (the standard Windows Run/new-task dialog), **Task Manager**, **Command Prompt**, **Command Prompt (Administrator)**, **Windows PowerShell**, and **Windows PowerShell (Administrator)**. The administrator variants use Windows' normal UAC consent prompt; no privileges are bypassed and the Explorer process remains unelevated.
 
-The same context menu also provides **Check for LegionShell updates...**, **System Information...** (on Windows 11 when the bundled helper is present), and **Enable Hardware Monitor**. These entries appear in the **LegionShell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **LegionShell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Older published preview installers may not contain these newer development features; use a successful newer Actions build.
+The same context menu also provides **Check for LegionShell updates...**, **System Information...** (on Windows 11 when the bundled helper is present), **Enable Hardware Monitor**, and **Show Shortcut Dock**. These entries appear in the **LegionShell context menu**, not the Windows-owned Win+X menu. If Windows shows Win+X on ordinary right-click, check **LegionShell Settings → Controls → Right-click opens** / Shift+right-click behaviour and use the Open-Shell menu. Use the current Dock Edition beta for the complete set of tools.
 
 ### Taskbar folders and layout (x64)
 
@@ -153,7 +164,7 @@ Right-click an indicator → **Show indicators** to toggle individual readings. 
 
 **Hardware support varies.** A working GPU reading does not mean CPU temperature registers are accessible. In particular, CPU temperature reporting on Intel Core Ultra 9 285K hardware and unattended elevated start after reboot require device testing. This is an experimental feature, not a promise that all CPU/GPU combinations are supported.
 
-### System Information viewer (Windows 11 development builds)
+### System Information viewer (Windows 11)
 
 The v0.0.11 hotfix adds bounded first-open activation retries, displays each graphics adapter with its driver version without redundant processor rows, and makes **Copy tab** copy only the selected pane.
 
