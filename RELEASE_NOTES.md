@@ -1,5 +1,50 @@
 # LegionShell — Release notes
 
+## [LegionShell v0.0.23 beta — Dock Edition](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.23) — 2 January 2027
+
+[Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/LegionShell-v0.0.23-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.23/SHA256SUMS.txt)
+
+The optional **Shortcut Dock**, introduced in v0.0.22, now has its own settings page, adjustable opacity, selectable corners, and much more precise drag-and-drop placement. Organise favourite apps, games, files and folders into groups on any edge of your chosen display.
+
+### New in Dock Edition
+
+- **Dedicated Dock settings:** open **LegionShell Settings → Dock** without enabling Show all settings. Enable or disable the dock, set its edge, icon size, always-on-top behaviour, opacity and corner style. Apply saves changes and updates the running dock; Cancel discards unapplied edits. Previously saved preferences and shortcuts are retained.
+- **Opacity:** choose 20–100% in settings or a preset in the dock's right-click menu. Transparency applies to the entire dock, including icons. Windows high contrast keeps it opaque.
+- **Rounded or square corners:** choose either style in settings or the dock menu. Appearance choices persist across restarts and display changes.
+- **Precise drag-and-drop:** drag new desktop or File Explorer shortcuts directly between existing icons, dividers and spacers. The insertion line follows your pointer. Multiple shortcuts are inserted together in selection order. Drop on **+** to append. Existing shortcuts are not duplicated or moved by an external drop.
+- **Reorder your dock:** drag existing icons, dividers or spacers before or after other items, including slightly past the last item. The insertion line shows the destination; wheel through long lists while dragging, or press Esc to cancel. The **+** button has a balanced, symmetrical glyph.
+
+### Set up and customise the dock
+
+1. Right-click **Start → Show Shortcut Dock**, or enable it in **LegionShell Settings → Dock** and select Apply. It is off by default and independent of Hardware Monitor.
+2. Drag local desktop shortcuts onto the dock at your preferred position, or click **+** to browse. Click a pinned icon to launch it.
+3. Right-click the last icon in each group and choose **Add divider after this item** or **Add blank spacer after this item**. Drag either marker to reorganise your groups, or use its menu to change style or remove it.
+4. Right-click the dock to choose **Position → Top, Bottom, Left or Right** and select a **Display**. It grows with your shortcuts, using the available work area and display scaling; if the selected monitor disconnects, it falls back to the primary screen. Arrows and mouse-wheel navigation handle overflow.
+5. Select **Small (16 px), Compact (20 px), Standard (32 px), Large (48 px)** or **Extra large (64 px)** under Size. Drag the short handle on the inside edge for a custom size from 16–64 logical pixels.
+6. Clear **Always on top** to allow other windows to cover the dock, or enable it to keep the dock visible above normal windows. Hide it at any time without losing your layout.
+
+The dock keeps private copies of Windows and internet shortcuts (.lnk and .url), including launch arguments. You can remove the desktop shortcut after pinning. Apps, files and folders pinned directly stay at their original paths. Removing a dock pin never deletes the original. Disabling the dock closes its window; the dock does not require a separate monitoring process.
+
+### Other LegionShell features included
+
+- Classic Start menu layouts including single-column Classic, Legion Midnight skin, custom accent colours and taskbar appearance with per-monitor and dynamic transparency options.
+- Compact Start-button right-click menu with administrative tools using normal UAC prompts, taskbar folders, System Information, Hardware Monitor and update checks. Optional Everything search integration.
+- Optional CPU/GPU/RAM/network and other hardware widgets with compact, standard, full-width and large graph sizes, Ctrl + mouse-wheel resizing, layout presets and drag ordering. Compact CPU and GPU temperature labels omit "temp".
+- Live CPU/GPU/RAM/network dashboard, network rates and hardware history with views up to 24 hours (minute samples in the day view). Supported motherboard fan and CPU Vcore readings, DIMM SPD timing information and hardware inventory through the existing HAWK sensor backend. Hardware readings depend on sensor and controller support.
+- Idle icon-cache trimming, shorter-lived spare search workers, event-driven recovery and optional fullscreen low-resource mode.
+- Windows 11 Explorer/taskbar recovery after interactive upgrades, including previously visible secondary taskbars on connected monitors. System Information → Windows records recovery decisions and taskbar counts. Restarting Explorer requires consent.
+- Opt-in verified automatic update installation, off by default, with release URL, size, SHA-256, attachment policy and build-number checks. Existing settings and upgrade compatibility are preserved.
+
+These are included capabilities from earlier betas; the changes unique to v0.0.23 are listed above.
+
+### Installing the beta
+
+Download **LegionShell-v0.0.23-Windows-x64.exe**, the direct Windows x64 installer, and compare its SHA-256 hash with **SHA256SUMS.txt** before running it. The installer is unsigned. Back up your settings before upgrading.
+
+Windows runner checks cover the installer, saved dock settings, window styles, shortcut drops and placement, multi-selection, reordering, separators, resizing and upgrade/recovery paths. Layout and gesture tests exercise simulated inputs and real Windows test windows; physical mixed-DPI multi-monitor operation and hardware sensor readings still depend on device testing.
+
+[README](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.23/README.md) · [Changelog](https://github.com/legion2000SR/Open-Shell-Menu/blob/v0.0.23/CHANGELOG.md) · [Changes since v0.0.22](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.22...v0.0.23)
+
 ## [LegionShell v0.0.22 beta — Shortcut Dock](https://github.com/legion2000SR/Open-Shell-Menu/releases/tag/v0.0.22) — 1 January 2027
 
 [Windows x64 installer](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.22/LegionShell-v0.0.22-Windows-x64.exe) · [SHA-256 checksum](https://github.com/legion2000SR/Open-Shell-Menu/releases/download/v0.0.22/SHA256SUMS.txt)

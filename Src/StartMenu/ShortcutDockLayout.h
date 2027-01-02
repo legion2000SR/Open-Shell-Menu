@@ -125,6 +125,22 @@ namespace ShortcutDock
 			const int centre=Begin(slot)+(ends[slot]-Begin(slot))/2;
 			return id+(pos>centre || (pos==centre && id>source)?1:0);
 		}
+		// External copies use the same before/after boundaries, including
+		// separators. Unlike a captured reorder, the whole drop surface
+		// (including padding and grip) is valid. The + always appends;
+		// navigation cells insert at the visible page's adjacent boundary.
+		int DropBoundary(int px,int py) const
+		{
+			if (ends.empty() || px<0 || py<0 || px>=width || py>=height) return None;
+			const int pos=std::clamp((vertical?py:px)-pad,0,ends.back()-1);
+			const int slot=(int)(std::upper_bound(ends.begin(),ends.end(),pos)-ends.begin());
+			const int id=Item(slot);
+			if (id==Add) return count;
+			if (id==Previous) return first;
+			if (id==Next) return first+visible;
+			if (id<0) return None;
+			return id+(pos>=Begin(slot)+(ends[slot]-Begin(slot))/2?1:0);
+		}
 		int InsertionPixel(int boundary) const
 		{
 			if (ends.empty() || boundary<first || boundary>first+visible) return None;

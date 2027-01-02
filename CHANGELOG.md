@@ -2,9 +2,22 @@
 
 ## Unreleased
 
-- Added a dedicated Dock page in settings, available without Show all settings. Moved the six existing preferences from Taskbar, preserving saved values.
-- Improved dock reordering with a visible insertion line, before/after placement, dragging to the end, mouse-wheel paging during a drag and cancellation. The add button uses a symmetrical plus glyph.
-- Added persistent Shortcut Dock opacity (20–100%) and rounded or square corners in Dock settings and the dock's right-click menu. The defaults keep the existing solid, rounded appearance. High contrast keeps the dock opaque.
+## v0.0.23 beta — Dock Edition (2 January 2027)
+
+[Release notes](docs/releases/v0.0.23.md) · [Changes since v0.0.22](https://github.com/legion2000SR/Open-Shell-Menu/compare/v0.0.22...v0.0.23)
+
+### Shortcut Dock
+
+- Added a dedicated Dock page in settings, available without Show all settings. Moved the six preferences from Taskbar, preserving saved values. Apply updates the running dock and Cancel discards unapplied changes.
+- Added persistent opacity from 20–100% and rounded or square corners in settings and the dock menu. The defaults retain the solid, rounded appearance. High contrast keeps the dock opaque.
+- Newly dropped desktop and File Explorer shortcuts now insert at the pointer's indicated boundary, including between dividers or spacers. Multiple selected shortcuts stay together in source order; the add button still appends. Duplicate, cancelled, outside-window and move-only drops leave the existing order unchanged.
+- Improved internal dock reordering with a visible insertion line, before/after placement, slight end overrun, dragging to the end, mouse-wheel paging during a drag and cancellation. Corrected the add button's symmetrical plus glyph.
+- Retains optional enablement, all four edges, per-display positioning and mixed-DPI layout, five size presets and custom edge resizing, always-on-top toggle, dividers and spacers, growing/paged layout and private shortcut copies from v0.0.22.
+
+### Documentation and validation
+
+- Updated the README, release notes and changelog to cover the complete dock and existing Start, monitoring, performance, recovery and update features. Published beta uses a direct x64 EXE with SHA-256 checksum.
+- Expanded Windows regression coverage for external file drops, multi-selection placement, duplicate and cancelled drops, saved settings, drag reordering, window opacity and corner styles. Added drop-boundary checks at multiple DPI scales and all four edges.
 
 ## v0.0.22 beta — Shortcut Dock (1 January 2027)
 

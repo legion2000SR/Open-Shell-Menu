@@ -893,6 +893,7 @@ jobs:
           Write-Host "SHORTCUT DOCK DIVIDERS, BLANK SPACERS, MIXED PAGES AND SAVED SHORTCUT COMPATIBILITY VERIFIED"
           Write-Host "SHORTCUT DOCK OPACITY, CORNER REGIONS, TOPMOST AND RESIZING VERIFIED"
           Write-Host "SHORTCUT DOCK INSERTION DRAG, CANCELLATION AND EVEN PLUS GLYPH VERIFIED"
+          Write-Host "EXTERNAL SHORTCUT DROP AT POINTER, MULTI-SELECTION AND DUPLICATE DROP VERIFIED"
           & ./Tools/Performance/Test-DockAppearance.ps1 -Executable (Join-Path $appFolder 'StartMenu.exe')
           $searchCheck = Start-Process -FilePath (Join-Path $appFolder 'StartMenu.exe') -ArgumentList '--verify-search-optimisation' -Wait -PassThru
           if ($searchCheck.ExitCode -ne 0) { throw "Native search matching regression failed" }
@@ -2231,5 +2232,67 @@ jobs:
             .prerelease and (.draft | not) and .tag_name == "v0.0.22" and
             .name == $title and (.body | contains("Show Shortcut Dock") and contains("Add blank spacer after this item")) and
             ([.assets[].name] | sort) == ["LegionShell-v0.0.22-Windows-x64.exe", "SHA256SUMS.txt"]
+          ' published.json
+          jq -r '.name, .html_url, .assets[].browser_download_url' published.json
+
+  publish-legionshell-v023:
+    if: >-
+      github.repository == 'legion2000SR/Open-Shell-Menu' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      contains(github.event.head_commit.message, '[publish:legionshell-v0.0.23]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download beta installer from successful master build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: LegionShellSetup*.exe
+          merge-multiple: true
+          path: release
+
+      - name: Verify and checksum beta executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(release/LegionShellSetup*.exe)
+          if [[ ${#installers[@]} -ne 1 ]]; then
+            echo "Expected exactly one installer, found ${#installers[@]}" >&2
+            exit 1
+          fi
+          if [[ $(stat -c %s "${installers[0]}") -lt 1000000 ]]; then
+            echo "Beta setup is unexpectedly small" >&2
+            exit 1
+          fi
+          cp "${installers[0]}" release/LegionShell-v0.0.23-Windows-x64.exe
+          ( cd release && sha256sum LegionShell-v0.0.23-Windows-x64.exe > SHA256SUMS.txt )
+          cat release/SHA256SUMS.txt
+
+      - name: Publish and verify LegionShell v0.0.23 beta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v0.0.23 --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "LegionShell v0.0.23 beta — Dock Edition" \
+            --notes-file docs/releases/v0.0.23.md \
+            release/LegionShell-v0.0.23-Windows-x64.exe release/SHA256SUMS.txt
+          gh release view v0.0.23 --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)' | grep -qx true
+          gh release download v0.0.23 --dir verified
+          cmp release/SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum -c SHA256SUMS.txt)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.0.23" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.0.23" > published.json
+          jq -e --arg title 'LegionShell v0.0.23 beta — Dock Edition' '
+            .prerelease and (.draft | not) and .tag_name == "v0.0.23" and
+            .name == $title and (.body | contains("Dock Edition") and contains("Settings → Dock") and contains("Add blank spacer after this item") and contains("Precise drag-and-drop")) and
+            ([.assets[].name] | sort) == ["LegionShell-v0.0.23-Windows-x64.exe", "SHA256SUMS.txt"]
           ' published.json
           jq -r '.name, .html_url, .assets[].browser_download_url' published.json
